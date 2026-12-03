@@ -24,6 +24,30 @@ constraints.
   cross-reference to finding #2, not a separate item, and was merged into it.
 - Coverage GAPs from both reviews are compressed into the §1.7 coverage note.
 
+## Add `home_dir()` to `hjkl-xdg` and extract it into a standalone crate (asked by the owner, 2026-12-04)
+
+`crates/hjkl-xdg`
+(`hjkl_xdg::{config_home, data_home, cache_home, state_home, config_dir, data_dir, cache_dir, state_dir}`)
+is the org's uniform XDG resolver, but today it lives inside the `hjkl` monorepo
+and does not expose `home_dir()`. Tools outside the editor stack (such as
+`hudr`, which also resolves non-XDG paths like `~/.claude/settings.json` and
+`~/.codex/config.toml`) either duplicate the resolver or take on `hjkl`
+workspace version churn plus `dirs` (`SHGetKnownFolderPath` on Windows).
+
+- **Add `home_dir()` to `hjkl-xdg`:** expose
+  `pub fn home_dir() -> Result<PathBuf, Error>` with env-first resolution
+  (non-empty absolute `$HOME`, then `$USERPROFILE` on Windows, falling back to
+  `std::env::home_dir()`), and route `resolve` through it instead of
+  `dirs::home_dir()`. That lets Windows `leak-guard` isolate both XDG and
+  non-XDG `$HOME` paths with environment variables alone (removing the need for
+  a pre-`main` `ctor` crate) and drops the `dirs` / `dirs-sys` / `windows-sys` /
+  `libc` dependency chain.
+- **Extract out of `hjkl` into its own standalone repository/crate** under
+  `kryptic-sh` with an independent release cycle, then have `hjkl-config`,
+  `hjkl`, `hrdr`, `tmxr`, `gpur`, and `hudr` consume it as a standalone crate.
+  Not started; deferred until after `hudr` ships its initial `std::env`
+  implementation.
+
 ## Scope PR CI runs to the jobs a change needs (asked by the owner, 2026-11-28)
 
 A pull request runs every CI job, whatever files it touches. Run only the jobs
