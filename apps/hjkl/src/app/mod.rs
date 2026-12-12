@@ -299,9 +299,13 @@ pub struct App {
     /// Carries the absolute path of the node whose worktree changes will be
     /// discarded when the user presses `y`.
     pub(crate) explorer_git_discard_confirm: Option<std::path::PathBuf>,
-    /// Resolved icon set for the explorer (Nerd / Unicode / Ascii), from the
-    /// `icons` config setting.
+    /// Resolved icon set for the explorer and the tabline (Nerd / Unicode /
+    /// Ascii), from the `icons` config setting; `auto` follows [`Self::glyphs`].
     pub(crate) icon_mode: hjkl_icons::IconMode,
+    /// Resolved glyph set (`--glyph-mode` / `HJKL_GLYPH_MODE` / `glyph_mode`).
+    /// When ASCII, `render::frame` maps every drawn cell to ASCII as its last
+    /// step, and `icons = "auto"` picks the ASCII icon set.
+    pub(crate) glyphs: capr::Glyphs,
     /// Buffered digit-prefix count for an app-level count prefix (e.g. `5` in
     /// `5gt`). Accumulated in Normal mode when no chord prefix is active.
     /// Digits are replayed to the engine when the non-digit key is
@@ -1056,6 +1060,19 @@ pub fn build_slot(
 }
 
 // build_app_keymap and engine_input_to_key_event moved to keymap_build.rs.
+
+/// The icon set for the `icons` config value. A concrete mode applies as set;
+/// `auto` (and anything unrecognized) is ASCII icons under ASCII glyphs and a
+/// Nerd Font otherwise.
+fn resolve_icon_mode(icons: &str, glyphs: capr::Glyphs) -> hjkl_icons::IconMode {
+    hjkl_icons::IconMode::from_config(icons).unwrap_or_else(|| {
+        if glyphs.is_ascii() {
+            hjkl_icons::IconMode::Ascii
+        } else {
+            hjkl_icons::IconMode::Nerd
+        }
+    })
+}
 
 impl App {
     /// Clear the LSP hover popup + its arming timer. Called by the
@@ -2429,6 +2446,7 @@ impl App {
             config_path: None,
             explorer_git_discard_confirm: None,
             icon_mode: hjkl_icons::IconMode::default(),
+            glyphs: capr::Glyphs::Unicode,
             pending_count: hjkl_vim::CountAccumulator::new(),
             g_chord_explicit_count: false,
             search_dir: SearchDir::Forward,
@@ -2652,6 +2670,15 @@ impl App {
         }
     }
 
+    /// Set the resolved glyph set. `icons = "auto"` follows it, so the icon
+    /// set is re-resolved here; [`Self::with_config`] does the same from the
+    /// glyphs already set, so the two calls work in either order.
+    pub fn with_glyphs(mut self, glyphs: capr::Glyphs) -> Self {
+        self.glyphs = glyphs;
+        self.icon_mode = resolve_icon_mode(&self.config.editor.icons, glyphs);
+        self
+    }
+
     pub fn with_config(mut self, config: hjkl_app::config::Config) -> Self {
         self.mouse_enabled = config.editor.mouse;
         self.which_key_enabled = config.which_key.enabled;
@@ -2677,12 +2704,12 @@ impl App {
         self.app_keymap.set_timeout(timeout);
         self.explorer_keymap = keymap_build::build_explorer_keymap(leader);
         self.explorer_keymap.set_timeout(timeout);
-        // Resolve the explorer icon set. Explicit modes apply directly; `auto`
-        // (and anything unrecognized) assumes a Nerd Font — terminals can't be
-        // probed for font/glyph coverage, so `icons=unicode`/`ascii` is the
-        // reliable fallback for non-Nerd setups.
-        self.icon_mode = hjkl_icons::IconMode::from_config(&config.editor.icons)
-            .unwrap_or(hjkl_icons::IconMode::Nerd);
+        // Resolve the icon set (explorer and tabline). Explicit modes apply
+        // directly; `auto` (and anything unrecognized) follows the glyph mode:
+        // ASCII icons on an ASCII terminal, otherwise a Nerd Font is assumed —
+        // terminals can't be probed for font/glyph coverage, so
+        // `icons=unicode`/`ascii` is the reliable fallback for non-Nerd setups.
+        self.icon_mode = resolve_icon_mode(&config.editor.icons, self.glyphs);
         // Terminal-background painting (#303): store the transparent flag so
         // `render.rs` can decide whether to fill the editor bg. The theme
         // itself is applied by `main` via `apply_named_theme` from
@@ -3157,4 +3184,48 @@ impl App {
 /// Terminal mode would be `None` if ever added here).
 pub fn current_km_mode(app: &App) -> Option<hjkl_vim::Mode> {
     keymap::map_mode_to_km_mode(keymap::map_mode_for_vim(app.active_editor().vim_mode())?)
+}
+
+#[cfg(test)]
+mod icon_mode_tests {
+    use super::resolve_icon_mode;
+    use capr::Glyphs;
+    use hjkl_icons::IconMode;
+
+    #[test]
+    fn auto_follows_the_glyphs() {
+        assert_eq!(resolve_icon_mode("auto", Glyphs::Ascii), IconMode::Ascii);
+        assert_eq!(resolve_icon_mode("auto", Glyphs::Unicode), IconMode::Nerd);
+    }
+
+    #[test]
+    fn explicit_icons_are_unchanged_by_the_glyphs() {
+        for glyphs in [Glyphs::Ascii, Glyphs::Unicode] {
+            assert_eq!(resolve_icon_mode("nerd", glyphs), IconMode::Nerd);
+            assert_eq!(resolve_icon_mode("unicode", glyphs), IconMode::Unicode);
+            assert_eq!(resolve_icon_mode("ascii", glyphs), IconMode::Ascii);
+        }
+    }
+
+    #[test]
+    fn with_glyphs_after_with_config_resolves_auto_icons_too() {
+        let mut cfg = hjkl_app::config::Config::default();
+        cfg.editor.icons = "auto".into();
+        let app = super::App::new(None, false, None, None)
+            .unwrap()
+            .with_config(cfg)
+            .with_glyphs(Glyphs::Ascii);
+        assert_eq!(app.icon_mode, IconMode::Ascii);
+    }
+
+    #[test]
+    fn with_config_uses_the_glyphs_set_before_it() {
+        let mut cfg = hjkl_app::config::Config::default();
+        cfg.editor.icons = "auto".into();
+        let app = super::App::new(None, false, None, None)
+            .unwrap()
+            .with_glyphs(Glyphs::Ascii)
+            .with_config(cfg);
+        assert_eq!(app.icon_mode, IconMode::Ascii);
+    }
 }

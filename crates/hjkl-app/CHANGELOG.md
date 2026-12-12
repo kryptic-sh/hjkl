@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `EditorConfig::glyph_mode` (`"auto"`, `"unicode"` or `"ascii"`, default
+  `"auto"`), with the bundled `glyph_mode = "auto"` key in the `[editor]` table
+  of `config.toml`. The `hjkl` binary reads it for its ASCII glyph mode.
+
 ## [0.45.0] - 2026-11-04
 
 ### Changed (BREAKING)

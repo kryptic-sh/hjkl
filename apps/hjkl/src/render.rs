@@ -2064,6 +2064,15 @@ fn completion_popup(frame: &mut Frame, app: &App, buf_area: Rect) {
 }
 
 pub fn frame(frame: &mut Frame, app: &mut App) {
+    draw(frame, app);
+    // Last step of every frame, the splash screen's early return included: in
+    // ASCII mode map every cell — chrome and buffer text alike — so nothing
+    // outside ASCII reaches the terminal. Width is preserved, so the cell
+    // grid and the cursor stay in step.
+    capr::sanitize_glyphs(frame.buffer_mut(), app.glyphs, &[]);
+}
+
+fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     // Record the real terminal rect for `App::screen_rect` (fix: screen_rect
     // used to be derived from the focused window's viewport, which the
@@ -4520,5 +4529,105 @@ mod tests {
                 sep.y
             );
         }
+    }
+
+    /// Draw `app` twice (the first frame settles window rects) on an 80x24
+    /// backend and return the final buffer.
+    fn draw_twice(app: &mut crate::app::App) -> ratatui::buffer::Buffer {
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| frame(f, app)).unwrap();
+        terminal.draw(|f| frame(f, app)).unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    /// An app on a file whose first line has a Latin-1 letter and a
+    /// double-width CJK character, with the explorer open for bordered chrome.
+    fn glyph_app(dir: &std::path::Path, glyphs: capr::Glyphs) -> crate::app::App {
+        use crate::keymap_actions::AppAction;
+        std::fs::write(dir.join("t.txt"), "caf\u{e9} \u{65e5}x\nplain\n").unwrap();
+        let mut app = crate::app::App::new(Some(dir.join("t.txt")), false, None, None)
+            .unwrap()
+            .with_glyphs(glyphs);
+        app.dispatch_action(AppAction::ToggleExplorer, 1);
+        app
+    }
+
+    /// Row `y` of `buf` as one cell symbol per element.
+    fn row_symbols(buf: &ratatui::buffer::Buffer, y: u16) -> Vec<String> {
+        (0..buf.area.width)
+            .map(|x| buf.cell((x, y)).unwrap().symbol().to_string())
+            .collect()
+    }
+
+    /// In ASCII mode no cell of the frame — chrome (explorer, borders, status
+    /// line) or buffer text — holds a non-ASCII character, and a wide
+    /// character keeps its width, so the text after it does not shift.
+    #[test]
+    fn ascii_glyphs_leave_only_ascii_cells_and_keep_wide_width() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+        let uni = draw_twice(&mut glyph_app(tmp.path(), capr::Glyphs::Unicode));
+        let asc = draw_twice(&mut glyph_app(tmp.path(), capr::Glyphs::Ascii));
+
+        // Guard the guard: the unicode frame really has non-ASCII cells (the
+        // buffer text at least), so the ASCII assertion below has work to do.
+        assert!(
+            uni.content.iter().any(|c| !c.symbol().is_ascii()),
+            "unicode frame should hold non-ASCII cells"
+        );
+        for (i, cell) in asc.content.iter().enumerate() {
+            assert!(
+                cell.symbol().is_ascii(),
+                "cell {i} holds {:?} in an ASCII frame",
+                cell.symbol()
+            );
+        }
+
+        // The buffer line `café 日x`: find its row in the unicode frame, then
+        // the same row in the ASCII frame must hold `?` for é and `??` for 日,
+        // with `x` in the very column it had.
+        let (y, uni_row) = (0..24u16)
+            .map(|y| (y, row_symbols(&uni, y)))
+            .find(|(_, r)| r.iter().any(|s| s == "\u{65e5}"))
+            .expect("the buffer line must be drawn");
+        let wide_x = uni_row.iter().position(|s| s == "\u{65e5}").unwrap();
+        let x_col = wide_x + uni_row[wide_x..].iter().position(|s| s == "x").unwrap();
+        assert_eq!(x_col, wide_x + 2, "wide char covers two cells");
+        let asc_row = row_symbols(&asc, y);
+        assert_eq!(&asc_row[wide_x..wide_x + 3], ["?", "?", "x"]);
+        assert_eq!(asc_row[wide_x - 2], "?", "e-acute becomes `?`");
+    }
+
+    /// Unicode glyphs leave the frame exactly as it was drawn: the pass is
+    /// not applied, and the explorer's own Unicode survives.
+    #[test]
+    fn unicode_glyphs_leave_the_frame_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+        let mut app = glyph_app(tmp.path(), capr::Glyphs::Unicode);
+        let buf = draw_twice(&mut app);
+        let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("caf\u{e9} \u{65e5}"), "{text:?}");
+
+        // The same frame drawn by the unwrapped drawing code is identical.
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        assert_eq!(terminal.backend().buffer().content, buf.content);
+    }
+
+    /// The splash screen returns early from the drawing code; the ASCII pass
+    /// still covers it.
+    #[test]
+    fn ascii_glyphs_cover_the_splash_screen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+        let mut app = crate::app::App::new(None, false, None, None)
+            .unwrap()
+            .with_glyphs(capr::Glyphs::Ascii);
+        app.start_screen = Some(crate::start_screen::new_with_theme(&app.theme));
+        let buf = draw_twice(&mut app);
+        assert!(buf.content.iter().all(|c| c.symbol().is_ascii()));
     }
 }

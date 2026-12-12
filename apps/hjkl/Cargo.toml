@@ -86,6 +86,7 @@ ahash = { version = "0.8", default-features = false, features = ["std"] }
 ropey = "1.6"
 memchr = "2"
 ttyr = { version = "0.3", features = ["ratatui"] }
+capr = { version = "0.1.0", features = ["ratatui"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -25,11 +25,19 @@ mouse = true
 # startup warning is emitted (chord-resolve race may re-emerge).
 chord_timeout_ms = 1000
 
-# File-explorer icon set: "nerd" (Nerd-Font glyphs), "unicode" (geometric
-# fallback ▸ ▾ ·), "ascii" (> v), or "auto". Terminals can't be queried for
-# their font, so "auto" assumes a Nerd Font — set "unicode" or "ascii" if you
-# don't have one (that's the reliable fallback).
+# Icon set for the file explorer and the tabline: "nerd" (Nerd-Font glyphs),
+# "unicode" (geometric fallback ▸ ▾ ·), "ascii" (> v), or "auto". "auto" follows
+# glyph_mode: the ASCII set when the glyphs are ASCII, otherwise a Nerd Font is
+# assumed (terminals can't be queried for their font) — set "unicode" or
+# "ascii" if you don't have one (that's the reliable fallback).
 icons = "auto"
+
+# Glyph set for the whole UI: "auto", "unicode" or "ascii". "auto" draws ASCII
+# on a terminal that cannot show Unicode (TERM of dumb, linux or vt<N>, or a
+# non-UTF-8 locale). In ASCII mode every drawn cell is mapped, buffer text
+# included (é shows as ?), and icons = "auto" uses the ASCII icon set.
+# Overridden by the HJKL_GLYPH_MODE environment variable and --glyph-mode.
+glyph_mode = "auto"
 
 # Cross-session cursor memory (like vim's `'"` mark / nvim shada). When true,
 # reopening a file restores the last cursor position on that buffer — clamped

@@ -306,6 +306,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "capr"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7ae964eb88bbc99001c74aa879de722249178bed43d18d2e4eaf5b28e950926"
+dependencies = [
+ "ratatui-core",
+ "unicode-width",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1218,6 +1228,7 @@ dependencies = [
  "ahash",
  "anyhow",
  "async-trait",
+ "capr",
  "clap",
  "git2",
  "hjkl-anvil",

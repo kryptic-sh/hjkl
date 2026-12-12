@@ -12,6 +12,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod app;
 mod completion;
 mod embed;
+mod glyph_mode;
 mod headless;
 mod host;
 mod keymap_actions;
@@ -155,6 +156,13 @@ struct Cli {
     #[arg(long = "allow-shell")]
     allow_shell: bool,
 
+    /// Glyph set to draw with: `auto`, `unicode` or `ascii`. Overrides the
+    /// `HJKL_GLYPH_MODE` environment variable and the `glyph_mode` config key.
+    /// `auto` draws ASCII on a terminal that cannot show Unicode (`TERM` of
+    /// `dumb`, `linux` or `vt<N>`, or a non-UTF-8 locale).
+    #[arg(long = "glyph-mode", value_name = "MODE")]
+    glyph_mode: Option<capr::GlyphMode>,
+
     /// Files to open. First is the active buffer; the rest are loaded into
     /// additional slots in argv order. If empty, a fresh buffer is started.
     files: Vec<PathBuf>,
@@ -219,6 +227,8 @@ pub struct Args {
     /// `--allow-shell`: permit shell-out in `--embed`/`--nvim-api`/`--headless`
     /// modes (off by default in those modes; always on in the TUI).
     pub allow_shell: bool,
+    /// `--glyph-mode`: the flag's value, `None` when absent.
+    pub glyph_mode: Option<capr::GlyphMode>,
 }
 
 /// `true` when `p` is the literal `-` (vim/nvim convention: read the buffer
@@ -371,6 +381,7 @@ fn parse_argv(raw: Vec<String>) -> Result<(Args, Vec<String>)> {
         recover: cli.recover,
         script_in: cli.script_in,
         allow_shell: cli.allow_shell,
+        glyph_mode: cli.glyph_mode,
     };
     // `-r <FILE>` (non-empty value only — bare `-r` is list mode, handled in
     // `main()` before this function's caller ever gets here): hjkl already
@@ -643,7 +654,18 @@ fn main() -> Result<()> {
     } else {
         args.files.first().cloned()
     };
+    // Glyph set, resolved once at startup: flag > `HJKL_GLYPH_MODE` > config >
+    // auto.
+    let (glyph_mode, glyph_warnings) = glyph_mode::pick(
+        args.glyph_mode,
+        std::env::var(glyph_mode::ENV_VAR).ok().as_deref(),
+        &cfg.editor.glyph_mode,
+    );
+    for w in glyph_warnings {
+        eprintln!("{w}");
+    }
     let base_app = app::App::new(initial_file, args.readonly, args.line, args.pattern)?
+        .with_glyphs(glyph_mode.resolve())
         .with_config(cfg.clone());
     let base_app = match cfg_path {
         Some(p) => base_app.with_config_path(p),
@@ -1294,6 +1316,7 @@ mod cli_tests {
             recover: None,
             script_in: None,
             allow_shell: false,
+            glyph_mode: None,
         }
     }
 
@@ -1312,6 +1335,29 @@ mod cli_tests {
         let (args, _) = parse_argv(raw).expect("parse_argv");
         assert!(args.no_swap);
         assert_eq!(args.files, vec![PathBuf::from("f.txt")]);
+    }
+
+    /// `--glyph-mode`: absent → `None`; a valid mode parses; anything else is
+    /// a clap error.
+    #[test]
+    fn parse_argv_glyph_mode_flag() {
+        let parse = |extra: &[&str]| {
+            let raw: Vec<String> = ["hjkl"]
+                .iter()
+                .chain(extra)
+                .chain(&["f.txt"])
+                .map(|s| s.to_string())
+                .collect();
+            parse_argv(raw)
+        };
+        assert_eq!(parse(&[]).unwrap().0.glyph_mode, None);
+        assert_eq!(
+            parse(&["--glyph-mode", "ascii"]).unwrap().0.glyph_mode,
+            Some(capr::GlyphMode::Ascii)
+        );
+        // `parse_argv` exits the process on a clap error, so the rejection is
+        // checked on `Cli` directly (as the `-o`/`-O` conflict test does).
+        assert!(Cli::try_parse_from(["hjkl", "--glyph-mode", "fancy", "f.txt"]).is_err());
     }
 
     /// `-r [FILE]` (vim `-r`): absent → `None`; bare `-r` (list-swaps mode)

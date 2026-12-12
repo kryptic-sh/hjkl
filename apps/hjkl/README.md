@@ -86,6 +86,7 @@ hjkl -n file.txt      # no swap file — edits live only in memory
 hjkl -r               # list swap files found and exit
 hjkl -r file.txt      # open file.txt and recover it from its swap
 hjkl -s script.txt file.txt # replay script.txt's keystrokes, then continue interactively
+hjkl --glyph-mode ascii file.txt # draw with ASCII only
 ```
 
 `--clean` starts from the bundled defaults, ignoring the user config file at its
@@ -103,6 +104,16 @@ file, so nvim's two "skip init" sentinels collapse onto the same behavior).
 `-r <FILE>` opens `<FILE>` normally; hjkl already shows a crash-recovery prompt
 on open whenever a newer swap exists, so `-r <FILE>` just makes sure `<FILE>` is
 the file that prompt fires for. Mirrors `vim -r` / `vim -r <file>`.
+
+`--glyph-mode <auto|unicode|ascii>` picks the glyph set the whole UI draws with.
+The setting comes from, highest first, the flag, the `HJKL_GLYPH_MODE`
+environment variable, the `glyph_mode` key under `[editor]` in the config (next
+to `icons`), then `auto`. `auto` draws ASCII when `TERM` is `dumb`, `linux` or
+`vt<N>`, or the locale is not UTF-8, and Unicode otherwise. In ASCII mode every
+drawn cell is mapped, buffer text included (`é` shows as `?`, a wide character
+keeps its width), and `icons = "auto"` uses the ASCII icon set; an explicit
+`icons` value is left as set. A bad environment or config value is ignored with
+a startup warning.
 
 `-s <SCRIPTIN>` replays `<SCRIPTIN>`'s characters as startup keystrokes —
 Normal-mode motions, Insert-mode text, and `:` ex commands (`:wq`, `:%s/…`,

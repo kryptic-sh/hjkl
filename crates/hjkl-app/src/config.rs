@@ -126,12 +126,22 @@ pub struct EditorConfig {
     /// a startup warning is emitted and the chord-resolve race described
     /// in the `App::with_config` doc comment may re-emerge.
     pub chord_timeout_ms: u64,
-    /// Icon set for the file explorer: `"nerd"`, `"unicode"`, `"ascii"`, or
-    /// `"auto"`. Terminals can't be queried for their font, so `auto` assumes a
-    /// Nerd Font; `unicode`/`ascii` are the reliable non-Nerd fallbacks (see
-    /// `hjkl-icons`). Defaults to `"auto"` so existing configs keep parsing.
+    /// Icon set for the file explorer and the tabline: `"nerd"`, `"unicode"`,
+    /// `"ascii"`, or `"auto"`. `auto` follows `glyph_mode`: the ASCII set when
+    /// the glyphs are ASCII, otherwise a Nerd Font is assumed (terminals can't
+    /// be queried for their font); `unicode`/`ascii` are the reliable non-Nerd
+    /// fallbacks (see `hjkl-icons`). Defaults to `"auto"` so existing configs
+    /// keep parsing.
     #[serde(default = "default_icons")]
     pub icons: String,
+    /// Glyph set for the whole UI: `"auto"`, `"unicode"` or `"ascii"`. `auto`
+    /// picks ASCII on a terminal that cannot show Unicode (`TERM` of `dumb`,
+    /// `linux` or `vt<N>`, or a non-UTF-8 locale). Overridden by the
+    /// `HJKL_GLYPH_MODE` environment variable and the `--glyph-mode` flag. An
+    /// unrecognized value is ignored with a startup warning. Defaults to
+    /// `"auto"` so existing configs keep parsing.
+    #[serde(default = "default_glyph_mode")]
+    pub glyph_mode: String,
     /// Cross-session cursor memory (shada-style): when `true`, reopening a file
     /// restores the last cursor position on that buffer, clamped to the current
     /// content. When `false`, the state store
@@ -486,6 +496,10 @@ pub fn persist_option(
 }
 
 fn default_icons() -> String {
+    "auto".to_string()
+}
+
+fn default_glyph_mode() -> String {
     "auto".to_string()
 }
 

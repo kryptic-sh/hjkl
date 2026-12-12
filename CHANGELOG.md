@@ -8,6 +8,19 @@ patch bumps.
 
 ## [Unreleased]
 
+### Added
+
+- ASCII glyph mode: `--glyph-mode <auto|unicode|ascii>`, the `HJKL_GLYPH_MODE`
+  environment variable and the `glyph_mode` key under `[editor]` (default
+  `"auto"`), in that order of precedence. `auto` draws ASCII when `TERM` is
+  `dumb`, `linux` or `vt<N>`, or the locale is not UTF-8. In ASCII mode every
+  drawn cell goes through a final width-preserving pass (via the `capr` crate),
+  so borders, guides, markers and buffer text alike are ASCII (`é` shows as `?`,
+  a double-width character as `??`). `icons = "auto"` now follows it: the ASCII
+  icon set (explorer and tabline) under ASCII glyphs, a Nerd Font otherwise;
+  explicit `icons` values are unchanged. A bad environment or config value is
+  ignored with a startup warning.
+
 ## [0.47.0] - 2026-12-12
 
 ### Added
