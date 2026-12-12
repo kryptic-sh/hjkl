@@ -24,6 +24,31 @@ constraints.
   cross-reference to finding #2, not a separate item, and was merged into it.
 - Coverage GAPs from both reviews are compressed into the §1.7 coverage note.
 
+## ASCII glyph mode for the editor, on `capr` (asked by the owner, 2026-12-12)
+
+The owner wants proper ASCII support in hjkl. Today only the file explorer's
+icon set has an ASCII form (`icons = "ascii"`, `hjkl_icons::IconMode::Ascii`).
+Borders, `│` separators and indent guides, `…`, `▸`/`▾`, box corners, the
+braille spinner, `✕`/`●` and the tabline's Nerd-Font icons all draw as Unicode
+whatever the terminal can show.
+
+- **Blocked on `capr` 0.1.0.** The owner chose one shared crate,
+  `kryptic-sh/capr`, for hjkl, tmxr, gpur and hrdr; its session (`capr-9a`) is
+  building it. The agreed seam:
+  - pure `GlyphMode`/`ColorMode` resolvers over an injected env;
+  - a width-preserving `sanitize_symbol` (a 2-cell character becomes `??`);
+  - a `ratatui`-feature Buffer pass whose glyph and colour halves can be called
+    separately.
+- **hjkl's side once it ships:** following hrdr's design (the owner's call):
+  - `glyph_mode` config key (auto|unicode|ascii), `HJKL_GLYPH_MODE` env var and
+    `--glyph-mode` flag (flag > env > config > auto);
+  - capr's Buffer pass as the last step of each draw, so buffer text is mapped
+    too (`é` shows as `?`);
+  - `icons = "auto"` resolving to the ASCII icon set when the glyphs are ASCII,
+    and tabline icons following it.
+- **Colour depth is the next slice after glyphs** (owner's call): a `color` key
+  (auto|always|256|16|never) through capr's colour half.
+
 ## Add `home_dir()` to `hjkl-xdg` and extract it into a standalone crate (asked by the owner, 2026-12-04)
 
 `crates/hjkl-xdg`
