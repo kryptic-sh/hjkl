@@ -8,6 +8,8 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-12
+
 ### Added
 
 - A Nix flake (`flake.nix`) for `x86_64-linux`, `aarch64-linux` and
@@ -6883,7 +6885,8 @@ the editor side.
   `hjkl-editor`, and `hjkl-ratatui` names on crates.io. No public API.
 - `MIGRATION.md` — extraction plan and design rationale.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.47.0...HEAD
+[0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.1...v0.46.0
 [0.45.1]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.45.1
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.44.0...v0.45.0
