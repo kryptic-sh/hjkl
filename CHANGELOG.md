@@ -22,6 +22,10 @@ patch bumps.
   also `programs.hjkl.settings`, written to `$XDG_CONFIG_HOME/hjkl/config.toml`.
   A new `Nix` workflow runs `nix flake check` on x86_64 and aarch64 Linux and on
   macOS.
+- `hjkl_markdown_tui::MdTheme` has a `code_span_bg` slot (set with
+  `with_code_span_bg`): an inline code span is then painted on that background
+  in `code_span` instead of being drawn in reverse video. Leaving it `None`
+  keeps the previous reverse-video look.
 
 ### Fixed
 

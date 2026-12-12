@@ -43,6 +43,11 @@ pub struct MdTheme {
     pub heading: Color,
     /// Inline code span foreground.
     pub code_span: Color,
+    /// Inline code span background.
+    ///
+    /// `None` paints the span's foreground over the surrounding background with
+    /// [`Modifier::REVERSED`]; `Some` paints it on that background instead.
+    pub code_span_bg: Option<Color>,
     /// Code block foreground.
     pub code_block: Color,
     /// Hyperlink foreground.
@@ -77,6 +82,7 @@ impl MdTheme {
             heading1,
             heading,
             code_span,
+            code_span_bg: None,
             code_block,
             link,
             list_bullet,
@@ -84,6 +90,17 @@ impl MdTheme {
             italic,
             rule,
         }
+    }
+
+    /// Paint inline code spans on `bg` instead of in reverse video.
+    ///
+    /// A code span then uses [`Self::code_span`] as its foreground and `bg` as
+    /// its background, with no [`Modifier::REVERSED`]. Without this call
+    /// (`code_span_bg` left `None`) code spans keep the reverse-video look.
+    #[must_use]
+    pub fn with_code_span_bg(mut self, bg: Color) -> Self {
+        self.code_span_bg = Some(bg);
+        self
     }
 }
 
@@ -95,6 +112,7 @@ impl Default for MdTheme {
             heading1: Color::Rgb(0xcb, 0xa6, 0xf7),
             heading: Color::Rgb(0x89, 0xb4, 0xfa),
             code_span: Color::Rgb(0xa6, 0xe3, 0xa1),
+            code_span_bg: None,
             code_block: Color::Rgb(0xa6, 0xe3, 0xa1),
             link: Color::Rgb(0x89, 0xdc, 0xeb),
             list_bullet: Color::Rgb(0xf3, 0x8b, 0xa8),
@@ -327,7 +345,10 @@ impl Renderer<'_> {
                     style = style.add_modifier(Modifier::CROSSED_OUT);
                 }
                 if *code_span {
-                    style = style.add_modifier(Modifier::REVERSED);
+                    style = match self.theme.code_span_bg {
+                        Some(bg) => style.bg(bg),
+                        None => style.add_modifier(Modifier::REVERSED),
+                    };
                 }
                 // Embedded newlines (soft/hard breaks) split into separate lines.
                 for (i, part) in content.split('\n').enumerate() {
@@ -760,6 +781,58 @@ mod tests {
     fn default_theme_has_colors() {
         let t = MdTheme::default();
         assert!(matches!(t.text, Color::Rgb(_, _, _)));
+    }
+
+    /// Style of the rendered span whose content is `content`.
+    fn span_style(lines: &[Line<'static>], content: &str) -> Style {
+        lines
+            .iter()
+            .flat_map(|l| l.spans.iter())
+            .find(|s| s.content.as_ref() == content)
+            .unwrap_or_else(|| panic!("no span {content:?} rendered"))
+            .style
+    }
+
+    #[test]
+    fn code_span_without_bg_is_reverse_video() {
+        let theme = MdTheme::default();
+        let lines = to_lines(&parse("`x`"), &theme, 80);
+        let style = span_style(&lines, "x");
+        assert_eq!(style.fg, Some(theme.code_span));
+        assert!(
+            style.add_modifier.contains(Modifier::REVERSED),
+            "default code span lost reverse video: {style:?}"
+        );
+        assert_eq!(style.bg, None, "default code span painted a background");
+    }
+
+    #[test]
+    fn code_span_bg_paints_background_without_reverse() {
+        let bg = Color::Rgb(0x31, 0x32, 0x44);
+        let theme = MdTheme::default().with_code_span_bg(bg);
+        let lines = to_lines(&parse("`x`"), &theme, 80);
+        let style = span_style(&lines, "x");
+        assert_eq!(style.fg, Some(theme.code_span));
+        assert_eq!(style.bg, Some(bg));
+        assert!(
+            !style.add_modifier.contains(Modifier::REVERSED),
+            "code_span_bg must not keep reverse video: {style:?}"
+        );
+    }
+
+    #[test]
+    fn code_span_bg_keeps_emphasis_modifiers() {
+        let bg = Color::Rgb(0x31, 0x32, 0x44);
+        let theme = MdTheme::default().with_code_span_bg(bg);
+        let lines = to_lines(&parse("**`b`** *`i`*"), &theme, 80);
+
+        let bold = span_style(&lines, "b");
+        assert_eq!(bold.bg, Some(bg));
+        assert!(bold.add_modifier.contains(Modifier::BOLD), "{bold:?}");
+
+        let italic = span_style(&lines, "i");
+        assert_eq!(italic.bg, Some(bg));
+        assert!(italic.add_modifier.contains(Modifier::ITALIC), "{italic:?}");
     }
 
     #[test]
