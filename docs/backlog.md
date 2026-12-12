@@ -1340,6 +1340,34 @@ x86_64 and aarch64 Linux and on aarch64 macOS; `nix-update.yml` keeps
   `Github` installs are refused; an npm or pip package that ships its own native
   binary could still fail there.
 
+### 1.18 Found during the ASCII glyph mode work (2026-12-12)
+
+- **Neovim 0.13 broke 8 compat-oracle corpora locally.** Arch upgraded neovim
+  0.12.7 → 0.13.0 on 2026-12-11. Since then `hjkl-compat-oracle`'s `oracle` test
+  binary fails `tier2_undo_redo`, `tier2_undo_tree`,
+  `tier2_round3_g1_undo_travel`, `tier2_round3_b1_visual_dot`,
+  `tier2_dot_repeat`, `tier2_fold_delete`, `tier2_visual` and
+  `tier2_visual_block`. The mismatches seen are on the cursor after undo, with
+  hjkl matching the corpus's expected value and nvim disagreeing (e.g.
+  `undo_of_dgg_lands_where_the_motion_did`: expected and hjkl `(0, 0)`, nvim
+  `(2, 3)`). The oracle does not depend on any crate that change touched, and CI
+  does not install nvim, so CI never sees this. Needs a decision: pin the oracle
+  to a nvim version (and say which in the README), or decide per case whether
+  nvim 0.13 changed undo-cursor behaviour on purpose and update hjkl to match.
+  Only `tier2_undo_redo` was read case by case; the other seven failure lists
+  were not.
+- **Combining marks overwrite each other (not verified by running).**
+  `hjkl-buffer-tui`'s renderer writes each char into its own cell; a zero-width
+  combining mark is written at the current column without advancing, so the next
+  char overwrites it (or, at line end, it sits alone in the next cell). NFD text
+  never draws as one grapheme, in Unicode mode too. Found by reading during
+  review.
+- **Tab-bar click ranges may ignore the filetype icon (unconfirmed).**
+  `tab_x_ranges` in `apps/hjkl/src/app/mouse.rs` rebuilds each label as
+  `" N: name ✕ "` without the per-filetype icon `render.rs` adds when
+  `tabline_icons` is on. If the tab bar draws that icon inline, click targets
+  are off by its width. How the tab-bar crate lays out the icon was not checked.
+
 ## 2. Blocked on platform access
 
 | Finding                                                      | Location                                                         | Blocker                                                                             |
