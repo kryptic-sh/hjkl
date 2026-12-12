@@ -70,6 +70,14 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
+- **The Alpine `.apk` release job fails on `abuild`'s signing-key path.**
+  Observed on the `v0.47.0` tag run (`48909999347`), 2026-12-12: the release
+  workflow copies the generated key from `/home/builder/.abuild/*.rsa.pub`, but
+  `abuild` looks for it under `/home/builder/.config/abuild/`, so the build
+  refuses the unsigned index and no `.apk` is produced. The rest of the release
+  published (crates.io, AUR, Homebrew, Scoop, GitHub Release); only this job is
+  red. Fix the copy path (or export `ABUILD_CONF`), then re-run a tag release to
+  confirm — tags cannot be moved, so the next tag verifies it.
 - **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
   kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
   runs cargo-deny (`.github/workflows/cron.yml`) but has no cargo-audit job.
