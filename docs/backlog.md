@@ -109,7 +109,14 @@ whose inputs changed, judged from the PR's changed files. Not started.
   server and its clipboard, so a clipboard manager or another program owning the
   selection can win the race. Not investigated further; isolating them (a
   private Xvfb display, or skipping when one is not set up) would make the local
-  gate trustworthy.
+  gate trustworthy. They also leak processes: each `xclip -i` they start forks
+  into the background to own the selection and outlives the test run, still
+  holding every file descriptor it inherited. Under `gatr job` that includes the
+  job's lock, so the job stays registered and a `gatr perf` drain waits on it
+  until someone kills the `xclip` processes by hand (seen twice: two `xclip`
+  from a `cargo test -p hjkl-clipboard` run, and an `Xvfb` from a full gate).
+  The tests should reap the selection owners they start, and spawn `xclip` (and
+  any `Xvfb`) with inherited descriptors closed.
 
 ## 1. Open work — ranked
 
