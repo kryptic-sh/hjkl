@@ -100,7 +100,16 @@ whose inputs changed, judged from the PR's changed files. Not started.
   lyr's `.github/workflows/ci.yml` is the model: an `audit` job on
   `ubuntu-latest` that installs `cargo-audit` with `taiki-e/install-action@v2`
   and runs plain `cargo audit`, which fails only on vulnerabilities
-  (unmaintained and yanked crates are warnings).
+  (unmaintained and yanked crates are warnings). `kryptic-sh/actions` now has
+  `cargo-audit` (v0.3.0), which is the way to add it.
+- **The X11 clipboard tests fail on a desktop with a live clipboard.**
+  (2026-12-13.) `cargo test --workspace` on a Linux desktop failed the nine
+  `backend::x11_thread::tests` in `hjkl-clipboard` (each asserts on what `xclip`
+  reads back) while CI passed them on the same commit. They talk to the real X
+  server and its clipboard, so a clipboard manager or another program owning the
+  selection can win the race. Not investigated further; isolating them (a
+  private Xvfb display, or skipping when one is not set up) would make the local
+  gate trustworthy.
 
 ## 1. Open work — ranked
 
