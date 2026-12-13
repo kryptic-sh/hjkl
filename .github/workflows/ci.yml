@@ -153,13 +153,51 @@ jobs:
   # comes from the cron job's nightly fuzz/miri runs instead. Re-add
   # when MSRV is held a release behind stable.
 
+  # A bad tag must fail before anything is public, and the upload steps in
+  # `build` make the release public. On a v* ref this checks the tag against
+  # Cargo.toml and that the changelog has the tag's section; elsewhere it
+  # succeeds without doing anything, so `build` still runs on main.
+  preflight:
+    name: Check the tag
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          # The workspace version, which `hjkl` inherits: the root manifest
+          # has no [package], so its first `version` line is [workspace.package]'s.
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match workspace.package version v$version"
+            exit 1
+          fi
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: kryptic-sh/actions/github-release@v0.2.0
+        with:
+          dry-run: 'true'
+
   build:
     name: Build ${{ matrix.target }}
-    needs: [test]
+    # Every check job gates it, because the upload steps below create the
+    # release: one red check skips the build and everything after it. So
+    # does the preflight, which runs the tag and changelog checks first.
+    needs: [fmt, clippy, machete, test, grammar_tests, no_std, preflight]
     # Runs on every main push (dry-run), every v* tag push (release), and
     # workflow_dispatch (manual rehearsal). Skips on PRs. The inner upload
-    # steps below stay tag-gated, so main-push builds verify the matrix
-    # compiles + packages cleanly without writing anything to the release.
+    # steps below stay tag-gated (a dispatch from a branch uploads nothing),
+    # so main-push builds verify the matrix compiles + packages cleanly
+    # without writing anything to the release.
     # Reference incident: buffr v0.13.0 had to be torn down because a
     # Windows-only cfg leak only surfaced post-tag.
     if: github.event_name != 'pull_request'
@@ -236,16 +274,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-
-      - name: Verify tag matches Cargo.toml version
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          CARGO_VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          if [ "v$CARGO_VER" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match workspace.package version v$CARGO_VER"
-            exit 1
-          fi
 
       - name: Install Rust stable
         uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -369,27 +397,19 @@ jobs:
           sha256sum "$RPM_NAME" > "$RPM_NAME.sha256"
 
       - name: Upload archives + sha256
-        if: >-
-          github.event_name == 'workflow_dispatch' || (github.event_name ==
-          'push' && startsWith(github.ref, 'refs/tags/v'))
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           files: |
             hjkl-*.${{ matrix.archive }}
             hjkl-*.${{ matrix.archive }}.sha256
           fail_on_unmatched_files: true
-          generate_release_notes:
-            ${{ matrix.target == 'x86_64-unknown-linux-gnu' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload .deb + sha256
-        if: >-
-          matrix.deb == 'true' && (
-            github.event_name == 'workflow_dispatch' ||
-            (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
-          )
+        if: matrix.deb == 'true' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           files: |
@@ -401,11 +421,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload .rpm + sha256
-        if: >-
-          matrix.rpm == 'true' && (
-            github.event_name == 'workflow_dispatch' ||
-            (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
-          )
+        if: matrix.rpm == 'true' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           files: |
@@ -428,10 +444,9 @@ jobs:
   #                  on the AUR account that owns the `hjkl-bin` package.
   aur-bin:
     name: Publish hjkl-bin to AUR
-    needs: [build]
-    if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'push'
-      && startsWith(github.ref, 'refs/tags/v'))
+    needs: [build, github-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -540,124 +555,28 @@ jobs:
           git commit -m "hjkl-bin ${{ steps.tag.outputs.version }}-1"
           git push origin master
 
-  # Alpine .apk for `hjkl`. Pulls the just-uploaded musl tarball off the
-  # release, renders pkg/alpine/APKBUILD.in with version + sha512, builds
-  # an unsigned package via abuild inside an alpine:latest container, and
-  # uploads the .apk back to the same release. Lives here so it runs in
-  # the same `needs: [build]` cascade as aur-bin.
+  # Alpine .apk for `hjkl`, built by the shared alpine-apk action from the
+  # release's musl tarball and uploaded to the same release. The build
+  # matrix has already created the release; it waits for github-release so
+  # it runs only after the crates.io publish and the release notes have
+  # succeeded. A package version cannot hold a hyphen, so prerelease tags
+  # skip it.
   alpine:
     name: Build .apk for Alpine (x86_64)
-    needs: [build]
+    needs: [build, github-release]
     if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'push'
-      && startsWith(github.ref, 'refs/tags/v'))
+      startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
-    container: alpine:latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - name: Install build deps
-        run: |
-          set -euo pipefail
-          # alpine-sdk pulls in abuild + fakeroot + build-base. curl/bash
-          # for the asset fetch + workflow scripting. coreutils for a
-          # GNU-flavored sha512sum that accepts the same `awk '{print $1}'`
-          # split we use elsewhere in this file.
-          apk add --no-cache alpine-sdk bash curl coreutils
-
-      - uses: actions/checkout@v7
-
-      - name: Resolve version
-        id: tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "release tag: $TAG (pkgver=$VERSION)"
-
-      - name: Fetch musl tarball + compute sha512
-        id: sha
-        shell: bash
-        run: |
-          set -euo pipefail
-          V="${{ steps.tag.outputs.version }}"
-          BASE="https://github.com/kryptic-sh/hjkl/releases/download/v${V}"
-          # Sidecars on the release are sha256; abuild wants sha512, so
-          # re-hash the tarball locally rather than depending on a second
-          # sidecar format.
-          TARBALL="hjkl-v${V}-x86_64-unknown-linux-musl.tar.gz"
-          curl -fsSL "$BASE/$TARBALL" -o "$TARBALL"
-          SHA512=$(sha512sum "$TARBALL" | awk '{print $1}')
-          echo "sha512=$SHA512" >> "$GITHUB_OUTPUT"
-          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
-
-      - name: Render APKBUILD
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          sed \
-            -e "s|{VERSION}|${{ steps.tag.outputs.version }}|g" \
-            -e "s|{SHA512_X86_64}|${{ steps.sha.outputs.sha512 }}|g" \
-            pkg/alpine/APKBUILD.in > out/APKBUILD
-          # abuild reads the source from $SRCDEST when present; drop the
-          # already-downloaded tarball there so we don't refetch.
-          mkdir -p out/src
-          cp "${{ steps.sha.outputs.tarball }}" out/src/
-          echo "--- rendered APKBUILD ---"
-          cat out/APKBUILD
-
-      - name: Build .apk
-        shell: bash
-        run: |
-          set -euo pipefail
-          # abuild refuses to run as root. Provision a build user with
-          # sudo rights so it can install build-time deps if any get
-          # added later.
-          adduser -D builder
-          addgroup builder abuild
-          # /var/cache/distfiles is abuild's default SRCDEST; let the
-          # builder user write there.
-          mkdir -p /var/cache/distfiles
-          chown builder:abuild /var/cache/distfiles
-          chmod 775 /var/cache/distfiles
-          chown -R builder:builder out
-          # Generate a throwaway signing key. The .apk is published
-          # unsigned-from-the-user's-POV (they `apk add --allow-untrusted`
-          # the file), but abuild still wants a key to sign the index it
-          # writes alongside.
-          su builder -c 'abuild-keygen -a -n'
-          # abuild's final step writes a signed APKINDEX; the signing
-          # check rejects packages whose pubkey isn't in /etc/apk/keys.
-          # Install the throwaway pubkey there so the index step passes.
-          cp /home/builder/.abuild/*.rsa.pub /etc/apk/keys/
-          # -F: force build even though we're not in an aports tree.
-          # -r: install missing build deps automatically.
-          su builder -c 'cd out && SRCDEST=/var/cache/distfiles cp src/*.tar.gz /var/cache/distfiles/ && abuild -F -r'
-          # Default PKGDEST is ~builder/packages/<pkgrepo>/<arch>/
-          APK=$(find /home/builder/packages -name 'hjkl-*.apk' | head -1)
-          if [ -z "$APK" ]; then
-            echo "::error::no .apk produced"
-            find /home/builder/packages -type f
-            exit 1
-          fi
-          cp "$APK" .
-          APK_NAME=$(basename "$APK")
-          sha256sum "$APK_NAME" > "$APK_NAME.sha256"
-          echo "built: $APK_NAME"
-
-      - name: Upload .apk + sha256
-        uses: softprops/action-gh-release@v3
+      - uses: kryptic-sh/actions/alpine-apk@v0.2.0
         with:
-          files: |
-            hjkl-*.apk
-            hjkl-*.apk.sha256
-          fail_on_unmatched_files: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          description:
+            'Vim-modal terminal editor: standalone TUI built on the hjkl engine.'
+          url: https://hjkl.kryptic.sh/
+          license: MIT
 
   # Homebrew tap auto-publish for `hjkl`. Pulls the just-uploaded macOS
   # tarball checksums off the release, renders pkg/homebrew/hjkl.rb.in,
@@ -672,10 +591,9 @@ jobs:
   #                   already granted to this repo.
   brew-tap:
     name: Publish hjkl formula to homebrew-tap
-    needs: [build]
-    if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'push'
-      && startsWith(github.ref, 'refs/tags/v'))
+    needs: [build, github-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -767,10 +685,9 @@ jobs:
   #                   must be in its selected repositories.
   scoop-bucket:
     name: Publish hjkl manifest to scoop-bucket
-    needs: [build]
-    if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'push'
-      && startsWith(github.ref, 'refs/tags/v'))
+    needs: [build, github-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -844,15 +761,27 @@ jobs:
           git commit -m "hjkl ${{ steps.tag.outputs.version }}"
           git push origin HEAD:main
 
+  # Release jobs run on a v* ref only. A workflow_dispatch from a v* tag runs
+  # them too, which is a re-run of a release; from a branch they are skipped.
+  # Re-running only the failed jobs of the tag's run is safer than a fresh
+  # dispatch, which rebuilds the archives and replaces the assets.
+  # publish-crates lists every check job in its own needs; the other release
+  # jobs are gated on the checks through `build`. The jobs that read a
+  # publish secret (this one, aur-bin, brew-tap and scoop-bucket) run in the
+  # `release` environment; alpine and github-release use only the job token.
   publish-crates:
     name: Publish to crates.io
-    needs: [build]
-    if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'push'
-      && startsWith(github.ref, 'refs/tags/v'))
+    needs: [fmt, clippy, machete, test, grammar_tests, no_std, build]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: release
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install Rust stable
         uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -862,229 +791,83 @@ jobs:
           # As in `build`: warnings are gated before release, and a publish
           # that fails partway leaves some crates released and others not.
           build-warnings: ''
+      # crates-publish needs cargo 1.90 or later.
       - run: rustup update --no-self-update stable
 
-      - name: Cache cargo build
-        uses: Swatinem/rust-cache@v2
-
-      - name: Publish in-tree crates to crates.io (idempotent, in dep order)
-        shell: bash
+      - uses: kryptic-sh/actions/crates-publish@v0.2.0
+        with:
+          token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      # The action returns once the sparse index lists the version; this reads
+      # the registry API itself, so a skipped or partial publish fails the run.
+      - name: Confirm the version is on crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
         run: |
-          set -euo pipefail
-          # All workspace crates are published in topological dependency order.
-          # Absorbed crates (formerly submodules) come first; crates that
-          # depend on them follow. Order is load-bearing: cargo publish
-          # resolves hjkl-* deps against crates.io, so each dep must be
-          # uploaded + indexed before its consumer.
-          #
-          # Absorbed crates (21, in dep order):
-          #   1.  hjkl-xdg              — XDG dirs helper (no hjkl deps).
-          #   1a. hjkl-fs               — disk I/O seam: atomic writes, locks (#1).
-          #   2.  hjkl-anvil            — config-dir abstraction (depends on #1).
-          #   3.  hjkl-theme            — colour/style tokens (no hjkl deps).
-          #   4.  hjkl-bonsai           — tree-sitter highlight layer (#3, #1).
-          #   5.  hjkl-buffer           — gap-buffer core (no hjkl deps).
-          #   5a. hjkl-completion       — completion popup data model (no hjkl deps).
-          #   5b. hjkl-lang             — language directory + grammar request (#4).
-          #   5c. hjkl-buffer-tui       — ratatui Widget adapter (#5).
-          #   5d. hjkl-icons            — filetype/dir → icon mapping (no hjkl deps).
-          #   5e. hjkl-fuzzy            — subsequence fuzzy scorer (no hjkl deps).
-          #   6.  hjkl-clipboard        — clipboard abstraction (no hjkl deps).
-          #   7.  hjkl-config           — config schema (#1, #1a).
-          #   8.  hjkl-engine           — editor engine (depends on #5).
-          #   8a. hjkl-engine-tui       — ratatui + crossterm adapter for engine (#8).
-          #   9.  hjkl-editor           — editor model (#5, #8).
-          #  10.  hjkl-keymap           — key binding types (no hjkl deps).
-          #  11.  hjkl-vim              — vim FSM, toolkit-agnostic (#5, #8, #10).
-          #  11a. hjkl-vim-tui          — crossterm driver for hjkl-vim (#8a, #11).
-          #  12.  hjkl-form             — form/widget layer (#5, #8, #11).
-          #  13.  hjkl-editor-tui       — ratatui editor adapter (#8, #12).
-          #  14.  hjkl-ex               — ex-command parser (#5, #8).
-          #  15.  hjkl-lsp              — LSP client types (no hjkl deps).
-          #  16.  hjkl-mangler          — formatter dispatch (no hjkl deps).
-          #  17.  hjkl-picker           — fuzzy picker (#5, #8, #12).
-          #  18.  hjkl-picker-tui       — ratatui picker adapter (#5, #8, #17).
-          #  20.  hjkl-splash           — start screen (no hjkl deps).
-          #  20a. hjkl-splash-tui       — ratatui adapter (#20).
-          #  21.  hjkl-theme-tui        — ratatui theme adapter (#3).
-          #
-          # Original in-tree crates (28):
-          #  22.  hjkl-statusline       — statusline model (#3).
-          #  23.  hjkl-statusline-tui   — ratatui adapter (#21, #22).
-          #  24.  hjkl-keymap-tui       — ratatui/crossterm key adapter (#10).
-          #  25.  hjkl-which-key        — which-key data (#10, #11).
-          #  26.  hjkl-which-key-tui    — ratatui adapter (#3, #21, #25).
-          #  27.  hjkl-completion-tui   — ratatui completion popup (#3, #5a, #21).
-          #  28.  hjkl-markdown         — markdown event stream.
-          #  29.  hjkl-markdown-tui     — ratatui markdown adapter (#28, #3).
-          #  30.  hjkl-hover            — hover popup state.
-          #  31.  hjkl-hover-tui        — ratatui hover adapter (#30, #28, #29, #3).
-          #  32.  hjkl-info-popup       — info popup model.
-          #  33.  hjkl-info-popup-tui   — ratatui adapter (#32, #28, #29).
-          #  34.  hjkl-prompt           — prompt bar state machine (#8, #12).
-          #  35.  hjkl-prompt-tui       — ratatui prompt adapter (#12, #34).
-          #  36.  hjkl-holler           — notification ring-buffer.
-          #  37.  hjkl-holler-tui       — ratatui toast renderer (#36).
-          #  38.  hjkl-layout           — window/split layout machinery.
-          #  39.  hjkl-tabs             — tab bar data model.
-          #  40.  hjkl-tabs-tui         — ratatui tabs adapter (#39).
-          #  41.  hjkl-fs-watch         — debounced filesystem watcher.
-          #  42.  hjkl-menu             — context menu model.
-          #  43.  hjkl-menu-tui         — ratatui menu adapter (#42).
-          #  44.  hjkl-app              — host-agnostic app layer (#2, #5, #7, #8, #10, #15, #17, #11).
-          #  45.  hjkl-syntax           — syntax pipeline (#5, #5b, #4, #8, #3).
-          #  46.  hjkl-syntax-tui       — ratatui syntax adapter (#5, #45, #21).
-          #  47.  hjkl                  — TUI binary.
-          #  48.  hjkl-css              — CSS parser / cascade engine (no hjkl deps).
-          #  50.  hjkl-quickfix         — quickfix/loclist data model (no hjkl deps).
-          publish_if_missing() {
-            local crate="$1"
-            local manifest version
-            if   [ -f "crates/$crate/Cargo.toml" ]; then manifest="crates/$crate/Cargo.toml"
-            elif [ -f "apps/$crate/Cargo.toml" ];   then manifest="apps/$crate/Cargo.toml"
-            else echo "::error::cannot find manifest for $crate"; exit 1
+          version="${TAG#v}"
+          url="https://crates.io/api/v1/crates/hjkl/$version"
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS -A 'kryptic-sh-hjkl-ci (https://github.com/kryptic-sh/hjkl)' "$url" | jq -e --arg v "$version" '.version.num == $v and (.version.yanked | not)'; then
+              echo "hjkl $version is on crates.io"
+              exit 0
             fi
-            # Extract `version = "X.Y.Z"`. If the manifest uses workspace
-            # inheritance (`version.workspace = true`, no quoted value),
-            # fall back to the workspace version in the root Cargo.toml.
-            # `|| true` swallows grep's exit-1-on-no-match, which would
-            # otherwise trip `set -e -o pipefail` before the fallback runs.
-            version=$(grep -E '^version[[:space:]]*=[[:space:]]*"' "$manifest" | head -1 | cut -d'"' -f2 || true)
-            if [ -z "$version" ]; then
-              version=$(grep -E '^version[[:space:]]*=[[:space:]]*"' Cargo.toml | head -1 | cut -d'"' -f2 || true)
-            fi
-            if [ -z "$version" ]; then
-              echo "::error::could not resolve version for $crate"; exit 1
-            fi
-            # Idempotency pre-check: skip a crate whose version is already on
-            # crates.io so re-running this job resumes a partial publish.
-            #
-            # NOTE (by design): `curl -f` fails on ANY HTTP error, so during a
-            # crates.io API outage a 5xx here is indistinguishable from a 404
-            # (not-yet-published). On an outage we fall through and `cargo
-            # publish` then aborts with "already exists on crates.io index"
-            # (checked against the sparse index), failing the job. That is the
-            # intended, safe outcome: DO NOT publish blindly during an outage.
-            # Recovery is simply to RE-RUN the failed job once crates.io is
-            # healthy — this pre-check then returns 200 for the already-published
-            # crates, skips them, and continues from the first missing one.
-            # (Tracked in issue #271; kept as-is deliberately.)
-            local url="https://crates.io/api/v1/crates/${crate}/${version}"
-            if curl -fsS -A "${crate}-release-ci" -o /dev/null "$url"; then
-              echo "::notice::${crate}@${version} already on crates.io, skipping"
-              return 0
-            fi
-            echo "::group::publish ${crate}@${version}"
-            # Retry loop: handles crates.io 429 rate-limit responses.
-            # crates.io allows ~30 updates/10min for existing crates.
-            # On 429 the API returns a human-readable "Please try again after
-            # <RFC-2822 timestamp>" string; parse it with GNU date (ubuntu runner).
-            local attempt=0
-            while [ $attempt -lt 3 ]; do
-              if cargo publish -p "${crate}" --locked 2>&1 | tee /tmp/publish_"${crate}".log; then
-                break
-              fi
-              if grep -qiE "429|Too Many Requests" /tmp/publish_"${crate}".log; then
-                local wait_until wait_secs
-                wait_until=$(grep -oE 'try again after [^.]+' /tmp/publish_"${crate}".log | sed 's/try again after //' || true)
-                if [ -n "$wait_until" ]; then
-                  wait_secs=$(( $(date -d "$wait_until" +%s) - $(date +%s) + 30 ))
-                  # Guard against already-elapsed timestamps (negative result).
-                  [ "$wait_secs" -lt 30 ] && wait_secs=30
-                  echo "::warning::rate limited publishing ${crate}, sleeping ${wait_secs}s until $wait_until"
-                else
-                  wait_secs=660
-                  echo "::warning::rate limited publishing ${crate}, sleeping ${wait_secs}s (11 min fallback)"
-                fi
-                sleep "$wait_secs"
-                attempt=$(( attempt + 1 ))
-              else
-                echo "::error::publish failed for ${crate} (non-rate-limit error)"
-                echo "::endgroup::"
-                return 1
-              fi
-            done
-            if [ $attempt -ge 3 ]; then
-              echo "::error::publish failed for ${crate} after 3 rate-limit retries"
-              echo "::endgroup::"
-              return 1
-            fi
-            echo "::endgroup::"
-            # Wait for the new version to be indexed before the next publish
-            # tries to resolve it. crates.io can take 5-60s.
-            echo "Waiting for ${crate}@${version} to be indexed..."
-            for _ in $(seq 1 60); do
-              if curl -fsS -A "${crate}-release-ci" -o /dev/null "$url"; then
-                echo "${crate}@${version} indexed"
-                # Pacing: stay under the 30 updates/10min crates.io rate limit
-                # for existing crates. 47 crates × 25s ≈ 20 min total, comfortably
-                # within four 10-min windows at 30/window = 120 capacity.
-                sleep 25
-                return 0
-              fi
-              sleep 5
-            done
-            echo "::error::${crate}@${version} did not appear on crates.io within 5 min"
-            exit 1
-          }
-          publish_if_missing hjkl-xdg
-          publish_if_missing hjkl-fs
-          publish_if_missing hjkl-kitty
-          publish_if_missing hjkl-anvil
-          publish_if_missing hjkl-theme
-          publish_if_missing hjkl-css
-          publish_if_missing hjkl-bonsai
-          publish_if_missing hjkl-buffer
-          publish_if_missing hjkl-buffer-tui
-          publish_if_missing hjkl-completion
-          publish_if_missing hjkl-icons
-          publish_if_missing hjkl-fuzzy
-          publish_if_missing hjkl-lang
-          publish_if_missing hjkl-clipboard
-          publish_if_missing hjkl-config
-          publish_if_missing hjkl-vim-types
-          publish_if_missing hjkl-engine
-          publish_if_missing hjkl-engine-tui
-          publish_if_missing hjkl-editor
-          publish_if_missing hjkl-keymap
-          publish_if_missing hjkl-vim
-          publish_if_missing hjkl-vim-tui
-          publish_if_missing hjkl-form
-          publish_if_missing hjkl-editor-tui
-          publish_if_missing hjkl-ex
-          publish_if_missing hjkl-lsp
-          publish_if_missing hjkl-mangler
-          publish_if_missing hjkl-picker
-          publish_if_missing hjkl-picker-tui
-          publish_if_missing hjkl-splash
-          publish_if_missing hjkl-splash-tui
-          publish_if_missing hjkl-theme-tui
-          publish_if_missing hjkl-statusline
-          publish_if_missing hjkl-statusline-tui
-          publish_if_missing hjkl-keymap-tui
-          publish_if_missing hjkl-which-key
-          publish_if_missing hjkl-which-key-tui
-          publish_if_missing hjkl-completion-tui
-          publish_if_missing hjkl-markdown
-          publish_if_missing hjkl-markdown-tui
-          publish_if_missing hjkl-hover
-          publish_if_missing hjkl-hover-tui
-          publish_if_missing hjkl-info-popup
-          publish_if_missing hjkl-info-popup-tui
-          publish_if_missing hjkl-prompt
-          publish_if_missing hjkl-prompt-tui
-          publish_if_missing hjkl-holler
-          publish_if_missing hjkl-holler-tui
-          publish_if_missing hjkl-layout
-          publish_if_missing hjkl-tabs
-          publish_if_missing hjkl-tabs-tui
-          publish_if_missing hjkl-fs-watch
-          publish_if_missing hjkl-menu
-          publish_if_missing hjkl-menu-tui
-          publish_if_missing hjkl-app
-          publish_if_missing hjkl-syntax
-          publish_if_missing hjkl-syntax-tui
-          publish_if_missing hjkl-quickfix
-          publish_if_missing hjkl
+            echo "attempt $attempt: hjkl $version not visible yet"
+            sleep 15
+          done
+          echo "::error::hjkl $version did not appear on crates.io"
+          exit 1
+
+  # Last, once every crate is on crates.io: the build matrix has already
+  # attached the archives, packages and checksums, so this sets the release
+  # notes to the changelog's section for the tag. The AUR, Homebrew, Scoop and
+  # Alpine jobs wait for it.
+  github-release:
+    name: GitHub release
+    needs: [publish-crates]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: kryptic-sh/actions/github-release@v0.2.0
+
+  # Rehearses the release on every push to main: the workspace must package
+  # and pass `cargo publish --dry-run` until its version is on crates.io, and
+  # the changelog must hold the section for the current version. No token; a
+  # dry run only reads crates.io.
+  rehearse-release:
+    name: Rehearse the release
+    if: github.ref == 'refs/heads/main'
+    needs: [fmt, clippy, machete, test, grammar_tests, no_std]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          cache: false
+          # As in publish-crates, so the rehearsal builds the same way.
+          build-warnings: ''
+      # crates-publish needs cargo 1.90 or later.
+      - run: rustup update --no-self-update stable
+      - id: version
+        shell: bash
+        run: |
+          crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="hjkl") | .version')
+          echo "tag=v$crate" >> "$GITHUB_OUTPUT"
+      - uses: kryptic-sh/actions/github-release@v0.2.0
+        with:
+          tag: ${{ steps.version.outputs.tag }}
+          dry-run: 'true'
+      - uses: kryptic-sh/actions/crates-publish@v0.2.0
+        with:
+          dry-run: 'true'

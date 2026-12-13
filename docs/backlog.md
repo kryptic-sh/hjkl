@@ -78,14 +78,22 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
-- **The Alpine `.apk` release job fails on `abuild`'s signing-key path.**
-  Observed on the `v0.47.0` tag run (`48909999347`), 2026-12-12: the release
-  workflow copies the generated key from `/home/builder/.abuild/*.rsa.pub`, but
-  `abuild` looks for it under `/home/builder/.config/abuild/`, so the build
-  refuses the unsigned index and no `.apk` is produced. The rest of the release
-  published (crates.io, AUR, Homebrew, Scoop, GitHub Release); only this job is
-  red. Fix the copy path (or export `ABUILD_CONF`), then re-run a tag release to
-  confirm — tags cannot be moved, so the next tag verifies it.
+- **Unverified until the next tag: the release jobs now run on the shared
+  actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
+  and the release notes (`github-release`) call `kryptic-sh/actions` at
+  `v0.2.0`; `rehearse-release` runs both dry runs on every push to `main`. The
+  `v0.47.0` Alpine failure (abuild's signing-key path) is fixed by `alpine-apk`
+  building in a pinned image, but only a tag run proves it, and tags cannot be
+  moved. The next release is the proof, checked by hand (the `.apk` is on the
+  release, the notes are the changelog section) until a `release-verify` action
+  exists.
+- **Move the rest of the release jobs onto shared actions.** `aur-bin`,
+  `brew-tap` and `scoop-bucket` still carry their own steps because their
+  actions do not exist yet; migrate each when it is tagged in
+  `kryptic-sh/actions`. The `ci.yml` check jobs (`fmt`, `clippy`, `machete`,
+  `test`, `grammar_tests`, `no_std`) stay as they are until shared check actions
+  exist. `ci.yml` also has no summary job to require, which the entry above on
+  scoping PR CI says it wants.
 - **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
   kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
   runs cargo-deny (`.github/workflows/cron.yml`) but has no cargo-audit job.

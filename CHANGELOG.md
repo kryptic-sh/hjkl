@@ -21,6 +21,26 @@ patch bumps.
   explicit `icons` values are unchanged. A bad environment or config value is
   ignored with a startup warning.
 
+### Changed
+
+- The GitHub release notes are the changelog's section for the tag, replacing
+  GitHub's generated notes, and every crate is published through the shared
+  `crates-publish` action. The release jobs now wait for every check job,
+  including `fmt`, `clippy`, `machete`, `grammar_tests` and `no_std`, not only
+  `test`, and the AUR, Homebrew, Scoop and Alpine jobs run only after the
+  crates.io publish and the release notes succeed.
+
+### Fixed
+
+- The Alpine `.apk` release package builds again. The `v0.47.0` release job
+  failed on abuild 3.18's signing-key path and published no `.apk`; the package
+  is now built by the shared `alpine-apk` action in a pinned Alpine image. It
+  installs the same files (`/usr/bin/hjkl`, the licence and the README). A
+  prerelease tag (`v1.2.3-rc1`) does not build an `.apk`, as an Alpine package
+  version cannot hold a hyphen.
+- A `workflow_dispatch` run from a branch no longer uploads release assets or
+  publishes anything; the release jobs run only on a `v*` ref.
+
 ## [0.47.0] - 2026-12-12
 
 ### Added
