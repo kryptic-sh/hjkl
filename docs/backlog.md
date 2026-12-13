@@ -78,20 +78,15 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
-- **Add the `.apk` rehearsal to `rehearse-release`.** (2026-12-13.) hodl and
-  inbx dry-run `alpine-apk` on `main` against a stub tarball, so the package
-  inputs and abuild in the pinned image are tested before a tag; hjkl's
-  rehearsal does not yet. Copy hodl's stub-tarball step, its prerelease guard
-  and its workflow-level `APK_*` env.
 - **Unverified until the next tag: the release jobs now run on the shared
   actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
   and the release notes (`github-release`) call `kryptic-sh/actions` at
-  `v0.2.0`; `rehearse-release` runs both dry runs on every push to `main`. The
-  `v0.47.0` Alpine failure (abuild's signing-key path) is fixed by `alpine-apk`
-  building in a pinned image, but only a tag run proves it, and tags cannot be
-  moved. The next release is the proof, checked by hand (the `.apk` is on the
-  release, the notes are the changelog section) until a `release-verify` action
-  exists.
+  `v0.3.0`; `rehearse-release` runs all three dry runs on every push to `main`.
+  The `v0.47.0` Alpine failure (abuild's signing-key path) is fixed by
+  `alpine-apk` building in a pinned image, but only a tag run proves it, and
+  tags cannot be moved. The next release is the proof, checked by hand (the
+  `.apk` is on the release, the notes are the changelog section) until a
+  `release-verify` action exists.
 - **Move the rest of the release jobs onto shared actions.** `aur-bin`,
   `brew-tap` and `scoop-bucket` still carry their own steps because their
   actions do not exist yet; migrate each when it is tagged in
