@@ -78,6 +78,11 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
+- **Add the `.apk` rehearsal to `rehearse-release`.** (2026-12-13.) hodl and
+  inbx dry-run `alpine-apk` on `main` against a stub tarball, so the package
+  inputs and abuild in the pinned image are tested before a tag; hjkl's
+  rehearsal does not yet. Copy hodl's stub-tarball step, its prerelease guard
+  and its workflow-level `APK_*` env.
 - **Unverified until the next tag: the release jobs now run on the shared
   actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
   and the release notes (`github-release`) call `kryptic-sh/actions` at
