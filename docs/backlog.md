@@ -109,14 +109,33 @@ whose inputs changed, judged from the PR's changed files. Not started.
   server and its clipboard, so a clipboard manager or another program owning the
   selection can win the race. Not investigated further; isolating them (a
   private Xvfb display, or skipping when one is not set up) would make the local
-  gate trustworthy. They also leak processes: each `xclip -i` they start forks
-  into the background to own the selection and outlives the test run, still
-  holding every file descriptor it inherited. Under `gatr job` that includes the
-  job's lock, so the job stays registered and a `gatr perf` drain waits on it
-  until someone kills the `xclip` processes by hand (seen twice: two `xclip`
-  from a `cargo test -p hjkl-clipboard` run, and an `Xvfb` from a full gate).
-  The tests should reap the selection owners they start, and spawn `xclip` (and
-  any `Xvfb`) with inherited descriptors closed.
+  gate trustworthy.
+- **The clipboard tests leak helper processes that outlive the run.** Seen twice
+  on 2026-12-13, both under `gatr job`, where every leaked helper holds the
+  job's inherited lock descriptor, so gatr counts the job as running and a
+  `gatr perf` drain waits on it (one on infr timed out with exit 4):
+  - Two `xclip -selection primary|clipboard -i`, reparented to pid 1, left by a
+    `cargo test -p hjkl-clipboard --lib` run. `xclip -i` forks into the
+    background to own the selection until another client takes it, so it
+    outlives the test that started it.
+  - `/usr/bin/Xvfb :98 -screen 0 800x600x24 -ac`, cwd `crates/hjkl-clipboard`,
+    reparented to pid 1, alive for 23h54m after a workspace `cargo test` (run
+    with `DISPLAY` and `WAYLAND_DISPLAY` unset) in a full gate on 2026-12-12.
+    Killed by hand with the owner's approval; gatr then freed the lock.
+
+  What the code shows (read, not yet tested): `ensure_xvfb` in
+  `backend::x11_thread::tests` (`x11_thread.rs`) spawns that `Xvfb` once into
+  the static `XVFB_SESSION` (`OnceLock`) and says it "leaks for process
+  lifetime". A static is never dropped, and dropping a `Child` would not kill it
+  anyway, so every run that reaches `ensure_xvfb` leaves an `Xvfb` behind by
+  design, not only on a panic. The display is fixed at `:98` and readiness is
+  "`/tmp/.X11-unix/X98` accepts a connection", so a second run (concurrent, or
+  after a leak) cannot start its own server and silently tests against the
+  earlier one. Not diagnosed: which tests start the `xclip` owners and whether
+  anything tears them down. Directions: kill the `Xvfb` at the end of the run (a
+  guard owned by the tests rather than a static), use `-displayfd` for a free
+  display instead of a fixed `:98`, reap the `xclip` selection owners, and spawn
+  helpers with inherited descriptors closed so a leak cannot pin a gatr job.
 
 ## 1. Open work — ranked
 
