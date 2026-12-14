@@ -81,19 +81,30 @@ whose inputs changed, judged from the PR's changed files. Not started.
 - **Unverified until the next tag: the release jobs now run on the shared
   actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
   and the release notes (`github-release`) call `kryptic-sh/actions` at
-  `v0.3.0`; `rehearse-release` runs all three dry runs on every push to `main`.
+  `v0.6.0`, as do the AUR, Homebrew and Scoop jobs (`aur-bin`, `brew-tap` and
+  `scoop-bucket`, in generated mode), so the first real publish to the AUR, the
+  tap and the bucket through the actions is unverified until the next tag.
+  `rehearse-release` runs every dry run on each push to `main`; the three
+  channel dry runs run only once the current version's release exists (the
+  `released` step), so the bump commit's own run, before its tag, skips them.
   The `v0.47.0` Alpine failure (abuild's signing-key path) is fixed by
   `alpine-apk` building in a pinned image, but only a tag run proves it, and
   tags cannot be moved. The next release is the proof, checked by hand (the
-  `.apk` is on the release, the notes are the changelog section) until a
-  `release-verify` action exists.
-- **Move the rest of the release jobs onto shared actions.** `aur-bin`,
-  `brew-tap` and `scoop-bucket` still carry their own steps because their
-  actions do not exist yet; migrate each when it is tagged in
-  `kryptic-sh/actions`. The `ci.yml` check jobs (`fmt`, `clippy`, `machete`,
-  `test`, `grammar_tests`, `no_std`) stay as they are until shared check actions
-  exist. `ci.yml` also has no summary job to require, which the entry above on
-  scoping PR CI says it wants.
+  `.apk` is on the release, the notes are the changelog section, the AUR, tap
+  and bucket hold the new version) until a `release-verify` action exists.
+- **Move `AUR_SSH_KEY`, `BREW_SSH_KEY` and `SCOOP_SSH_KEY` into the `release`
+  environment.** Today they are org-level secrets visible to this repo and the
+  `release` environment holds no secrets of its own (checked through the API,
+  names only). The `aur-bin`, `brew-tap` and `scoop-bucket` jobs already read
+  them as `secrets.<NAME>` inside that environment, so moving them needs no
+  change to the jobs themselves. The owner sets them. The move must also drop
+  the "org secret today; it moves to a `release` environment secret" wording
+  from the three jobs' comments in `ci.yml`.
+- **Move the check jobs onto shared actions.** The `ci.yml` check jobs (`fmt`,
+  `clippy`, `machete`, `test`, `grammar_tests`, `no_std`) stay as they are until
+  shared check actions exist. `ci.yml` also has no summary job to require
+  (`ci-verdict` in `kryptic-sh/actions` is the way to add one), which the entry
+  above on scoping PR CI says it wants.
 - **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
   kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
   runs cargo-deny (`.github/workflows/cron.yml`) but has no cargo-audit job.

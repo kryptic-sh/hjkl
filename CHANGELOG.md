@@ -29,6 +29,14 @@ patch bumps.
   including `fmt`, `clippy`, `machete`, `grammar_tests` and `no_std`, not only
   `test`, and the AUR, Homebrew, Scoop and Alpine jobs run only after the
   crates.io publish and the release notes succeed.
+- The AUR, Homebrew and Scoop packages are published by the shared `aur-bin`,
+  `brew-tap` and `scoop-bucket` actions, which render the same packages as the
+  `pkg/aur/PKGBUILD-bin.in`, `pkg/homebrew/hjkl.rb.in` and
+  `pkg/scoop/hjkl.json.in` templates (now deleted), check them against the
+  release and push only when the file changed. A prerelease tag (`v1.2.3-rc1`)
+  no longer publishes to the AUR, the Homebrew tap or the Scoop bucket: makepkg
+  rejects a hyphenated version, and the stable tap and bucket should not hold a
+  prerelease. The GitHub release and crates.io are unchanged.
 
 ### Fixed
 
