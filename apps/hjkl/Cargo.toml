@@ -98,7 +98,7 @@ nvim-rs = { version = "0.10", features = ["use_tokio"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "io-util"] }
 async-trait = "0.1"
 portable-pty = "0.9"
-vt1k = "0.1"
+vt1k = "0.2"
 
 [[example]]
 name = "form_demo"
