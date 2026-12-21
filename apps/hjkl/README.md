@@ -21,7 +21,7 @@ rope buffer.
 cargo install hjkl
 ```
 
-**macOS (Homebrew)**
+**macOS on Apple Silicon (Homebrew)**
 
 ```bash
 brew install kryptic-sh/tap/hjkl

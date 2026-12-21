@@ -30,13 +30,22 @@ patch bumps.
   `test`, and the AUR, Homebrew, Scoop and Alpine jobs run only after the
   crates.io publish and the release notes succeed.
 - The AUR, Homebrew and Scoop packages are published by the shared `aur-bin`,
-  `brew-tap` and `scoop-bucket` actions, which render the same packages as the
+  `brew-tap` and `scoop-bucket` actions, which replace the
   `pkg/aur/PKGBUILD-bin.in`, `pkg/homebrew/hjkl.rb.in` and
-  `pkg/scoop/hjkl.json.in` templates (now deleted), check them against the
-  release and push only when the file changed. A prerelease tag (`v1.2.3-rc1`)
-  no longer publishes to the AUR, the Homebrew tap or the Scoop bucket: makepkg
-  rejects a hyphenated version, and the stable tap and bucket should not hold a
-  prerelease. The GitHub release and crates.io are unchanged.
+  `pkg/scoop/hjkl.json.in` templates (now deleted), check each package against
+  the release and push only when the file changed. The AUR package and Scoop
+  manifest are the same as before; the Homebrew formula is for Apple Silicon
+  only (see Removed). A prerelease tag (`v1.2.3-rc1`) no longer publishes to the
+  AUR, the Homebrew tap or the Scoop bucket: makepkg rejects a hyphenated
+  version, and the stable tap and bucket should not hold a prerelease. The
+  GitHub release and crates.io are unchanged.
+
+### Removed
+
+- Intel macOS (`x86_64-apple-darwin`): from this release on there is no
+  `hjkl-<tag>-x86_64-apple-darwin.tar.gz` archive or checksum on the GitHub
+  release, and the Homebrew formula (`brew install kryptic-sh/tap/hjkl`) is for
+  Apple Silicon only, refusing to install on an Intel Mac.
 
 ### Fixed
 

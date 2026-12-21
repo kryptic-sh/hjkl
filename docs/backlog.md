@@ -80,7 +80,7 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 - **Unverified until the next tag: the release jobs now run on the shared
   actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
-  and the release notes (`github-release`) call `kryptic-sh/actions` at `v0.6.4`
+  and the release notes (`github-release`) call `kryptic-sh/actions` at `v0.7.0`
   (pinned by commit), as do the AUR, Homebrew and Scoop jobs (`aur-bin`,
   `brew-tap` and `scoop-bucket`, in generated mode), so the first real publish
   to the AUR, the tap and the bucket through the actions is unverified until the
