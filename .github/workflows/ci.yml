@@ -99,6 +99,45 @@ jobs:
           tool: cargo-machete
       - run: cargo machete
 
+  # Every crate cargo would publish keeps its own copy of the root LICENSE so
+  # its crates.io package carries the text. The job fails when a publishable
+  # crate (from `cargo metadata`; `publish = false` is `[]` there) has no
+  # LICENSE, has a symlink in its place (not packaged on a checkout without
+  # symlinks), or has a copy that differs from the root byte for byte.
+  # pkg/aur/LICENSE is left out on purpose: it is the 0BSD licence of the AUR
+  # package sources (Arch RFC 40), not of hjkl.
+  license:
+    name: crate LICENSE copies match the root
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          crates=$(cargo metadata --no-deps --format-version 1 | jq -r '
+            .workspace_root as $root | .packages[] | select(.publish != [])
+            | .manifest_path | ltrimstr($root + "/") | rtrimstr("/Cargo.toml")')
+          if [ -z "$crates" ]; then
+            echo "::error::cargo metadata listed no publishable crates"
+            exit 1
+          fi
+          status=0
+          checked=0
+          while IFS= read -r dir; do
+            checked=$((checked + 1))
+            file="${dir}/LICENSE"
+            if [ -L "$file" ]; then
+              echo "::error file=${file}::is a symlink, not a copy of the root LICENSE"
+              status=1
+            elif [ ! -f "$file" ]; then
+              echo "::error file=${dir}/Cargo.toml::publishable crate has no LICENSE"
+              status=1
+            elif ! diff -u LICENSE "$file"; then
+              echo "::error file=${file}::differs from the root LICENSE"
+              status=1
+            fi
+          done <<< "$crates"
+          echo "Checked the LICENSE of ${checked} publishable crates"
+          exit "$status"
+
   test:
     name: test ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -216,7 +255,8 @@ jobs:
     # Every check job gates it, because the release is built from it: one red
     # check skips the build and everything after it. So does the preflight,
     # which runs the tag and changelog checks first.
-    needs: [fmt, clippy, machete, test, grammar_tests, no_std, preflight]
+    needs:
+      [fmt, clippy, machete, license, test, grammar_tests, no_std, preflight]
     # Runs on every main push, every v* tag push and workflow_dispatch, and
     # skips on PRs: a dry run of the packaging that proves the matrix builds
     # and packages cleanly before a tag. It writes nothing to the release: on
@@ -562,7 +602,17 @@ jobs:
   publish-crates:
     name: Publish to crates.io
     needs:
-      [fmt, clippy, machete, test, grammar_tests, no_std, build, release-assets]
+      [
+        fmt,
+        clippy,
+        machete,
+        license,
+        test,
+        grammar_tests,
+        no_std,
+        build,
+        release-assets,
+      ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -639,7 +689,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' && !startsWith(github.ref,
       'refs/tags/v')
-    needs: [fmt, clippy, machete, test, grammar_tests, no_std]
+    needs: [fmt, clippy, machete, license, test, grammar_tests, no_std]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -762,6 +812,7 @@ jobs:
         fmt,
         clippy,
         machete,
+        license,
         test,
         grammar_tests,
         no_std,

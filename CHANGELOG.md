@@ -49,6 +49,13 @@ patch bumps.
 
 ### Fixed
 
+- Every crate published to crates.io now ships the project's MIT `LICENSE`. The
+  `hjkl` binary crate and 35 library crates had no licence file in their
+  package, and the copies in `hjkl-anvil`, `hjkl-css`, `hjkl-fs`, `hjkl-keymap`,
+  `hjkl-vim` and `hjkl-xdg` carried a different copyright line. A new `license`
+  CI job fails when a publishable crate (as `cargo metadata` lists them) has no
+  `LICENSE`, or when a crate's copy differs from the root `LICENSE`; the release
+  jobs wait for it.
 - The Alpine `.apk` release package builds again. The `v0.47.0` release job
   failed on abuild 3.18's signing-key path and published no `.apk`; the package
   is now built by the shared `alpine-apk` action in a pinned Alpine image. It
