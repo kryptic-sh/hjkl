@@ -80,12 +80,12 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 - **Unverified until the next tag: the release jobs now run on the shared
   actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
-  and the release notes (`github-release`) call `kryptic-sh/actions` at
-  `v0.6.0`, as do the AUR, Homebrew and Scoop jobs (`aur-bin`, `brew-tap` and
-  `scoop-bucket`, in generated mode), so the first real publish to the AUR, the
-  tap and the bucket through the actions is unverified until the next tag.
-  `rehearse-release` runs every dry run on each push to `main`; the three
-  channel dry runs run only once the current version's release exists (the
+  and the release notes (`github-release`) call `kryptic-sh/actions` at `v0.6.4`
+  (pinned by commit), as do the AUR, Homebrew and Scoop jobs (`aur-bin`,
+  `brew-tap` and `scoop-bucket`, in generated mode), so the first real publish
+  to the AUR, the tap and the bucket through the actions is unverified until the
+  next tag. `rehearse-release` runs every dry run on each push to `main`; the
+  three channel dry runs run only once the current version's release exists (the
   `released` step), so the bump commit's own run, before its tag, skips them.
   The `v0.47.0` Alpine failure (abuild's signing-key path) is fixed by
   `alpine-apk` building in a pinned image, but only a tag run proves it, and
@@ -102,9 +102,7 @@ whose inputs changed, judged from the PR's changed files. Not started.
   from the three jobs' comments in `ci.yml`.
 - **Move the check jobs onto shared actions.** The `ci.yml` check jobs (`fmt`,
   `clippy`, `machete`, `test`, `grammar_tests`, `no_std`) stay as they are until
-  shared check actions exist. `ci.yml` also has no summary job to require
-  (`ci-verdict` in `kryptic-sh/actions` is the way to add one), which the entry
-  above on scoping PR CI says it wants.
+  shared check actions exist.
 - **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
   kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
   runs cargo-deny (`.github/workflows/cron.yml`) but has no cargo-audit job.
