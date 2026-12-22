@@ -8,11 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
-### Added
+## [0.48.0] - 2026-12-23
 
-- `EditorConfig::glyph_mode` (`"auto"`, `"unicode"` or `"ascii"`, default
-  `"auto"`), with the bundled `glyph_mode = "auto"` key in the `[editor]` table
-  of `config.toml`. The `hjkl` binary reads it for its ASCII glyph mode.
+### Changed (BREAKING)
+
+- `EditorConfig` has the new public field `glyph_mode` (`"auto"`, `"unicode"` or
+  `"ascii"`, default `"auto"`), so code that builds it with a struct literal
+  must set it. The bundled `config.toml` has `glyph_mode = "auto"` in its
+  `[editor]` table, and the `hjkl` binary reads it for its ASCII glyph mode.
 
 ## [0.45.0] - 2026-11-04
 
@@ -60,6 +63,7 @@ and this project adheres to
   Windows, which `git apply` takes literally, so any file in a subdirectory
   failed there.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.48.0
 [0.45.0]: https://github.com/kryptic-sh/hjkl/releases/tag/v0.45.0
 [unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.40.0...HEAD

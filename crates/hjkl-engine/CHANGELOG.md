@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-12
+
 ### Changed (breaking)
 
 - **`Query::line` returns `Option<String>`** instead of panicking on a row past
@@ -1159,7 +1161,8 @@ re-entering the engine FSM.
 
 - Standalone `LICENSE`, `.gitignore`, and `ci.yml` workflow at the repo root.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...HEAD
+[0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.47.0
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.41.0...v0.45.0
 [0.41.0]: https://github.com/kryptic-sh/hjkl/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/kryptic-sh/hjkl/compare/v0.11.4...v0.40.0

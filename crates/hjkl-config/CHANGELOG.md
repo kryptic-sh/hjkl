@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-12
+
 ### Fixed
 
 - **`write_key_at` writes through a symlinked config instead of replacing the
@@ -45,7 +47,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   (`<config>.lock`) with retry, preventing concurrent hjkl processes from
   silently losing each other's updates.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...HEAD
+[0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.47.0
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.40.0...v0.45.0
 
 ## [0.2.0] - 2026-05-03

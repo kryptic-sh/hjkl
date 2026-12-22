@@ -8,6 +8,8 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-23
+
 ### Added
 
 - ASCII glyph mode: `--glyph-mode <auto|unicode|ascii>`, the `HJKL_GLYPH_MODE`
@@ -24,6 +26,11 @@ patch bumps.
   powershell or elvish) and `hjkl --man` the man page. Both exit before the
   config is read or a file is created.
 
+### Changed (BREAKING)
+
+- `hjkl-app`'s `EditorConfig` has the new public field `glyph_mode` (see Added),
+  so code that builds it with a struct literal must set it.
+
 ### Changed
 
 - The `.deb`, `.rpm`, AUR, Alpine, Homebrew and Nix packages install the man
@@ -32,21 +39,9 @@ patch bumps.
 - `hjkl --help`, `--version` and a rejected command line no longer create the
   Anvil `bin` directory or the log file: the arguments are parsed first.
 - The GitHub release notes are the changelog's section for the tag, replacing
-  GitHub's generated notes, and every crate is published through the shared
-  `crates-publish` action. The release jobs now wait for every check job,
-  including fmt, clippy, cargo-machete, the grammar tests and `no_std`, not only
-  the tests, and the AUR, Homebrew, Scoop and Alpine jobs run only after the
-  crates.io publish and the release notes succeed.
-- The AUR, Homebrew and Scoop packages are published by the shared `aur-bin`,
-  `brew-tap` and `scoop-bucket` actions, which replace the
-  `pkg/aur/PKGBUILD-bin.in`, `pkg/homebrew/hjkl.rb.in` and
-  `pkg/scoop/hjkl.json.in` templates (now deleted), check each package against
-  the release and push only when the file changed. The AUR package and Scoop
-  manifest install the same files as before (their metadata changed, below); the
-  Homebrew formula is for Apple Silicon only (see Removed). A prerelease tag
-  (`v1.2.3-rc1`) no longer publishes to the AUR, the Homebrew tap or the Scoop
-  bucket: makepkg rejects a hyphenated version, and the stable tap and bucket
-  should not hold a prerelease. The GitHub release and crates.io are unchanged.
+  GitHub's generated notes.
+- A prerelease tag (`v1.2.3-rc1`) no longer publishes to the AUR, the Homebrew
+  tap or the Scoop bucket. The GitHub release and crates.io are unchanged.
 - Every package takes its metadata from the `hjkl` crate's `Cargo.toml`. The
   AUR, Homebrew, Scoop and Alpine packages, the `.deb` and `.rpm`, the Nix
   package and crates.io describe `hjkl` as "Vim-modal terminal editor built on
@@ -64,7 +59,7 @@ patch bumps.
   copyright line no longer carries a year, and its long description no longer
   repeats the summary.
 
-### Removed
+### Removed (BREAKING)
 
 - Intel macOS (`x86_64-apple-darwin`): from this release on there is no
   `hjkl-<tag>-x86_64-apple-darwin.tar.gz` archive or checksum on the GitHub
@@ -76,18 +71,10 @@ patch bumps.
 - Every crate published to crates.io now ships the project's MIT `LICENSE`. The
   `hjkl` binary crate and 35 library crates had no licence file in their
   package, and the copies in `hjkl-anvil`, `hjkl-css`, `hjkl-fs`, `hjkl-keymap`,
-  `hjkl-vim` and `hjkl-xdg` carried a different copyright line. A new CI check
-  fails when a publishable crate (as `cargo metadata` lists them) has no
-  `LICENSE`, or when a crate's copy differs from the root `LICENSE`; the release
-  jobs wait for it.
-- The Alpine `.apk` release package builds again. The `v0.47.0` release job
-  failed on abuild 3.18's signing-key path and published no `.apk`; the package
-  is now built by the shared `alpine-apk` action in a pinned Alpine image. It
-  installs the same files (`/usr/bin/hjkl`, the licence and the README). A
-  prerelease tag (`v1.2.3-rc1`) does not build an `.apk`, as an Alpine package
-  version cannot hold a hyphen.
-- A `workflow_dispatch` run from a branch no longer uploads release assets or
-  publishes anything; the release jobs run only on a `v*` ref.
+  `hjkl-vim` and `hjkl-xdg` carried a different copyright line.
+- The Alpine `.apk` release package builds again (`v0.47.0` published none). A
+  prerelease tag does not build one, as an Alpine package version cannot hold a
+  hyphen.
 
 ### Security
 
@@ -6972,7 +6959,8 @@ the editor side.
   `hjkl-editor`, and `hjkl-ratatui` names on crates.io. No public API.
 - `MIGRATION.md` — extraction plan and design rationale.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.47.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/kryptic-sh/hjkl/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.1...v0.46.0
 [0.45.1]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.45.1
