@@ -78,6 +78,23 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
+- **The weekly criterion run fails on unused dev-dependencies.** (2026-12-22.)
+  "criterion vs main baseline" in `cron.yml` failed in every weekly run looked
+  at from 2026-11-30 to 2026-12-21. In the latest (run 50817380271) every bench
+  compiled, and then cargo's `unused_dependencies` lint, denied by
+  `build.warnings`, stopped it: a bench build of `apps/hjkl` uses none of
+  `nvim-rs`, `portable-pty` and `vt1k`, which its tests need. So no benchmark
+  has been compared with `main` since. Either allow that lint for the bench
+  command only, or move the tests that need the three into a crate of their own.
+- **`git2` 0.21 has an unsoundness advisory (RUSTSEC-2026-0706), fixed in
+  0.22.** (2026-12-22.) `cargo audit` only warns, and nothing here calls the
+  affected function (by reading). 0.22 is a breaking release, so it is a change
+  of its own.
+- **The bonsai `xtask` and engine `fuzz` lockfiles hold crates with known
+  vulnerabilities.** (2026-12-22.) `cargo audit` lists nine advisories in the
+  first and three in the second. Neither crate is published, and no CI job
+  audits their lockfiles or builds `xtask`. `cargo update` in each, then a
+  build, is the fix.
 - **`rustfmt.toml` names edition 2021; the workspace is 2024.** (2026-12-22.)
   `[workspace.package]` sets `edition = "2024"` and every member inherits it,
   while `rustfmt.toml` still says `edition = "2021"`. `cargo fmt` passes each
@@ -1135,13 +1152,13 @@ git `core.longpaths`, and Windows paths in hunk patches, `~`, `:cd`, `%:p`,
   `runtime/compile.rs`) builds its compiler through `cc::Build`, and
   `hjkl-bonsai`'s manifest accepts `cc` from 1.2.1 up, so a downstream app's
   lockfile picks the version. sqeel's resolves `cc` 1.2.67 (main, 2026-10-22,
-  with `hjkl-bonsai` 0.43.4) while hjkl's resolves 1.10.0 (1.9.0 until #351,
-  2026-10-27). sqeel's Windows CI compiles `hjkl-bonsai` against 1.2.67, but
-  nothing compiles and loads a grammar with it: the grammar tests in CI run
-  hjkl's lockfile only. 1.2.67 having every method `run_compiler` calls is a
-  code read, not a run. To close it, pin the lockfile with
-  `cargo update -p cc --precise 1.2.67` and run the Windows grammar tests once,
-  or raise the manifest floor to the oldest version actually run.
+  with `hjkl-bonsai` 0.43.4) while hjkl's resolves 1.15.0 (since 2026-12-22).
+  sqeel's Windows CI compiles `hjkl-bonsai` against 1.2.67, but nothing compiles
+  and loads a grammar with it: the grammar tests in CI run hjkl's lockfile only.
+  1.2.67 having every method `run_compiler` calls is a code read, not a run. To
+  close it, pin the lockfile with `cargo update -p cc --precise 1.2.67` and run
+  the Windows grammar tests once, or raise the manifest floor to the oldest
+  version actually run.
 
 **Recorded behaviour, not bugs.**
 
