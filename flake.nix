@@ -1,5 +1,5 @@
 {
-  description = "hjkl, a vim-modal terminal editor";
+  description = "Vim-modal terminal editor built on the hjkl engine";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

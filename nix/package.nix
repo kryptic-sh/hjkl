@@ -66,7 +66,7 @@ craneLib.buildPackage (
     meta = {
       inherit (app) description;
       inherit (workspace) homepage;
-      license = lib.licenses.mit;
+      license = lib.getLicenseFromSpdxId workspace.license;
       mainProgram = app.name;
     };
   }

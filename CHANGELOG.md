@@ -34,11 +34,27 @@ patch bumps.
   `pkg/aur/PKGBUILD-bin.in`, `pkg/homebrew/hjkl.rb.in` and
   `pkg/scoop/hjkl.json.in` templates (now deleted), check each package against
   the release and push only when the file changed. The AUR package and Scoop
-  manifest are the same as before; the Homebrew formula is for Apple Silicon
-  only (see Removed). A prerelease tag (`v1.2.3-rc1`) no longer publishes to the
-  AUR, the Homebrew tap or the Scoop bucket: makepkg rejects a hyphenated
-  version, and the stable tap and bucket should not hold a prerelease. The
-  GitHub release and crates.io are unchanged.
+  manifest install the same files as before (their metadata changed, below); the
+  Homebrew formula is for Apple Silicon only (see Removed). A prerelease tag
+  (`v1.2.3-rc1`) no longer publishes to the AUR, the Homebrew tap or the Scoop
+  bucket: makepkg rejects a hyphenated version, and the stable tap and bucket
+  should not hold a prerelease. The GitHub release and crates.io are unchanged.
+- Every package takes its metadata from the `hjkl` crate's `Cargo.toml`. The
+  AUR, Homebrew, Scoop and Alpine packages, the `.deb` and `.rpm`, the Nix
+  package and crates.io describe `hjkl` as "Vim-modal terminal editor built on
+  the hjkl engine" (was "Vim-modal terminal editor: standalone TUI built on the
+  hjkl engine", with or without a final period), and `hjkl --help` says the same
+  in place of "vim-modal terminal editor". The AUR package's description ends
+  that text with "(binary release)", as before. Their homepage, and that of
+  every crate on crates.io, is `https://www.kryptic.sh/projects/hjkl/` (was
+  `https://hjkl.kryptic.sh`); `hjkl-css` had none. The READMEs of `hjkl-fs`,
+  `hjkl-fuzzy`, `hjkl-icons`, `hjkl-quickfix` and `hjkl-vim-tui`, published on
+  crates.io, link to it too. The AUR package's maintainer changed from
+  `kryptic.sh <hello at kryptic dot sh>` to `mxaddict <mxaddict@kryptic.sh>`,
+  who is also now the copyright holder in the AUR repository's `LICENSE` (the
+  0BSD licence of the package sources, in place of `kryptic.sh`). The `.deb`'s
+  copyright line no longer carries a year, and its long description no longer
+  repeats the summary.
 
 ### Removed
 

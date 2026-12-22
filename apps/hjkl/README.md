@@ -1,6 +1,6 @@
 # hjkl
 
-Vim-modal terminal editor: standalone TUI built on the hjkl engine.
+Vim-modal terminal editor built on the hjkl engine.
 
 [![CI](https://github.com/kryptic-sh/hjkl/actions/workflows/ci.yml/badge.svg)](https://github.com/kryptic-sh/hjkl/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/hjkl.svg)](https://crates.io/crates/hjkl)
@@ -283,7 +283,7 @@ reference.
 
 ## Links
 
-- Website: <https://hjkl.kryptic.sh>
+- Website: <https://www.kryptic.sh/projects/hjkl/>
 - Repository: <https://github.com/kryptic-sh/hjkl>
 
 ## Documentation

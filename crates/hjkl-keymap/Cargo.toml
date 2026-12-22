@@ -4,12 +4,12 @@ description = "Backend-agnostic modal keymap: chord parsing, trie dispatch, lead
 keywords = ["vim", "modal", "keymap", "tui", "editor"]
 categories = ["text-editors", "parsing"]
 version.workspace = true
-edition = "2024"
-license = "MIT"
-repository = "https://github.com/kryptic-sh/hjkl"
-authors = ["mxaddict <mxaddict@kryptic.sh>"]
-rust-version = "1.95"
-homepage = "https://hjkl.kryptic.sh"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+homepage.workspace = true
 readme = "README.md"
 
 [dependencies]

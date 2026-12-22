@@ -1,4 +1,4 @@
-//! `hjkl` — standalone vim-modal terminal editor.
+//! `hjkl` — Vim-modal terminal editor built on the hjkl engine.
 
 // mimalloc as the global Rust allocator. Tree-sitter parsing dominates
 // the hot path and is heavily allocation-bound (every subtree node is a
@@ -53,7 +53,9 @@ use ttyr::terminal::{self, Mode};
 const LONG_ABOUT: &str = concat!(
     "\n",
     include_str!("art.txt"),
-    "\nvim-modal terminal editor · v",
+    "\n",
+    env!("CARGO_PKG_DESCRIPTION"),
+    " · v",
     env!("CARGO_PKG_VERSION"),
 );
 
@@ -64,7 +66,7 @@ const LONG_ABOUT: &str = concat!(
 #[command(
     name = "hjkl",
     version,
-    about = "vim-modal terminal editor",
+    about,
     long_about = LONG_ABOUT,
     after_help = "Vim-style tokens (interspersed with FILEs):\n  +N           jump to 1-based line N on open\n  +/PATTERN    search for PATTERN on open\n  +picker      open the file picker\n  +CMD         run any other text as an ex command (e.g. +vsp, +'vsp other.rs', +set\\ nomouse)",
 )]

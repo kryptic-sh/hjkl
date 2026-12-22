@@ -1,6 +1,6 @@
 # hjkl-fs
 
-The single seam for [hjkl](https://hjkl.kryptic.sh)'s disk I/O.
+The single seam for [hjkl](https://www.kryptic.sh/projects/hjkl/)'s disk I/O.
 
 Every read and write hjkl performs goes through this crate — its own state (swap
 files, undo history, cursor index, trash, config) and the user's documents

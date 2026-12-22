@@ -4,12 +4,12 @@ description = "Ratatui adapter for hjkl-prompt: renders the ex/search prompt bar
 keywords = ["prompt", "tui", "ratatui", "editor", "ex"]
 categories = ["text-editors", "command-line-interface"]
 version.workspace = true
-edition = "2024"
-license = "MIT"
-repository = "https://github.com/kryptic-sh/hjkl"
-authors = ["mxaddict <mxaddict@kryptic.sh>"]
-rust-version = "1.95"
-homepage = "https://hjkl.kryptic.sh"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+homepage.workspace = true
 readme = "README.md"
 
 [dependencies]

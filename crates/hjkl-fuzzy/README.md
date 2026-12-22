@@ -1,6 +1,7 @@
 # hjkl-fuzzy
 
-Subsequence fuzzy scorer for the [hjkl](https://hjkl.kryptic.sh) editor stack.
+Subsequence fuzzy scorer for the [hjkl](https://www.kryptic.sh/projects/hjkl/)
+editor stack.
 
 Given a `haystack` string and a `needle` pattern, returns an
 `Option<(i64, Vec<usize>)>` — the relevance score and the **char indices** in

@@ -4,12 +4,12 @@ description = "Vim-modal forms for hjkl-based apps."
 keywords = ["form", "vim", "tui", "modal", "ui"]
 categories = ["command-line-interface", "gui"]
 version.workspace = true
-edition = "2024"
-license = "MIT"
-repository = "https://github.com/kryptic-sh/hjkl"
-homepage = "https://hjkl.kryptic.sh"
-authors = ["mxaddict <mxaddict@kryptic.sh>"]
-rust-version = "1.95"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+rust-version.workspace = true
 readme = "README.md"
 
 [dependencies]

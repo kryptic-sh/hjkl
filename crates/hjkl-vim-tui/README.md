@@ -26,4 +26,4 @@ if let crossterm::event::Event::Key(key) = crossterm::event::read()? {
 | `hjkl-engine-tui`  | Ratatui + crossterm adapters  |
 | **`hjkl-vim-tui`** | **Wires crossterm → vim FSM** |
 
-Part of the [hjkl](https://hjkl.kryptic.sh) editor stack.
+Part of the [hjkl](https://www.kryptic.sh/projects/hjkl/) editor stack.

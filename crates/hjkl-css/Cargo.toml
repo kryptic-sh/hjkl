@@ -5,10 +5,11 @@ edition.workspace = true
 description = "Parser + AST for a CSS subset used to drive declarative UI styling. Toolkit-agnostic."
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 keywords = ["css", "style", "ui", "parser"]
 categories = ["parser-implementations", "gui"]
 authors.workspace = true
-rust-version = "1.95"
+rust-version.workspace = true
 
 [dependencies]
 cssparser = "0.38"

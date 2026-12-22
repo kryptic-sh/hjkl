@@ -1,7 +1,7 @@
 # hjkl-icons
 
-Filetype / directory → icon mapping for the [hjkl](https://hjkl.kryptic.sh)
-editor stack.
+Filetype / directory → icon mapping for the
+[hjkl](https://www.kryptic.sh/projects/hjkl/) editor stack.
 
 Given a file extension or directory name, returns a single-character icon in one
 of three modes:

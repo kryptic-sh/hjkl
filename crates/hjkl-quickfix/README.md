@@ -1,7 +1,7 @@
 # hjkl-quickfix
 
 Renderer-agnostic quickfix / location-list data model for
-[hjkl](https://hjkl.kryptic.sh) editors.
+[hjkl](https://www.kryptic.sh/projects/hjkl/) editors.
 
 A [`QfList`] is an ordered list of [`QfEntry`] locations (file + line + col +
 kind + message) with a cursor pointer and vim-style navigation (`next` / `prev`
