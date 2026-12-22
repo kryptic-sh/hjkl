@@ -95,6 +95,14 @@ in
     )
     [[ -s grammar.so ]]
 
+    for file in bash-completion/completions/hjkl.bash fish/vendor_completions.d/hjkl.fish \
+      zsh/site-functions/_hjkl man/man1/hjkl.1.gz; do
+      if [[ ! -s ${hjkl}/share/$file ]]; then
+        echo "the package has no share/$file" >&2
+        exit 1
+      fi
+    done
+
     touch $out
   '';
 

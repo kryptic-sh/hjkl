@@ -34,7 +34,8 @@ mod theme;
 pub(crate) mod test_cwd;
 
 use anyhow::{Context, Result};
-use clap::Parser;
+use clap::{CommandFactory, Parser};
+use clap_complete::Shell;
 use ratatui::Terminal;
 use std::fmt::Write as _;
 use std::io::{self, Stdout, Write as _, stdout};
@@ -165,9 +166,33 @@ struct Cli {
     #[arg(long = "glyph-mode", value_name = "MODE")]
     glyph_mode: Option<capr::GlyphMode>,
 
+    /// Print the completion script for SHELL and exit.
+    #[arg(long, value_enum, value_name = "SHELL", exclusive = true)]
+    completions: Option<Shell>,
+
+    /// Print the roff man page and exit.
+    #[arg(long, exclusive = true)]
+    man: bool,
+
     /// Files to open. First is the active buffer; the rest are loaded into
     /// additional slots in argv order. If empty, a fresh buffer is started.
     files: Vec<PathBuf>,
+}
+
+/// Write the completion script for `shell` to `out`.
+fn write_completions(shell: Shell, out: &mut impl io::Write) -> io::Result<()> {
+    // `generate` panics on a failed write, such as a closed pipe, so it
+    // writes into a buffer.
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "hjkl", &mut script);
+    out.write_all(&script)
+}
+
+/// Write the roff man page `hjkl.1` to `out`.
+fn write_man(out: &mut impl io::Write) -> io::Result<()> {
+    // The ASCII-art banner in the long help comes out garbled in roff, so the
+    // page describes hjkl with the one-line `about`.
+    clap_mangen::Man::new(Cli::command().long_about(None)).render(out)
 }
 
 /// How CLI files beyond the first are laid out on startup.
@@ -231,6 +256,10 @@ pub struct Args {
     pub allow_shell: bool,
     /// `--glyph-mode`: the flag's value, `None` when absent.
     pub glyph_mode: Option<capr::GlyphMode>,
+    /// `--completions <SHELL>`: print that completion script and exit.
+    pub completions: Option<Shell>,
+    /// `--man`: print the man page and exit.
+    pub man: bool,
 }
 
 /// `true` when `p` is the literal `-` (vim/nvim convention: read the buffer
@@ -384,6 +413,8 @@ fn parse_argv(raw: Vec<String>) -> Result<(Args, Vec<String>)> {
         script_in: cli.script_in,
         allow_shell: cli.allow_shell,
         glyph_mode: cli.glyph_mode,
+        completions: cli.completions,
+        man: cli.man,
     };
     // `-r <FILE>` (non-empty value only — bare `-r` is list mode, handled in
     // `main()` before this function's caller ever gets here): hjkl already
@@ -488,7 +519,7 @@ fn format_swap_listing(entries: &[(PathBuf, hjkl_app::swap::SwapHeader, bool)]) 
 /// # Safety
 ///
 /// `set_var` is `unsafe` in Rust 2024 because it is not thread-safe. This
-/// function is called at the very top of `main`, strictly before any threads
+/// function is called near the top of `main`, strictly before any threads
 /// are spawned (tracing subscriber, LSP manager, etc.), so the invariant is
 /// upheld here.
 fn prepend_anvil_path() {
@@ -522,12 +553,23 @@ fn main() -> Result<()> {
     // thread has been started.
     unsafe { hjkl_bonsai::install_mimalloc_allocator() };
 
+    let args = parse_args()?;
+
+    // Answered before anything below runs, so they read no config and create
+    // no directory or log: packagers run them while building.
+    if let Some(shell) = args.completions {
+        write_completions(shell, &mut stdout().lock())?;
+        return Ok(());
+    }
+    if args.man {
+        write_man(&mut stdout().lock())?;
+        return Ok(());
+    }
+
     // Prepend the anvil bin dir to PATH before any threads (tracing, LSP) start.
     prepend_anvil_path();
 
     init_tracing();
-
-    let args = parse_args()?;
 
     // `-r` (bare, no value): vim `-r` — list swap files and exit. A terminal
     // action like `--version`/`--help`, not an editing mode, so it runs
@@ -982,7 +1024,6 @@ fn init_tracing() {
 #[cfg(test)]
 mod cli_tests {
     use super::*;
-    use clap::CommandFactory;
 
     #[test]
     fn version_flag_returns_pkg_version() {
@@ -1299,6 +1340,39 @@ mod cli_tests {
         assert!(!is_stdin_arg(std::path::Path::new("")));
     }
 
+    #[test]
+    fn completions_and_man_refuse_other_arguments() {
+        for args in [
+            &["hjkl", "--completions", "bash", "--man"][..],
+            &["hjkl", "--completions", "bash", "f.txt"],
+            &["hjkl", "--completions", "zsh", "-R"],
+            &["hjkl", "--man", "-c", "wq"],
+            &["hjkl", "--man", "--headless"],
+        ] {
+            let err = Cli::try_parse_from(args).unwrap_err();
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::ArgumentConflict,
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn man_page_leaves_out_the_ascii_banner() {
+        assert!(
+            include_str!("art.txt").contains('\u{2588}'),
+            "art.txt no longer draws with the full block"
+        );
+        let mut page = Vec::new();
+        write_man(&mut page).expect("render the man page");
+        let page = String::from_utf8(page).expect("utf-8 page");
+        assert!(!page.contains('\u{2588}'), "{page}");
+        // roff writes a hyphen as `\-`.
+        let description = env!("CARGO_PKG_DESCRIPTION").replace('-', r"\-");
+        assert!(page.contains(&description), "{page}");
+    }
+
     fn blank_args() -> Args {
         Args {
             files: vec![],
@@ -1319,6 +1393,8 @@ mod cli_tests {
             script_in: None,
             allow_shell: false,
             glyph_mode: None,
+            completions: None,
+            man: false,
         }
     }
 

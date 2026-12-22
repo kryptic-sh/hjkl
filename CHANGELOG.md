@@ -20,9 +20,17 @@ patch bumps.
   icon set (explorer and tabline) under ASCII glyphs, a Nerd Font otherwise;
   explicit `icons` values are unchanged. A bad environment or config value is
   ignored with a startup warning.
+- `hjkl --completions <SHELL>` prints a completion script (bash, zsh, fish,
+  powershell or elvish) and `hjkl --man` the man page. Both exit before the
+  config is read or a file is created.
 
 ### Changed
 
+- The `.deb`, `.rpm`, AUR, Alpine, Homebrew and Nix packages install the man
+  page and the bash, zsh and fish completions, and the Scoop package says how to
+  enable the PowerShell ones.
+- `hjkl --help`, `--version` and a rejected command line no longer create the
+  Anvil `bin` directory or the log file: the arguments are parsed first.
 - The GitHub release notes are the changelog's section for the tag, replacing
   GitHub's generated notes, and every crate is published through the shared
   `crates-publish` action. The release jobs now wait for every check job,

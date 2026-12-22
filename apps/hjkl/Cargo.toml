@@ -70,6 +70,8 @@ hjkl-syntax.workspace = true
 hjkl-syntax-tui.workspace = true
 ratatui = { version = "0.30", default-features = false, features = ["std", "layout-cache", "underline-color"] }
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4.6.12"
+clap_mangen = "0.3.4"
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
@@ -122,6 +124,11 @@ assets = [
     ["target/release/hjkl", "/usr/bin/hjkl", "755"],
     ["README.md", "/usr/share/doc/hjkl/README.md", "644"],
     ["../../LICENSE", "/usr/share/doc/hjkl/copyright", "644"],
+    # Written by CI (`hjkl --completions` and `--man`) before cargo-deb runs.
+    ["../../pkgext/completions/hjkl.bash", "/usr/share/bash-completion/completions/hjkl", "644"],
+    ["../../pkgext/completions/hjkl.zsh", "/usr/share/zsh/vendor-completions/_hjkl", "644"],
+    ["../../pkgext/completions/hjkl.fish", "/usr/share/fish/vendor_completions.d/hjkl.fish", "644"],
+    ["../../pkgext/man/hjkl.1", "/usr/share/man/man1/hjkl.1", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -129,14 +136,26 @@ assets = [
     { source = "target/release/hjkl", dest = "/usr/bin/hjkl", mode = "755" },
     { source = "README.md", dest = "/usr/share/doc/hjkl/README.md", mode = "644", doc = true },
     { source = "../../LICENSE", dest = "/usr/share/licenses/hjkl/LICENSE", mode = "644" },
+    # Written by CI (`hjkl --completions` and `--man`) before generate-rpm runs.
+    { source = "../../pkgext/completions/hjkl.bash", dest = "/usr/share/bash-completion/completions/hjkl", mode = "644" },
+    { source = "../../pkgext/completions/hjkl.zsh", dest = "/usr/share/zsh/site-functions/_hjkl", mode = "644" },
+    { source = "../../pkgext/completions/hjkl.fish", dest = "/usr/share/fish/vendor_completions.d/hjkl.fish", mode = "644" },
+    { source = "../../pkgext/man/hjkl.1", dest = "/usr/share/man/man1/hjkl.1", mode = "644", doc = true },
 ]
 # Group is largely ignored by modern dnf but keeps rpmlint quiet.
 group = "Applications/Editors"
 
 # What Cargo has no field for, read by the shared kryptic-sh/actions packaging
-# jobs (aur-bin here).
+# jobs (alpine-apk, aur-bin, brew-tap, scoop-bucket).
+[package.metadata.kryptic]
+completions = true # `hjkl --completions bash|zsh|fish`
+man = true # `hjkl --man`
+
 [package.metadata.kryptic.aur]
 depends = ["libxcb"]
+
+[package.metadata.kryptic.scoop]
+notes = "Enable PowerShell completions: add 'hjkl --completions powershell | Out-String | Invoke-Expression' to your $PROFILE."
 
 [lints]
 workspace = true

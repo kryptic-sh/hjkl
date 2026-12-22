@@ -3,6 +3,7 @@
   stdenv,
   craneLib,
   makeWrapper,
+  installShellFiles,
   pkg-config,
   zlib,
   libiconv,
@@ -48,11 +49,17 @@ craneLib.buildPackage (
   // {
     cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
-    nativeBuildInputs = commonArgs.nativeBuildInputs ++ [ makeWrapper ];
+    nativeBuildInputs = commonArgs.nativeBuildInputs ++ [
+      installShellFiles
+      makeWrapper
+    ];
 
     # hjkl runs git for its pickers, hunk staging and the grammar fetcher, and
     # compiles tree-sitter grammars with cc / c++ on first use. Suffixed, so
     # the user's own git, compiler and $CC / $CXX still take precedence.
+    #
+    # The completions and man page come from the built binary, so a cross
+    # build that cannot run it installs neither.
     postInstall = ''
       wrapProgram $out/bin/${app.name} \
         --suffix PATH : ${
@@ -61,6 +68,14 @@ craneLib.buildPackage (
             stdenv.cc
           ]
         }
+    ''
+    + lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
+      installShellCompletion --cmd ${app.name} \
+        --bash <($out/bin/${app.name} --completions bash) \
+        --fish <($out/bin/${app.name} --completions fish) \
+        --zsh <($out/bin/${app.name} --completions zsh)
+      $out/bin/${app.name} --man > ${app.name}.1
+      installManPage ${app.name}.1
     '';
 
     meta = {

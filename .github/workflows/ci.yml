@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: checks
-        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/rust-checks@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           all-features: 'true'
           extra-clippy-args: --all-features
@@ -61,6 +61,19 @@ jobs:
         if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
         shell: bash
         run: cargo build --workspace --examples --all-features
+      - &smoke-docs
+        name: Smoke --completions and --man
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked -p hjkl
+          for shell in bash zsh fish powershell elvish; do
+            out=$(./target/debug/hjkl --completions "$shell")
+            [ -n "$out" ] || { echo "::error::--completions $shell printed nothing"; exit 1; }
+          done
+          out=$(./target/debug/hjkl --man)
+          grep -q '^\.TH hjkl 1 ' <<<"$out" || { echo "::error::--man printed no hjkl(1) page"; exit 1; }
       # Grammar-dependent tests clone + cc-compile a tree-sitter grammar at
       # runtime (network + C compiler). They are `#[ignore]`d so the test run in
       # `rust-checks` stays hermetic; this step opts them in. Windows builds
@@ -139,13 +152,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: checks
-        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/rust-checks@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           all-features: 'true'
           extra-clippy-args: --all-features
           nextest-args: --no-fail-fast
           cache-on-failure: 'false'
       - *examples
+      - *smoke-docs
+      # The form the Scoop note and the README give, which pipes stdout.
+      - name: Load the PowerShell completions
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: pwsh
+        run: |
+          $script = ./target/debug/hjkl.exe --completions powershell | Out-String
+          if ($script -notmatch 'Register-ArgumentCompleter') { Write-Error "--completions powershell returned no completer"; exit 1 }
+          Invoke-Expression $script
       - *grammar-tests
       - *exhaustive-matches
 
@@ -156,13 +178,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: checks
-        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/rust-checks@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           all-features: 'true'
           extra-clippy-args: --all-features
           nextest-args: --no-fail-fast
           cache-on-failure: 'false'
       - *examples
+      - *smoke-docs
       - *grammar-tests
       - *exhaustive-matches
 
@@ -224,7 +247,7 @@ jobs:
             exit 1
           fi
       - if: startsWith(github.ref, 'refs/tags/v')
-        uses: kryptic-sh/actions/github-release@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/github-release@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           dry-run: 'true'
 
@@ -399,6 +422,21 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $ARCHIVE).Hash.ToLower()
           "$hash  $ARCHIVE" | Out-File -Encoding ASCII "$ARCHIVE.sha256"
 
+      # What the .deb and .rpm install. A host build writes them, as the
+      # aarch64 leg cannot run the binary it cross-compiles.
+      - name: Generate completions and man page
+        if: matrix.deb == 'true' || matrix.rpm == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pkgext/completions pkgext/man
+          for shell in bash zsh fish; do
+            cargo run --locked -q -p hjkl -- --completions "$shell" > "pkgext/completions/hjkl.$shell"
+            test -s "pkgext/completions/hjkl.$shell"
+          done
+          cargo run --locked -q -p hjkl -- --man > pkgext/man/hjkl.1
+          test -s pkgext/man/hjkl.1
+
       - name: Build .deb
         if: matrix.deb == 'true'
         shell: bash
@@ -413,6 +451,17 @@ jobs:
           cp "$DEB_FILE" .
           DEB_NAME=$(basename "$DEB_FILE")
           sha256sum "$DEB_NAME" > "$DEB_NAME.sha256"
+          # Every generated page (which cargo-deb gzips) and completion file
+          # must be in the package; `failglob` fails the step if there are no
+          # pages.
+          shopt -s failglob
+          dpkg-deb --contents "$DEB_NAME" > deb-contents.txt
+          for page in pkgext/man/*.1; do
+            grep "usr/share/man/man1/${page##*/}.gz\$" deb-contents.txt
+          done
+          for path in bash-completion/completions/hjkl zsh/vendor-completions/_hjkl fish/vendor_completions.d/hjkl.fish; do
+            grep "usr/share/$path\$" deb-contents.txt
+          done
 
       - name: Build .rpm
         if: matrix.rpm == 'true'
@@ -427,6 +476,14 @@ jobs:
           cp "$RPM_FILE" .
           RPM_NAME=$(basename "$RPM_FILE")
           sha256sum "$RPM_NAME" > "$RPM_NAME.sha256"
+          shopt -s failglob
+          rpm -qlp "$RPM_NAME" > rpm-contents.txt
+          for page in pkgext/man/*.1; do
+            grep "/usr/share/man/man1/${page##*/}\$" rpm-contents.txt
+          done
+          for path in bash-completion/completions/hjkl zsh/site-functions/_hjkl fish/vendor_completions.d/hjkl.fish; do
+            grep "/usr/share/$path\$" rpm-contents.txt
+          done
 
       - name: Upload the packages for the release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -499,7 +556,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/aur-bin@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/aur-bin@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           ssh-key: ${{ secrets.AUR_SSH_KEY }}
           files: pkg/aur/.gitignore
@@ -524,7 +581,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/alpine-apk@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/alpine-apk@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
 
   # Reads BREW_SSH_KEY as secrets.BREW_SSH_KEY inside the `release`
   # environment (an org secret today; it moves to a `release` environment
@@ -543,7 +600,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/brew-tap@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/brew-tap@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           ssh-key: ${{ secrets.BREW_SSH_KEY }}
 
@@ -564,7 +621,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/scoop-bucket@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/scoop-bucket@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           ssh-key: ${{ secrets.SCOOP_SSH_KEY }}
 
@@ -602,7 +659,7 @@ jobs:
       # crates-publish needs cargo 1.90 or later.
       - run: rustup update --no-self-update stable
 
-      - uses: kryptic-sh/actions/crates-publish@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/crates-publish@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       # The action returns once the sparse index lists the version; this reads
@@ -641,7 +698,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: kryptic-sh/actions/github-release@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/github-release@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
 
   # Rehearses the release on every push to main and on every workflow_dispatch
   # that is not from a v* tag (a v* tag runs the real release jobs): the
@@ -679,15 +736,16 @@ jobs:
           crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="hjkl") | .version')
           echo "tag=v$crate" >> "$GITHUB_OUTPUT"
           echo "version=$crate" >> "$GITHUB_OUTPUT"
-      - uses: kryptic-sh/actions/github-release@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/github-release@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           tag: ${{ steps.version.outputs.tag }}
           dry-run: 'true'
-      - uses: kryptic-sh/actions/crates-publish@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/crates-publish@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           dry-run: 'true'
-      # A stand-in for the release's musl tarball: alpine-apk only installs
-      # the files, so a shell script serves as the binary.
+      # A stand-in for the release's musl tarball: alpine-apk installs the
+      # files and runs the binary for the completions and the man page, so a
+      # shell script that prints a line serves as the binary.
       # A prerelease version has no .apk: the real job skips those tags.
       - name: Build a stand-in tarball
         if: ${{ !contains(steps.version.outputs.version, '-') }}
@@ -696,12 +754,12 @@ jobs:
         shell: bash
         run: |
           mkdir stub
-          printf '#!/bin/sh\nexit 0\n' > stub/hjkl
+          printf '#!/bin/sh\necho stub\n' > stub/hjkl
           chmod 755 stub/hjkl
           cp README.md LICENSE stub/
           tar -czf "hjkl-$TAG-x86_64-unknown-linux-musl.tar.gz" -C stub .
       - if: ${{ !contains(steps.version.outputs.version, '-') }}
-        uses: kryptic-sh/actions/alpine-apk@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/alpine-apk@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           dry-run: 'true'
           tarball:
@@ -738,18 +796,18 @@ jobs:
               ;;
           esac
       - if: steps.released.outputs.exists == 'true'
-        uses: kryptic-sh/actions/aur-bin@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/aur-bin@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           dry-run: 'true'
           tag: ${{ steps.version.outputs.tag }}
           files: pkg/aur/.gitignore
       - if: steps.released.outputs.exists == 'true'
-        uses: kryptic-sh/actions/brew-tap@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/brew-tap@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           dry-run: 'true'
           tag: ${{ steps.version.outputs.tag }}
       - if: steps.released.outputs.exists == 'true'
-        uses: kryptic-sh/actions/scoop-bucket@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/scoop-bucket@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           dry-run: 'true'
           tag: ${{ steps.version.outputs.tag }}
@@ -767,7 +825,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: kryptic-sh/actions/ci-verdict@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      - uses: kryptic-sh/actions/ci-verdict@501f4ba05ab261fc2d767cca3dc1a9d11c2c7a79 # v0.9.0
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: preflight build rehearse-release

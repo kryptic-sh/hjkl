@@ -87,7 +87,17 @@ hjkl -r               # list swap files found and exit
 hjkl -r file.txt      # open file.txt and recover it from its swap
 hjkl -s script.txt file.txt # replay script.txt's keystrokes, then continue interactively
 hjkl --glyph-mode ascii file.txt # draw with ASCII only
+hjkl --completions fish # print a shell completion script
+hjkl --man              # print the man page
 ```
+
+`--completions <SHELL>` prints a completion script (bash, zsh, fish, powershell
+or elvish) and `--man` the man page; both exit without reading the config or
+creating a file. The `.deb`, `.rpm`, AUR, Alpine, Homebrew and Nix packages
+install the man page and the bash, zsh and fish completions. With Scoop, enable
+PowerShell completions by adding
+`hjkl --completions powershell | Out-String | Invoke-Expression` to your
+`$PROFILE`.
 
 `--clean` starts from the bundled defaults, ignoring the user config file at its
 default location (and any `--config` path), and does not persist runtime changes

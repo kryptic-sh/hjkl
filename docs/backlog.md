@@ -85,7 +85,7 @@ whose inputs changed, judged from the PR's changed files. Not started.
   editor may run it) reads 2021. Set it to 2024.
 - **Unverified until the next tag: the release jobs now run on the shared
   actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
-  and the release notes (`github-release`) call `kryptic-sh/actions` at `v0.8.1`
+  and the release notes (`github-release`) call `kryptic-sh/actions` at `v0.9.0`
   (pinned by commit), as do the AUR, Homebrew and Scoop jobs (`aur-bin`,
   `brew-tap` and `scoop-bucket`, in generated mode), so the first real publish
   to the AUR, the tap and the bucket through the actions is unverified until the
@@ -96,7 +96,8 @@ whose inputs changed, judged from the PR's changed files. Not started.
   `alpine-apk` building in a pinned image, but only a tag run proves it, and
   tags cannot be moved. The next release is the proof, checked by hand (the
   `.apk` is on the release, the notes are the changelog section, the AUR, tap
-  and bucket hold the new version) until a `release-verify` action exists.
+  and bucket hold the new version, and the `.apk`, AUR and Homebrew installs
+  have the man page and completions) until a `release-verify` action exists.
 - **Move `AUR_SSH_KEY`, `BREW_SSH_KEY` and `SCOOP_SSH_KEY` into the `release`
   environment.** Today they are org-level secrets visible to this repo and the
   `release` environment holds no secrets of its own (checked through the API,
