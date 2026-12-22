@@ -5,13 +5,7 @@
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/RustSec/advisory-db"]
 yanked = "warn"
-ignore = [
-  # `tokio-io` is unmaintained (Tokio 0.1 era); pulled transitively
-  # via futures-util via nvim-rs into the workspace-only,
-  # publish = false `hjkl-compat-oracle` test crate. Not redistributed
-  # in any released hjkl artifact.
-  { id = "RUSTSEC-2026-0058", reason = "transitive via nvim-rs in test-only crate" },
-]
+ignore = []
 
 [licenses]
 allow = [

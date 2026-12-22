@@ -109,9 +109,9 @@ checksum = "61803da095bee82a81bb1a452ecc25d3b2f1416d1897eb86430c6159ef717c17"
 
 [[package]]
 name = "dirs"
-version = "6.0.0"
+version = "7.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3e8aa94d75141228480295a7d0e7feb620b1a5ad9f12bc40be62411e38cce4e"
+checksum = "8d57d423b3c82e89b9a24ca3091fee61f456a26edbd28d26c65906f4bc1dcd8f"
 dependencies = [
  "dirs-sys",
 ]
@@ -182,10 +182,11 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "hjkl-bonsai"
-version = "0.41.1"
+version = "0.47.0"
 dependencies = [
  "ahash",
  "anyhow",
+ "cc",
  "hjkl-fs",
  "hjkl-theme",
  "hjkl-xdg",
@@ -204,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-fs"
-version = "0.41.1"
+version = "0.47.0"
 dependencies = [
  "hjkl-xdg",
  "ignore",
@@ -214,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-theme"
-version = "0.41.1"
+version = "0.47.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -223,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-xdg"
-version = "0.41.1"
+version = "0.47.0"
 dependencies = [
  "dirs",
  "thiserror",
@@ -519,7 +520,6 @@ version = "1.0.151"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
 dependencies = [
- "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -686,23 +686,21 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter"
-version = "0.26.11"
+version = "0.27.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af1c71c1c4cc0920b20d6b0f6572e7682cd07a6a2faec71067a31fa394c586df"
+checksum = "8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc"
 dependencies = [
  "cc",
  "regex",
- "regex-syntax",
- "serde_json",
  "streaming-iterator",
  "tree-sitter-language",
 ]
 
 [[package]]
 name = "tree-sitter-language"
-version = "0.1.7"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "009994f150cc0cd50ff54917d5bc8bffe8cad10ca10d81c34da2ec421ae61782"
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
 name = "unicode-ident"

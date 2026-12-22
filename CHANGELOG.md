@@ -89,6 +89,12 @@ patch bumps.
 - A `workflow_dispatch` run from a branch no longer uploads release assets or
   publishes anything; the release jobs run only on a `v*` ref.
 
+### Security
+
+- The bundled libgit2 is now 1.9.8, an upstream security release. It stops a
+  crafted repository from making a branch or tag checkout from the pickers, or a
+  stash apply or pop, write outside the working directory.
+
 ## [0.47.0] - 2026-12-12
 
 ### Added
