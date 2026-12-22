@@ -1056,9 +1056,8 @@ mod tests {
     /// one fold range. Requires the tree-sitter-rust grammar to be available
     /// at runtime (network + compiler on first run). Gated `#[ignore]` like
     /// every other grammar-loading test in the workspace — the plain
-    /// `--workspace` CI lane excludes it; the dedicated "grammar tests" CI job
-    /// (Linux+macOS, where a C compiler + network are available) runs it via
-    /// `cargo nextest --run-ignored all`.
+    /// `--workspace` CI run excludes it; the "Grammar tests" step of CI's
+    /// per-OS check jobs runs it via `cargo nextest run --run-ignored only`.
     #[test]
     #[ignore = "network + compiler: clones tree-sitter-rust then builds it"]
     fn rust_fold_query_extracts_fn_range() {
@@ -1176,7 +1175,7 @@ mod tests {
     /// is the `type_alias` bug that shipped once). `get_or_compile` swallows the
     /// error and returns `None`, so the only way to catch a bad query is to
     /// compile it against the real grammar — which needs network + a C compiler.
-    /// Runs in the dedicated "grammar tests" CI job via `--run-ignored all`.
+    /// Runs in CI's "Grammar tests" step via `--run-ignored only`.
     #[test]
     #[ignore = "network + compiler: clones each grammar then builds it"]
     fn all_bundled_fold_queries_compile() {

@@ -38,7 +38,7 @@ fn make_loader(tmp: &tempfile::TempDir) -> (GrammarLoader, GrammarRegistry, Mani
 /// network. It is not a strict deadline test — it is a smoke-check that the
 /// tree-walk path isn't O(file-size) instead of O(viewport-size).
 ///
-/// The `grammar_tests` CI lane runs every other ignored test in this crate but
+/// CI's "Grammar tests" step runs every other ignored test in this crate but
 /// excludes this one by name: a wall-clock budget measures the runner, not the
 /// code, and it failed here under a cold parallel run that was compiling
 /// grammars at the same time. Run it locally, or from the bench job.

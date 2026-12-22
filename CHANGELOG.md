@@ -26,8 +26,8 @@ patch bumps.
 - The GitHub release notes are the changelog's section for the tag, replacing
   GitHub's generated notes, and every crate is published through the shared
   `crates-publish` action. The release jobs now wait for every check job,
-  including `fmt`, `clippy`, `machete`, `grammar_tests` and `no_std`, not only
-  `test`, and the AUR, Homebrew, Scoop and Alpine jobs run only after the
+  including fmt, clippy, cargo-machete, the grammar tests and `no_std`, not only
+  the tests, and the AUR, Homebrew, Scoop and Alpine jobs run only after the
   crates.io publish and the release notes succeed.
 - The AUR, Homebrew and Scoop packages are published by the shared `aur-bin`,
   `brew-tap` and `scoop-bucket` actions, which replace the
@@ -68,8 +68,8 @@ patch bumps.
 - Every crate published to crates.io now ships the project's MIT `LICENSE`. The
   `hjkl` binary crate and 35 library crates had no licence file in their
   package, and the copies in `hjkl-anvil`, `hjkl-css`, `hjkl-fs`, `hjkl-keymap`,
-  `hjkl-vim` and `hjkl-xdg` carried a different copyright line. A new `license`
-  CI job fails when a publishable crate (as `cargo metadata` lists them) has no
+  `hjkl-vim` and `hjkl-xdg` carried a different copyright line. A new CI check
+  fails when a publishable crate (as `cargo metadata` lists them) has no
   `LICENSE`, or when a crate's copy differs from the root `LICENSE`; the release
   jobs wait for it.
 - The Alpine `.apk` release package builds again. The `v0.47.0` release job

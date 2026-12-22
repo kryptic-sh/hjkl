@@ -25,8 +25,9 @@
 # touching process env at all. No serialization needed anymore — removed.
 #
 # ── grammar-cache ────────────────────────────────────────────────────────────
-# The `#[ignore]`'d real-grammar tests (run only by the dedicated "grammar
-# tests" CI job via `--run-ignored all`) build tree-sitter grammars on demand:
+# The `#[ignore]`'d real-grammar tests (run only by the "Grammar tests" step of
+# CI's per-OS check jobs, via `--run-ignored only`) build tree-sitter grammars
+# on demand:
 # bonsai clones `tree-sitter-rust` into a SHARED cache dir
 # (`~/.cache/bonsai/grammars/rust-<rev>.tmp`) and compiles it. Under nextest
 # each test is its own process, so two grammar tests for the same grammar race
@@ -49,8 +50,9 @@ oracle-serial = { max-threads = 1 }
 # instead of hanging the whole CI job forever (#264: `test ubuntu-latest`
 # hung >24h with no signal). 120s × 4 = an 8-minute ceiling — far above any
 # real unit/integration/pty-e2e test, while cold tree-sitter grammar builds
-# (the slowest legit work, in the separate `--run-ignored` grammar job) finish
-# well under it. nextest prints `SLOW` at each period, naming the culprit.
+# (the slowest legit work, in the separate `--run-ignored` grammar step)
+# finish well under it. nextest prints `SLOW` at each period, naming the
+# culprit.
 slow-timeout = { period = "120s", terminate-after = 4 }
 
 [[profile.default.overrides]]

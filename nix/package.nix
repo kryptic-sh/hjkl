@@ -38,7 +38,7 @@ let
     nativeBuildInputs = [ pkg-config ];
     buildInputs = [ zlib ] ++ lib.optionals stdenv.hostPlatform.isDarwin [ libiconv ];
 
-    # CI's test job runs the suite on every OS, and parts of it need a
+    # CI's check jobs run the suite on every OS, and parts of it need a
     # terminal and network access that the build sandbox does not have.
     doCheck = false;
   };

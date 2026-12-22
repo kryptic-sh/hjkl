@@ -35,68 +35,77 @@ concurrency:
     github.ref_type == 'branch') }}
 
 jobs:
-  fmt:
-    name: rustfmt ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+  # The checks that run on every OS are one job per OS, because macOS runners
+  # are scarce and a job per check queues for one each time. `rust-checks` runs
+  # clippy, the build, the tests and the doc tests; the steps after it run even
+  # when one of those failed. Rustfmt (which does not evaluate `cfg`, so it
+  # reads every platform's code here), cargo-machete and the crate LICENSE check
+  # give the same verdict on every OS, so only this job runs them. `no_std` is a
+  # separate Linux job.
+  linux:
+    name: Linux (fmt, clippy, tests, grammar tests, machete, licenses)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
         with:
-          toolchain: stable
-          components: rustfmt
-          cache: false
-      - run: rustup update --no-self-update stable
-      - run: cargo fmt --all --check
-
-  clippy:
-    name: clippy ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          toolchain: stable
-          components: clippy
-          cache: false
-      - run: rustup update --no-self-update stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features -- -D warnings
+          all-features: 'true'
+          extra-clippy-args: --all-features
+          nextest-args: --no-fail-fast
+          cache-on-failure: 'false'
+          fmt: 'true'
+          machete: 'true'
+      - &examples
+        name: Build examples
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
+        run: cargo build --workspace --examples --all-features
+      # Grammar-dependent tests clone + cc-compile a tree-sitter grammar at
+      # runtime (network + C compiler). They are `#[ignore]`d so the test run in
+      # `rust-checks` stays hermetic; this step opts them in. Windows builds
+      # grammars with MSVC (bonsai finds cl.exe through the `cc` crate), so it
+      # runs there too.
+      # `--run-ignored only` runs exactly the opted-out tests — the hermetic
+      # ones already ran in `rust-checks`. Every ignored test in the two grammar
+      # crates, plus the app's fold tests: a narrower name filter is how most of
+      # these went unrun, and rotted, for months. The one exclusion is a
+      # wall-clock budget (100 ms for an incremental parse + viewport walk),
+      # which says nothing on a shared runner compiling grammars in parallel —
+      # it failed here exactly that way. Correctness tests all run.
+      - &grammar-tests
+        name: Grammar tests
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
+        # Empty grammar cache and install directories, so each grammar is cloned
+        # and compiled here whatever the earlier test run left in the home
+        # directory.
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/grammar-cache
+          XDG_DATA_HOME: ${{ runner.temp }}/grammar-data
+        run:
+          cargo nextest run --run-ignored only --no-fail-fast -p hjkl-bonsai -p
+          hjkl-syntax -p hjkl -E '(package(hjkl-bonsai) | package(hjkl-syntax) |
+          (package(hjkl) & test(/fold/))) and not
+          test(small_edit_parse_and_walk_under_some_budget)'
       # `hjkl-vim-types`' enums are `#[non_exhaustive]` for outside crates;
       # this cfg drops the attribute so `hjkl-vim` must match every variant.
-      - name: Exhaustive matches over hjkl-vim-types
+      - &exhaustive-matches
+        name: Exhaustive matches over hjkl-vim-types
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
         run: cargo check --workspace --all-targets
         env:
           RUSTFLAGS: '-D warnings --cfg hjkl_exhaustive'
-
-  machete:
-    name: cargo-machete (unused deps)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@v2.90.3
-        with:
-          tool: cargo-machete
-      - run: cargo machete
-
-  # Every crate cargo would publish keeps its own copy of the root LICENSE so
-  # its crates.io package carries the text. The job fails when a publishable
-  # crate (from `cargo metadata`; `publish = false` is `[]` there) has no
-  # LICENSE, has a symlink in its place (not packaged on a checkout without
-  # symlinks), or has a copy that differs from the root byte for byte.
-  license:
-    name: crate LICENSE copies match the root
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
+      # Every crate cargo would publish keeps its own copy of the root LICENSE
+      # so its crates.io package carries the text. The step fails when a
+      # publishable crate (from `cargo metadata`; `publish = false` is `[]`
+      # there) has no LICENSE, has a symlink in its place (not packaged on a
+      # checkout without symlinks), or has a copy that differs from the root
+      # byte for byte.
+      - name: Crate LICENSE copies match the root
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        run: |
           crates=$(cargo metadata --no-deps --format-version 1 | jq -r '
             .workspace_root as $root | .packages[] | select(.publish != [])
             | .manifest_path | ltrimstr($root + "/") | rtrimstr("/Cargo.toml")')
@@ -123,59 +132,39 @@ jobs:
           echo "Checked the LICENSE of ${checked} publishable crates"
           exit "$status"
 
-  test:
-    name: test ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+  # The same checks and steps on Windows, without those only `linux` runs.
+  windows:
+    name: Windows (clippy, tests, grammar tests)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
         with:
-          toolchain: stable
-          cache: false
-      - run: rustup update --no-self-update stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@nextest
-      - run: cargo nextest run --workspace --all-features --no-fail-fast
-      - run: cargo test --workspace --doc --all-features
-      - name: Build examples
-        run: cargo build --workspace --examples --all-features
-        # `--examples` is a no-op until examples land; harmless before then.
+          all-features: 'true'
+          extra-clippy-args: --all-features
+          nextest-args: --no-fail-fast
+          cache-on-failure: 'false'
+      - *examples
+      - *grammar-tests
+      - *exhaustive-matches
 
-  # Grammar-dependent tests clone + cc-compile a tree-sitter grammar at runtime
-  # (network + C compiler). They are `#[ignore]`d so the main `test` lane stays
-  # hermetic; this dedicated job opts them in. Windows builds grammars with
-  # MSVC (bonsai finds cl.exe through the `cc` crate), so it runs here too.
-  grammar_tests:
-    name: grammar tests ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+  # The same on macOS.
+  macos:
+    name: macOS (clippy, tests, grammar tests)
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
         with:
-          toolchain: stable
-      - run: rustup update --no-self-update stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@nextest
-      # `--run-ignored only` runs exactly the opted-out tests — the hermetic
-      # ones already ran in the `test` lane. Every ignored test in the two
-      # grammar crates, plus the app's fold tests: a narrower name filter is
-      # how most of these went unrun, and rotted, for months. The one exclusion
-      # is a wall-clock budget (100 ms for an incremental parse + viewport
-      # walk), which says nothing on a shared runner compiling grammars in
-      # parallel — it failed here exactly that way. Correctness tests all run.
-      - run:
-          cargo nextest run --run-ignored only --no-fail-fast -p hjkl-bonsai -p
-          hjkl-syntax -p hjkl -E '(package(hjkl-bonsai) | package(hjkl-syntax) |
-          (package(hjkl) & test(/fold/))) and not
-          test(small_edit_parse_and_walk_under_some_budget)'
+          all-features: 'true'
+          extra-clippy-args: --all-features
+          nextest-args: --no-fail-fast
+          cache-on-failure: 'false'
+      - *examples
+      - *grammar-tests
+      - *exhaustive-matches
 
   no_std:
     name: no_std + wasm smoke
@@ -244,8 +233,7 @@ jobs:
     # Every check job gates it, because the release is built from it: one red
     # check skips the build and everything after it. So does the preflight,
     # which runs the tag and changelog checks first.
-    needs:
-      [fmt, clippy, machete, license, test, grammar_tests, no_std, preflight]
+    needs: [linux, windows, macos, no_std, preflight]
     # Runs on every main push, every v* tag push and workflow_dispatch, and
     # skips on PRs: a dry run of the packaging that proves the matrix builds
     # and packages cleanly before a tag. It writes nothing to the release: on
@@ -329,8 +317,8 @@ jobs:
           # v2 defaults CARGO_BUILD_WARNINGS=deny, which (unlike the workflow's
           # `-D warnings`) also denies `linker_messages`: zig's linker warns
           # "ignoring deprecated linker optimization setting" linking hjkl, so
-          # every zigbuild target failed. The clippy and test jobs already gate
-          # warnings; release builds must not re-gate them.
+          # every zigbuild target failed. The check jobs already gate warnings;
+          # release builds must not re-gate them.
           build-warnings: ''
       - run: rustup update --no-self-update stable
 
@@ -363,8 +351,8 @@ jobs:
         with:
           tool: cargo-generate-rpm
 
-      # fmt + clippy run in the jobs above on every PR/push; tagged releases
-      # follow merged commits so re-running them here is redundant
+      # fmt + clippy run in the check jobs above on every PR/push; tagged
+      # releases follow merged commits so re-running them here is redundant
       # (and clippy --target X needs cross C linkers we don't ship).
 
       - name: Build binary (zigbuild)
@@ -591,18 +579,7 @@ jobs:
   # use only the job token.
   publish-crates:
     name: Publish to crates.io
-    needs:
-      [
-        fmt,
-        clippy,
-        machete,
-        license,
-        test,
-        grammar_tests,
-        no_std,
-        build,
-        release-assets,
-      ]
+    needs: [linux, windows, macos, no_std, build, release-assets]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -679,7 +656,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' && !startsWith(github.ref,
       'refs/tags/v')
-    needs: [fmt, clippy, machete, license, test, grammar_tests, no_std]
+    needs: [linux, windows, macos, no_std]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -785,18 +762,7 @@ jobs:
   ci-result:
     name: CI result
     needs:
-      [
-        fmt,
-        clippy,
-        machete,
-        license,
-        test,
-        grammar_tests,
-        no_std,
-        preflight,
-        build,
-        rehearse-release,
-      ]
+      [linux, windows, macos, no_std, preflight, build, rehearse-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

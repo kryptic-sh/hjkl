@@ -1852,7 +1852,7 @@ mod tests {
     /// no grammar until a later `poll_pending_loads` completes the load, and
     /// until then `render_viewport` answers `None`. Rendering straight after
     /// `set_language_for_path` therefore passes locally and fails in the
-    /// `grammar tests` lane, which is how these tests shipped red.
+    /// "Grammar tests" step, which is how these tests shipped red.
     ///
     /// A load that FAILS removes itself from the pending list and emits
     /// `LoadEvent::Failed`, after which nothing is in flight and no later poll
@@ -2032,7 +2032,7 @@ mod tests {
     /// `render_viewport`, but on a cold one — CI, which fetches and compiles it
     /// — `extract_fold_ranges` answers `None` for as long as the load is in
     /// flight. A single call plus `.expect("grammar ready")` therefore passes
-    /// locally and panics in the `grammar tests` lane, which is exactly how
+    /// locally and panics in the "Grammar tests" step, which is exactly how
     /// these tests shipped red.
     ///
     /// Polls `poll_pending_loads` until extraction answers, then returns the

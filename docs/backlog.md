@@ -78,6 +78,11 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
+- **`rustfmt.toml` names edition 2021; the workspace is 2024.** (2026-12-22.)
+  `[workspace.package]` sets `edition = "2024"` and every member inherits it,
+  while `rustfmt.toml` still says `edition = "2021"`. `cargo fmt` passes each
+  package's own edition, so CI is unaffected, but a bare `rustfmt <file>` (as an
+  editor may run it) reads 2021. Set it to 2024.
 - **Unverified until the next tag: the release jobs now run on the shared
   actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
   and the release notes (`github-release`) call `kryptic-sh/actions` at `v0.8.1`
@@ -100,17 +105,15 @@ whose inputs changed, judged from the PR's changed files. Not started.
   change to the jobs themselves. The owner sets them. The move must also drop
   the "org secret today; it moves to a `release` environment secret" wording
   from the three jobs' comments in `ci.yml`.
-- **Move the check jobs onto shared actions.** The `ci.yml` check jobs (`fmt`,
-  `clippy`, `machete`, `test`, `grammar_tests`, `no_std`) stay as they are until
-  shared check actions exist.
-- **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
-  kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
-  runs cargo-deny (`.github/workflows/cron.yml`) but has no cargo-audit job.
-  lyr's `.github/workflows/ci.yml` is the model: an `audit` job on
-  `ubuntu-latest` that installs `cargo-audit` with `taiki-e/install-action@v2`
-  and runs plain `cargo audit`, which fails only on vulnerabilities
-  (unmaintained and yanked crates are warnings). `kryptic-sh/actions` now has
-  `cargo-audit` (v0.3.0), which is the way to add it.
+- **Move `no_std` onto the shared `rust-setup` action.** The `no_std` job in
+  `ci.yml` still sets up its toolchain and cache itself. Use
+  `kryptic-sh/actions/rust-setup` with `targets: wasm32-unknown-unknown`.
+- **Add cargo-audit to CI.** (2026-11-28.) The owner wants every kryptic-sh repo
+  we own to run both cargo-deny and cargo-audit in CI. This one runs cargo-deny
+  (`.github/workflows/cron.yml`) but no cargo-audit. The way to add it is
+  `audit: 'true'` on the `rust-checks` step of `ci.yml`'s `linux` job, which
+  runs plain `cargo audit`; that fails only on vulnerabilities (unmaintained and
+  yanked crates are warnings).
 - **The X11 clipboard tests fail on a desktop with a live clipboard.**
   (2026-12-13.) `cargo test --workspace` on a Linux desktop failed the nine
   `backend::x11_thread::tests` in `hjkl-clipboard` (each asserts on what `xclip`
@@ -373,12 +376,6 @@ regressions:
 Not verified in either pass: fold behaviour for these nine languages at
 non-trivial scale (all fixtures are hand-written and under 80 lines), and any
 language outside the 20 with a bundled `folds.scm`.
-
-**No CI lane runs the grammar-backed tests.** Every one in `hjkl_syntax` is
-`#[ignore]`d because CI has no grammars, so a defect in that path can only be
-caught by running `cargo test -p hjkl-syntax --lib -- --ignored` by hand.
-`incremental_path_matches_cold_for_small_edit` sat red at HEAD for the whole of
-the 2026-08-02 audit for exactly that reason (fixed 2026-08-04).
 
 ### 1.5 Remaining differential-oracle divergences
 
@@ -823,14 +820,14 @@ with ripgrep installed are unaffected.
     `hjkl_fs::with_lock_exclusive` is `LockFileEx` on Windows and `flock`
     elsewhere; the mutual-exclusion regression test
     (`stage_and_publish_never_runs_two_populates_at_once`) uses two threads, so
-    on every platform it proves the in-process wait set, and only the CI matrix
-    proves the OS lock.
-  - **The `grammar tests` lane has no grammar cache.** `Swatinem/rust-cache`
-    covers `~/.cargo` and `target/` only, so every run re-clones and re-compiles
-    every grammar from scratch — which is exactly why the lane is the place this
-    class of bug surfaces, and also why it is the slowest job. Caching
-    `~/.cache/bonsai` would make it faster and blind to cold-start races.
-    Deliberately not done.
+    on every platform it proves the in-process wait set, and only CI's runs on
+    all three OSes prove the OS lock.
+  - **The grammar tests have no grammar cache.** The "Grammar tests" step in
+    `ci.yml` points `XDG_CACHE_HOME` and `XDG_DATA_HOME` at empty directories,
+    and rust-cache does not keep them, so every run re-clones and re-compiles
+    every grammar from scratch — which is exactly why the step is the place this
+    class of bug surfaces, and also why it is slow. Keeping them between runs
+    would make it faster and blind to cold-start races. Deliberately not done.
 
 - **Full-buffer allocation on motions and rectangular edits (2026-08-03).** Each
   of these rebuilt the whole document into a `Vec` for an edit or query whose
@@ -899,11 +896,11 @@ with ripgrep installed are unaffected.
   the obvious gaps — neither is reachable from `handle_key`), or both, is an
   owner decision about runner minutes. Still open.
 
-- **One wall-clock test is excluded from the `grammar_tests` lane by name.**
+- **One wall-clock test is excluded from CI's grammar tests step by name.**
   `typing_subms::small_edit_parse_and_walk_under_some_budget` asserts an
   incremental parse + viewport walk stays under 100 ms. It failed on a cold
   parallel local run that was compiling grammars at the same time, which is the
-  shape a shared CI runner has, so the lane's filter excludes it. Every
+  shape a shared CI runner has, so the step's filter excludes it. Every
   correctness test in those crates runs. If a real perf gate is wanted, it
   belongs in the bench job with a measured baseline, not in a wall-clock assert.
 
@@ -1139,11 +1136,11 @@ git `core.longpaths`, and Windows paths in hunk patches, `~`, `:cd`, `%:p`,
   lockfile picks the version. sqeel's resolves `cc` 1.2.67 (main, 2026-10-22,
   with `hjkl-bonsai` 0.43.4) while hjkl's resolves 1.10.0 (1.9.0 until #351,
   2026-10-27). sqeel's Windows CI compiles `hjkl-bonsai` against 1.2.67, but
-  nothing compiles and loads a grammar with it: the `grammar tests` job runs
+  nothing compiles and loads a grammar with it: the grammar tests in CI run
   hjkl's lockfile only. 1.2.67 having every method `run_compiler` calls is a
   code read, not a run. To close it, pin the lockfile with
-  `cargo update -p cc --precise 1.2.67` and run that job's Windows leg once, or
-  raise the manifest floor to the oldest version actually run.
+  `cargo update -p cc --precise 1.2.67` and run the Windows grammar tests once,
+  or raise the manifest floor to the oldest version actually run.
 
 **Recorded behaviour, not bugs.**
 
@@ -1369,7 +1366,7 @@ x86_64 and aarch64 Linux and on aarch64 macOS; `nix-update.yml` keeps
   (10114 MB in 32 caches). A Nix store per runner would evict the
   `Swatinem/rust-cache` entries the release-gating `ci.yml` relies on, to speed
   up a workflow that gates nothing. Revisit if the cap is raised or the `Nix`
-  jobs grow past the `ci.yml` test jobs.
+  jobs grow past the `ci.yml` check jobs.
 
 #### Open
 
@@ -1453,10 +1450,10 @@ Per item: run workspace clippy with warnings denied, format, full nextest
 edit the oracle corpus to make a change pass. Performance items require measured
 before/after results.
 
-**`cargo machete` is a CI job this list does not cover.** Moving a dependency's
-last use into another crate leaves the old `Cargo.toml` entry behind; clippy,
-fmt and the whole test suite stay green, and CI fails on
-`cargo-machete (unused deps)`. It cost a red run on `d71ee045` when the `ignore`
+**`cargo machete` is a CI check this list does not cover.** Moving a
+dependency's last use into another crate leaves the old `Cargo.toml` entry
+behind; clippy, fmt and the whole test suite stay green, and CI's `linux` job
+fails on the `machete` check. It cost a red run on `d71ee045` when the `ignore`
 walk moved from `hjkl-picker` to `hjkl-fs`. Run it after any change that moves
 code between crates. The fix is deleting the dependency — never a
 `[package.metadata.cargo-machete]` suppression, which would make the job blind
@@ -1506,7 +1503,7 @@ crates pulling tree-sitter, mimalloc, or aws-lc-sys require CI runners.
   excluding this repo, and even that only covers what is checked out locally.
   Same class as the `hjkl-css` revert.
 - **A green local run is not a green CI run.** Local checks are Linux-only, so
-  anything platform-shaped passes locally and fails on the matrix. A
+  anything platform-shaped passes locally and fails on another OS in CI. A
   `#[cfg(unix)]` test that created a non-UTF-8 filename sat red on macOS (APFS
   rejects the name with `EILSEQ`) across ~15 commits during the 0.40.0 work,
   because every slice was verified locally and pushed without checking the run.

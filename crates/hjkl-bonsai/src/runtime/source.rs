@@ -595,7 +595,7 @@ mod tests {
         assert!(validate_clone_args("https://example/repo", "deadbeef").is_ok());
     }
 
-    /// Regression, `grammar tests` CI lane: the caches are reached
+    /// Regression, CI's "Grammar tests" step: the caches are reached
     /// concurrently by unrelated *processes* (two editors on a cold cache;
     /// every binary `cargo nextest` runs in parallel), and the staging dance
     /// used to be guarded only by an in-process mutex that peers cannot see.
