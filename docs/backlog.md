@@ -24,63 +24,34 @@ constraints.
   cross-reference to finding #2, not a separate item, and was merged into it.
 - Coverage GAPs from both reviews are compressed into the §1.7 coverage note.
 
-## Write a refactor plan: file sizes, seams and names (asked by the owner, 2026-12-23)
+## Found while writing the refactor plan (2026-12-23)
 
-`AGENTS.md` now carries the org-wide rules on file size, seams, splitting and
-naming. Write the plan that brings this repo in line with them, as
-`docs/plan/NN-file-splits.md`, listed in `docs/plan/00-index.md`. No split
-starts before the plan is reviewed. The "Oversized modules" row under §1.8
-"Deferred refactors" names some of the same files and records them as not worth
-splitting; the rules now ask for it, so the plan takes that row over and deletes
-it.
+Read from the code, not reproduced. Plan [03](./plan/03-refactor.md) fixes only
+the entries that name one of its items.
 
-Past the limits (over 1,500 production or 3,000 test lines), the 12 of 25
-furthest past their limit, measured at `92a819ab` with inline `#[cfg(test)]`
-modules counted as tests:
-
-| File                                   | Production | Tests |
-| -------------------------------------- | ---------- | ----- |
-| `crates/hjkl-engine/src/editor.rs`     | 5,793      | 1,954 |
-| `crates/hjkl-ex/src/builtins.rs`       | 3,651      | 1,659 |
-| `apps/hjkl/src/app/ex_dispatch.rs`     | 3,409      | 0     |
-| `crates/hjkl-vim-tui/tests/vim_fsm.rs` | 0          | 6,429 |
-| `apps/hjkl/src/app/mod.rs`             | 3,188      | 43    |
-| `apps/hjkl/src/render.rs`              | 3,100      | 1,533 |
-| `apps/hjkl/src/app/tests/keymap.rs`    | 0          | 5,733 |
-| `apps/hjkl/src/app/lsp_glue.rs`        | 2,855      | 501   |
-| `crates/hjkl-vim/src/editor_ext.rs`    | 2,709      | 0     |
-| `apps/hjkl/src/nvim_api.rs`            | 2,577      | 3,496 |
-| `apps/hjkl/src/app/event_loop.rs`      | 2,450      | 69    |
-| `crates/hjkl-app/src/picker_git.rs`    | 2,292      | 0     |
-
-Between 1,000 and 1,500 production lines, to check for a second responsibility:
-`crates/hjkl-vim/src/vim/command.rs` (1,492), `crates/hjkl-syntax/src/lib.rs`
-(1,469), `crates/hjkl-vim/src/vim/motion.rs` (1,370),
-`crates/hjkl-vim/src/vim/visual_ops.rs` (1,338),
-`crates/hjkl-anvil/src/installer.rs` (1,300), `apps/hjkl/src/app/mouse.rs`
-(1,247), `apps/hjkl/src/app/quickfix.rs` (1,239), `apps/hjkl/src/app/prompt.rs`
-(1,221) and 5 more.
-
-The plan needs:
-
-- **Seams.** Read each file whole and list its responsibilities; name each new
-  module for what it owns. The line counts say where to look, not where to cut.
-  The library crates are published, so a moved public item stays re-exported at
-  its old path.
-- **Long functions** that need cutting at their steps, whatever their file's
-  size (not measured yet).
-- **Names** that break the naming rules, listed from a read of the config keys,
-  environment variables, CLI flags, constants, tests and modules (not checked in
-  full). To rename: the e2e knobs `E2E_SETTLE_MS`, `E2E_SPAWN_MS` and
-  `E2E_WRITE_MS`, which lack the `HJKL_` prefix, and the `test_…` tests in
-  `nvim_api.rs`. Names vim or neovim fix (commands, options, keys, `nvim_*`
-  methods) stay. Existing names that break the rules are renamed too, each in a
-  commit of its own.
-- **Order:** one slice per file, set against the other open plans and branches
-  that touch the same files: `docs/plan/01-kitty-keyboard.md`
-  (`app/event_loop.rs`), §1.6 "Cursor-move API migration" (`editor.rs`, the
-  `hjkl-vim` paths) and the unmerged branch `origin/clipboard-x11-idle`
-  (`x11_thread.rs`, `wayland_thread.rs`).
+- **The status line tests test nothing that ships.** `format_status_line`,
+  `format_status_line_full` and `format_write_message` in
+  `apps/hjkl/src/render.rs` are `#[cfg(test)]` copies. The `status_line_*` tests
+  call them, not `build_normal_status_bar`, so a change to the real status bar
+  cannot fail them.
+- **A Wayland paste can get nothing.** `dispatch_events` in `hjkl-clipboard`'s
+  `wayland_thread.rs` decides that an event carries a file descriptor from its
+  opcode alone. Both `send` opcodes are 0, and so are the `offer` events. A
+  queued opcode-0 event from another object, read before a `send`, takes its
+  descriptor from `next_fd` and closes it.
+- **`:Anvil uninstall` reports success when it failed.** `anvil_uninstall`
+  ignores the results of `remove_dir_all` and `remove_file` and then prints
+  "removed".
+- **The e2e harness's `HJKL_LOG=off` does nothing.** `pty_harness/harness.rs`
+  sets it, and nothing reads it. `init_tracing` reads `RUST_LOG`.
+- **`:set timeoutlen` does not change the app's chord timeout.** It sets
+  `Settings::timeout_len`, which only `hjkl-vim`'s pending keys read. The app
+  and explorer keymaps use `[editor] chord_timeout_ms`. Plan 03, I14.
+- **Some paths open the wrong file.** `qf_jump_to_current` passes
+  `to_string_lossy()` to `do_edit`, and `main` builds the `-o`, `-O`, `-p` and
+  `-q` commands with `display()`. Also, `main` does not call `escape_ex_path`
+  for the files of `-o`, `-O` and `-p`, so a name with `%` or `#` is expanded
+  and opens the wrong file. Plan 03, I11b.
 
 ## Out-of-date statements (found 2026-12-23)
 
@@ -629,12 +600,11 @@ Design and measured violation classes are in §5.
 
 #### Deferred refactors
 
-| Item                                           | Where                                                                                                         | Why deferred                                                                                                                                                                                                                                                |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Four hand-rolled width truncators              | `hjkl-statusline`, `hjkl-prompt-tui`, `hjkl-editor-tui`, `hjkl-which-key`, `hjkl-buffer-tui`                  | Each re-implements "accumulate `UnicodeWidthChar::width` until the budget runs out" with different tab handling. Cross-crate UI refactor, real regression surface, no bug attached.                                                                         |
-| `is_safe_relative_path` vs `safe_join`         | `hjkl-bonsai/src/runtime/source.rs`, `hjkl-anvil/src/installer.rs`                                            | Same invariant, different contracts. The clean unification is reworking both onto `hjkl_fs::resolve_under`, which also catches a symlink in the prefix — a behaviour change, so its own change.                                                             |
-| `Options` / `OptionsConfig` still hand-written | `hjkl-engine/src/types.rs`, `hjkl-app/src/config.rs`                                                          | The option registry drives every `:set` table and the config key mapping, but not these two structs — both need compile-time fields (engine snapshot, serde schema). Pinned by tests instead. A generating macro was considered and declined as too opaque. |
-| Oversized modules                              | `nvim_api.rs` (5.7k), `explorer.rs` (4.4k), `render.rs` (3.8k), `lsp_glue.rs` (3.2k), `ex_dispatch.rs` (3.2k) | Recording only; splitting has no correctness payoff. Noted because the duplicate-`WorkspaceEdit` bug lived in `lsp_glue.rs` and survived precisely because the file is that size.                                                                           |
+| Item                                           | Where                                                                                        | Why deferred                                                                                                                                                                                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Four hand-rolled width truncators              | `hjkl-statusline`, `hjkl-prompt-tui`, `hjkl-editor-tui`, `hjkl-which-key`, `hjkl-buffer-tui` | Each re-implements "accumulate `UnicodeWidthChar::width` until the budget runs out" with different tab handling. Cross-crate UI refactor, real regression surface, no bug attached.                                                                         |
+| `is_safe_relative_path` vs `safe_join`         | `hjkl-bonsai/src/runtime/source.rs`, `hjkl-anvil/src/installer.rs`                           | Same invariant, different contracts. The clean unification is reworking both onto `hjkl_fs::resolve_under`, which also catches a symlink in the prefix — a behaviour change, so its own change.                                                             |
+| `Options` / `OptionsConfig` still hand-written | `hjkl-engine/src/types.rs`, `hjkl-app/src/config.rs`                                         | The option registry drives every `:set` table and the config key mapping, but not these two structs — both need compile-time fields (engine snapshot, serde schema). Pinned by tests instead. A generating macro was considered and declined as too opaque. |
 
 #### Wide-char column math: what the fix left open (2026-08-02)
 
