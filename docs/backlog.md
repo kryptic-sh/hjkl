@@ -957,6 +957,17 @@ with ripgrep installed are unaffected.
   saturating to `i32::MIN` and wrapping through `as usize`), and both have
   regression tests.
 
+- **Four later `cargo-fuzz` failures have no known cause (checked 2026-12-23).**
+  The weekly runs of 2026-08-10, 08-24, 08-31 and 09-07 failed after the two
+  crashes above were fixed. In the last one the fuzz step failed about two and a
+  half minutes in, its build included, so it was a build failure or an early
+  crash. The logs have expired and no commit names a cause. The 16 scheduled and
+  manual runs from 2026-09-14 to 2026-12-21 all passed, ten minutes each, and
+  nothing in the engine changed between the last red run and the first green
+  one, so a rare crash cannot be ruled out. To settle it: run `handle_key` for
+  several hours on one machine, and replay the inputs kept in the ignored
+  `crates/hjkl-engine/fuzz/artifacts/handle_key/` where a checkout has them.
+
 - **A fuzz artifact replayed against the wrong commit proves nothing.** Both of
   those artifacts were replayed at HEAD, passed, and then passed against
   `10e3ca45^` too — a clean run on supposedly-buggy code, which makes the HEAD
