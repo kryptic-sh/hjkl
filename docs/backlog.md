@@ -24,6 +24,77 @@ constraints.
   cross-reference to finding #2, not a separate item, and was merged into it.
 - Coverage GAPs from both reviews are compressed into the §1.7 coverage note.
 
+## Write a refactor plan: file sizes, seams and names (asked by the owner, 2026-12-23)
+
+`AGENTS.md` now carries the org-wide rules on file size, seams, splitting and
+naming. Write the plan that brings this repo in line with them, as
+`docs/plan/NN-file-splits.md`, listed in `docs/plan/00-index.md`. No split
+starts before the plan is reviewed. The "Oversized modules" row under §1.8
+"Deferred refactors" names some of the same files and records them as not worth
+splitting; the rules now ask for it, so the plan takes that row over and deletes
+it.
+
+Past the limits (over 1,500 production or 3,000 test lines), the 12 of 25
+furthest past their limit, measured at `92a819ab` with inline `#[cfg(test)]`
+modules counted as tests:
+
+| File                                   | Production | Tests |
+| -------------------------------------- | ---------- | ----- |
+| `crates/hjkl-engine/src/editor.rs`     | 5,793      | 1,954 |
+| `crates/hjkl-ex/src/builtins.rs`       | 3,651      | 1,659 |
+| `apps/hjkl/src/app/ex_dispatch.rs`     | 3,409      | 0     |
+| `crates/hjkl-vim-tui/tests/vim_fsm.rs` | 0          | 6,429 |
+| `apps/hjkl/src/app/mod.rs`             | 3,188      | 43    |
+| `apps/hjkl/src/render.rs`              | 3,100      | 1,533 |
+| `apps/hjkl/src/app/tests/keymap.rs`    | 0          | 5,733 |
+| `apps/hjkl/src/app/lsp_glue.rs`        | 2,855      | 501   |
+| `crates/hjkl-vim/src/editor_ext.rs`    | 2,709      | 0     |
+| `apps/hjkl/src/nvim_api.rs`            | 2,577      | 3,496 |
+| `apps/hjkl/src/app/event_loop.rs`      | 2,450      | 69    |
+| `crates/hjkl-app/src/picker_git.rs`    | 2,292      | 0     |
+
+Between 1,000 and 1,500 production lines, to check for a second responsibility:
+`crates/hjkl-vim/src/vim/command.rs` (1,492), `crates/hjkl-syntax/src/lib.rs`
+(1,469), `crates/hjkl-vim/src/vim/motion.rs` (1,370),
+`crates/hjkl-vim/src/vim/visual_ops.rs` (1,338),
+`crates/hjkl-anvil/src/installer.rs` (1,300), `apps/hjkl/src/app/mouse.rs`
+(1,247), `apps/hjkl/src/app/quickfix.rs` (1,239), `apps/hjkl/src/app/prompt.rs`
+(1,221) and 5 more.
+
+The plan needs:
+
+- **Seams.** Read each file whole and list its responsibilities; name each new
+  module for what it owns. The line counts say where to look, not where to cut.
+  The library crates are published, so a moved public item stays re-exported at
+  its old path.
+- **Long functions** that need cutting at their steps, whatever their file's
+  size (not measured yet).
+- **Names** that break the naming rules, listed from a read of the config keys,
+  environment variables, CLI flags, constants, tests and modules (not checked in
+  full). To rename: the e2e knobs `E2E_SETTLE_MS`, `E2E_SPAWN_MS` and
+  `E2E_WRITE_MS`, which lack the `HJKL_` prefix, and the `test_…` tests in
+  `nvim_api.rs`. Names vim or neovim fix (commands, options, keys, `nvim_*`
+  methods) stay. Existing names that break the rules are renamed too, each in a
+  commit of its own.
+- **Order:** one slice per file, set against the other open plans and branches
+  that touch the same files: `docs/plan/01-kitty-keyboard.md`
+  (`app/event_loop.rs`), §1.6 "Cursor-move API migration" (`editor.rs`, the
+  `hjkl-vim` paths) and the unmerged branch `origin/clipboard-x11-idle`
+  (`x11_thread.rs`, `wayland_thread.rs`).
+
+## Out-of-date statements (found 2026-12-23)
+
+- §1.7 says nothing in PR or main CI runs `hjkl-compat-oracle`. `ci.yml`'s
+  `cargo nextest run --workspace` runs it, checking the corpus against its
+  recorded values; only the comparison with neovim is left to `cron.yml`.
+- §1.8 says `hjkl-quickfix` and `hjkl-app` have no `CHANGELOG.md`. Both do.
+- `CONTRIBUTING.md` and `README.md` say `#![deny(missing_docs)]` is enforced on
+  `hjkl-engine`. No `.rs` or `.toml` file sets it.
+- The path comments at the top of `crates/hjkl-app/src/config.toml` and
+  "Platform paths" in `crates/hjkl-config/README.md` give native macOS and
+  Windows directories. `config_path` resolves through `hjkl_xdg::config_dir`,
+  which is XDG on every OS.
+
 ## Colour depth for the editor, on `capr` (asked by the owner, 2026-12-12)
 
 Builds on the glyph pass at the end of `render::frame` and `App.glyphs`. Wanted:
