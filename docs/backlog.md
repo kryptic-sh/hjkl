@@ -78,6 +78,14 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
+- **The `.deb` declares the wrong glibc** (read from the published 0.47.0
+  packages, 2026-12-23). `[package.metadata.deb]` sets no `depends`, so
+  cargo-deb takes the list from the build host: the amd64 package asks for
+  `libc6 (>= 2.34)`, which apt refuses on Debian 10 and 11 and Ubuntu 20.04, and
+  the arm64 one declares nothing. The binaries need 2.28. Set
+  `depends = "libc6 (>= 2.28)"` in `apps/hjkl/Cargo.toml`, as tmxr 0.21.0 does,
+  with a `Fixed` changelog entry, and read `Depends` in both packages from the
+  CI artifacts.
 - **The weekly criterion run fails on unused dev-dependencies.** (2026-12-22.)
   "criterion vs main baseline" in `cron.yml` failed in every weekly run looked
   at from 2026-11-30 to 2026-12-21. In the latest (run 50817380271) every bench
@@ -100,21 +108,6 @@ whose inputs changed, judged from the PR's changed files. Not started.
   while `rustfmt.toml` still says `edition = "2021"`. `cargo fmt` passes each
   package's own edition, so CI is unaffected, but a bare `rustfmt <file>` (as an
   editor may run it) reads 2021. Set it to 2024.
-- **Unverified until the next tag: the release jobs now run on the shared
-  actions.** The Alpine job (`alpine`), the crates.io publish (`publish-crates`)
-  and the release notes (`github-release`) call `kryptic-sh/actions` at `v0.9.0`
-  (pinned by commit), as do the AUR, Homebrew and Scoop jobs (`aur-bin`,
-  `brew-tap` and `scoop-bucket`, in generated mode), so the first real publish
-  to the AUR, the tap and the bucket through the actions is unverified until the
-  next tag. `rehearse-release` runs every dry run on each push to `main`; the
-  three channel dry runs run only once the current version's release exists (the
-  `released` step), so the bump commit's own run, before its tag, skips them.
-  The `v0.47.0` Alpine failure (abuild's signing-key path) is fixed by
-  `alpine-apk` building in a pinned image, but only a tag run proves it, and
-  tags cannot be moved. The next release is the proof, checked by hand (the
-  `.apk` is on the release, the notes are the changelog section, the AUR, tap
-  and bucket hold the new version, and the `.apk`, AUR and Homebrew installs
-  have the man page and completions) until a `release-verify` action exists.
 - **Move `AUR_SSH_KEY`, `BREW_SSH_KEY` and `SCOOP_SSH_KEY` into the `release`
   environment.** Today they are org-level secrets visible to this repo and the
   `release` environment holds no secrets of its own (checked through the API,
