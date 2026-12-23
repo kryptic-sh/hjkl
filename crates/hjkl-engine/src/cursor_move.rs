@@ -1,5 +1,4 @@
-//! Cursor moves that carry their own `curswant` semantics — phase 1 of
-//! `docs/backlog.md`.
+//! Cursor moves that carry their own `curswant` semantics.
 //!
 //! Today, moving the cursor and maintaining `sticky_col` (vim's `curswant`)
 //! are two separate actions, and ~186 call sites do only the first. [`Move`]
@@ -7,10 +6,10 @@
 //! rather than a follow-up call that can be forgotten: a new motion must name
 //! a variant to compile.
 //!
-//! This module adds the API only. It is implemented over the existing
-//! primitives so behaviour is bit-identical, and nothing is migrated onto it
-//! yet — phases 2–4 do that, phase 5 then seals the raw primitives
-//! (`buf_set_cursor_rc`, `View::set_cursor`) behind it.
+//! It is implemented over the existing primitives, so behaviour is
+//! bit-identical. What is left to migrate onto it, and sealing the raw
+//! primitives (`buf_set_cursor_rc`, `View::set_cursor`), is in
+//! `docs/backlog/cursor-move-migration.md`.
 
 use crate::Editor;
 use crate::buf_helpers::{buf_line, buf_line_chars};
@@ -249,7 +248,7 @@ mod tests {
     }
 
     /// `Vertical` reproduces `apply_sticky_col`'s vertical branch exactly —
-    /// the property phases 2–4 rely on when they swap call sites over.
+    /// the property the migration relies on when it swaps call sites over.
     #[test]
     fn vertical_matches_the_apply_sticky_col_clamp() {
         for (want, row, expected) in [(7usize, 1usize, 1usize), (0, 1, 0), (1, 1, 1), (99, 0, 9)] {

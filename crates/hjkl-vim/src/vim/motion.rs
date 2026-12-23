@@ -119,7 +119,7 @@ pub fn execute_motion<H: hjkl_engine::types::Host>(
     if is_big_jump(&motion) && pre_pos != post_pos {
         ed.push_jump(pre_pos);
     }
-    // Phase 1 (backlog §1.6): the motion names its own curswant semantics.
+    // The motion names its own curswant semantics.
     // The landed cursor is re-moved through the matching `Move` variant —
     // for the cursor itself this is a no-op (the motion already landed and
     // clamped), and it rewrites `sticky_col` to the class's rule, replacing
@@ -128,7 +128,7 @@ pub fn execute_motion<H: hjkl_engine::types::Host>(
         // A `gj` / `gk` between screen lines of one wrapped row is not
         // re-moved: back on the same row that would undo the step. The sticky
         // column stays the whole-line column, where vim's curswant follows the
-        // screen line (see `docs/backlog.md`).
+        // screen line (see `docs/backlog/gj-gk-screen-column.md`).
         MotionClass::Vertical
             if matches!(motion, Motion::ScreenUp | Motion::ScreenDown)
                 && pre_pos.0 == post_pos.0
@@ -441,7 +441,8 @@ pub fn apply_motion_kind<H: hjkl_engine::types::Host>(
     }
 }
 /// Which of the three `Move` curswant classes a plain motion belongs to
-/// (backlog §1.6 phase 1). Each variant names its own curswant semantics,
+/// (`docs/backlog/cursor-move-migration.md`). Each variant names its own
+/// curswant semantics,
 /// replacing the old post-hoc `apply_sticky_col` catch-all;
 /// `execute_motion` re-moves the landed cursor through the matching `Move`
 /// variant.

@@ -98,7 +98,7 @@ struct Cli {
 
     /// Run without a terminal: speak JSON-RPC 2.0 over stdin/stdout.
     /// Requests: one JSON object per line. Responses: one JSON object per line.
-    /// See `docs/embed-rpc.md` for the method catalogue. Implies --headless;
+    /// See `docs/embed-rpc.md` for what a client may do. Implies --headless;
     /// if both are passed it is a no-op. Note: +cmd / -c CMD flags are ignored
     /// in embed mode — commands come over RPC instead.
     #[arg(long)]
@@ -107,7 +107,7 @@ struct Cli {
     /// Run without a terminal: speak msgpack-rpc over stdin/stdout using
     /// nvim-compatible method names. The wire protocol matches the neovim
     /// msgpack-rpc spec so existing nvim-rs clients can drive hjkl unchanged.
-    /// See `docs/embed-rpc.md` ("nvim-api mode") for the method catalogue.
+    /// See `docs/embed-rpc.md` for its conventions.
     /// Implies headless; +cmd / -c CMD are ignored.
     #[arg(long = "nvim-api")]
     nvim_api: bool,

@@ -1295,13 +1295,13 @@ fn unix_ms_to_system_time(ms: u64) -> SystemTime {
 
 impl UndoTree {
     /// `seq` of the current (live) node — the header's `current_seq` for the
-    /// undofile (the just-saved content per the §6 invariant).
+    /// undofile (the just-saved content).
     pub(crate) fn current_node_seq(&self) -> u64 {
         self.get(self.current).seq
     }
 
     /// Materialize the current (live) node's content. Used by the swap
-    /// recovery consistency guard (docs §6c) to check a deserialized tree
+    /// recovery consistency guard to check a deserialized tree
     /// agrees with the freshly-recovered buffer text before it's installed.
     pub(crate) fn current_content(&mut self) -> ropey::Rope {
         let cur = self.current;

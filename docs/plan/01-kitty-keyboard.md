@@ -16,7 +16,7 @@ keyboard protocol support in hjkl, in step with tmxr's own plan
 
 Read in the tree on 2026-11-11, after phase 3:
 
-- **Terminal I/O is ttyr 0.2's.** The app reads keys through one
+- **Terminal I/O is ttyr's.** The app reads keys through one
   `ttyr::reader::Reader` (`main.rs` opens it, `App::run` polls it), draws
   through `ttyr::backend::TtyrBackend`, and turns every mode on through ttyr's
   restore guard (`ttyr::terminal::enable`), which also installs the panic hook.
@@ -44,8 +44,7 @@ Read in the tree on 2026-11-11, after phase 3:
   `hjkl-keymap-tui`'s tests). Where Shift is the only record of the shift
   (Alt+Shift+1 under flag 1 reports `1`), `from_ttyr` still strips it, so it
   reads as `<M-1>`. The app's own `chord_event_to_input`
-  (`apps/hjkl/src/app/keymap.rs`) folds Shift only on ASCII letters — backlog
-  §1.12 item 1.
+  (`apps/hjkl/src/app/keymap.rs`) folds Shift only on ASCII letters (phase 1).
 - **The key model is narrow.** `hjkl_keymap::KeyCode` stops at `F(1..=12)` with
   no keypad, media, lock or modifier keys; `KeyModifiers` and the engine's
   `Input` carry only Shift, Ctrl and Alt — no Super, Hyper or Meta (ttyr reports
@@ -65,12 +64,19 @@ Read in the tree on 2026-11-11, after phase 3:
    Alt+Shift+1 under flag 1 arrives as `'1'` + Shift + Alt and reads as `<M-1>`.
    The choice:
    - keep Shift there (`<M-S-1>`), which needs `from_ttyr` to stop stripping it
-     and `chord_event_to_input` to agree (closes backlog §1.12 item 1);
+     and `chord_event_to_input` to agree;
    - push flag 4 as well (phase 4), so the terminal reports `!` and it reads as
      `<M-!>`.
 
    Whether nvim gives `<M-!>` or `<M-S-1>` for Alt+Shift+1 in kitty was not
    checked, and is what should decide it.
+
+   The two live paths differ today for such a key: `from_ttyr` (`to_km_event`)
+   drops Shift for every character, `chord_event_to_input` (`ttyr_to_input`'s
+   app-side copy) for ASCII letters only. ttyr's `KeyEvent::chord()` offers one
+   rule for both, with gaps its doc comment lists (Shift on a symbol is kept as
+   written, and Ctrl+Shift with a digit differs between flags 1 and 4).
+   Whichever rule wins, check for bindings on `<S-x>` with a non-letter first.
 
 2. **Terminal hand-over.** Mostly done by phase 3: ttyr's guard owns raw mode,
    the alternate screen, mouse, paste, focus and the keyboard flags, and its
@@ -78,9 +84,7 @@ Read in the tree on 2026-11-11, after phase 3:
    `ttyr::terminal::suspend_with`, and a later flag change uses
    `CSI = flags ; 1 u` (ttyr's `SetKeyboardEnhancementFlags`) inside the pushed
    level so it does not grow the stack.
-3. **Move from crossterm to `ttyr`.** Done 2026-11-11, on ttyr from crates.io
-   (0.2.0 since the same day). Windows VT input followed with the ttyr release
-   that reads win32 records inside a bracketed paste. Left over: whether to
+3. **Move from crossterm to `ttyr`.** Done 2026-11-11. Left over: whether to
    delete `hjkl-kitty` (Decisions below).
 4. **Push all five flags** once phase 3 can read what they produce. Flag 8 turns
    Enter / Tab / Backspace and plain text into escape codes, so the insert path

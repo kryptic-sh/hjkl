@@ -177,9 +177,8 @@ printf '{"jsonrpc":"2.0","method":"hjkl_input","params":["iHello"],"id":1}\n' \
   | hjkl --embed
 ```
 
-See [`docs/embed-rpc.md`](../../docs/embed-rpc.md) for the full method
-catalogue, error codes, and examples. Phase 2 of
-[issue #26](https://github.com/kryptic-sh/hjkl/issues/26).
+See [`docs/embed-rpc.md`](../../docs/embed-rpc.md) for what a client may and may
+not do. Phase 2 of [issue #26](https://github.com/kryptic-sh/hjkl/issues/26).
 
 `hjkl --nvim-api` speaks the **msgpack-rpc** wire protocol with nvim-compatible
 method names (`nvim_buf_set_lines`, `nvim_input`, `nvim_command`, etc.) so

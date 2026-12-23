@@ -23,7 +23,8 @@
 //!
 //! ## Supported methods
 //!
-//! See the table in `docs/embed-rpc.md` — the "nvim-api mode" section.
+//! The arms of the dispatch `match`. `docs/embed-rpc.md` has the conventions
+//! and where they differ from nvim.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;

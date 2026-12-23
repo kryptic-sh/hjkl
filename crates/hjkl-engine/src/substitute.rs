@@ -1373,8 +1373,8 @@ mod tests {
     // ── vim ASCII classes in substitute (`\d`/`\s`/`\w`) ─────────────────────
 
     /// vim's `\d` is ASCII-only: `:s/\d/X/g` must leave the Arabic-Indic
-    /// digit U+0663 alone while rewriting ASCII digits (the §1.11 finding —
-    /// rust-regex's Unicode `\d` used to match it).
+    /// digit U+0663 alone while rewriting ASCII digits (rust-regex's Unicode
+    /// `\d` used to match it).
     #[test]
     fn substitute_ascii_digit_class_leaves_non_ascii_digits() {
         let mut e = editor_with("٣ a 123");

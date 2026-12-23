@@ -311,7 +311,7 @@ visual operators.
 **I9. `expect` and `unwrap` on the OS or input.** The clipboard threads `expect`
 a thread spawn. `lsp_glue` unwraps `self.lsp` after an `is_none` check, and
 `explorer` unwraps its pane. `let … else` or an error. The buffer lock
-`unwrap()`s stay (backlog §1.8).
+`unwrap()`s stay (the policy is on `View`'s doc comment).
 
 **I10. `#[allow]`.** `git grep -E '^\s*#!?\[(cfg_attr\(.*)?allow\(' -- '*.rs'`
 finds 104. Each becomes `#[expect(…, reason = "…")]` on the smallest item, or
@@ -321,12 +321,12 @@ narrows.
 
 **I11. Smaller items.**
 
-| Slice | Crate            | Change                                                                                                                                                                                                              |
-| ----- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I11a  | `apps/hjkl`      | `prompt` clones the whole history to step through it, where two fields could be borrowed at once                                                                                                                    |
-| I11b  | `apps/hjkl`      | **Behaviour change:** `do_edit` takes `&str`, so quickfix jumps pass `to_string_lossy()`, and `main` builds `split`, `vsplit`, `tabnew` and `cfile` commands with `display()` and no `escape_ex_path`. Pass `&Path` |
-| I11c  | `hjkl-anvil`     | `run_subprocess` says it streams stderr, but it waits and then reports once per line; `atomic_symlink` reports an unsupported platform as an `Archive` error                                                        |
-| I11d  | `hjkl-clipboard` | **Behaviour change:** its threads print to stderr from a library, which can damage a terminal screen. Return the error to the caller                                                                                |
+| Slice | Crate            | Change                                                                                                                                                                                                                                                                   |
+| ----- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| I11a  | `apps/hjkl`      | `prompt` clones the whole history to step through it, where two fields could be borrowed at once                                                                                                                                                                         |
+| I11b  | `apps/hjkl`      | **Behaviour change:** `do_edit` takes `&str`, so quickfix jumps pass `to_string_lossy()`, and `main` builds `split`, `vsplit`, `tabnew` and `cfile` commands with `display()` and no `escape_ex_path`, so a file named with `%` or `#` opens the wrong one. Pass `&Path` |
+| I11c  | `hjkl-anvil`     | `run_subprocess` says it streams stderr, but it waits and then reports once per line; `atomic_symlink` reports an unsupported platform as an `Archive` error                                                                                                             |
+| I11d  | `hjkl-clipboard` | **Behaviour change:** its threads print to stderr from a library, which can damage a terminal screen. Return the error to the caller                                                                                                                                     |
 
 **I12. Newtypes for IDs** (decision 3).
 
@@ -415,8 +415,8 @@ neovim, as `AGENTS.md` describes. The corpus is never edited to pass.
 
 Only CI proves: the Windows and macOS code (`hjkl-fs`, `hjkl-clipboard` and
 `hjkl-lsp` can be cross-linted first), the wasm build, the ignored grammar tests
-and `nix flake check`. The X11 clipboard tests can fail on a desktop (backlog,
-"CI").
+and `nix flake check`. The X11 clipboard tests can fail on a desktop
+([backlog](../backlog/x11-clipboard-tests.md)).
 
 ## Other plans and branches
 
@@ -424,9 +424,9 @@ and `nix flake check`. The X11 clipboard tests can fail on a desktop (backlog,
   `event_loop.rs`, `app/keymap.rs`, the two keymap crates and the engine's
   `Input`. A phase already being written lands first. Otherwise A7 goes before
   the next phase.
-- **Backlog §1.6, cursor-move migration.** It edits `editor.rs` and many
-  `hjkl-vim` paths. The moves go first, and §1.6 then works in the smaller
-  files.
+- **[Cursor-move migration](../backlog/cursor-move-migration.md).** It edits
+  `editor.rs` and many `hjkl-vim` paths. The moves go first, and the migration
+  then works in the smaller files.
 - **`origin/clipboard-x11-idle`** is behind `main`. Its work landed, plus a
   later pacing fix that the branch lacks. It blocks nothing and can be deleted.
 - **Open pull requests** (dependency and action bumps) touch no file split here.
@@ -436,9 +436,9 @@ and `nix flake check`. The X11 clipboard tests can fail on a desktop (backlog,
 - `insert_bridges.rs` and `hjkl-layout/src/lib.rs`: one job each.
 - `register_builtins`, `build_app_keymap`, `named_color`, the option registry
   and the large enums in `hjkl-vim-types`: tables and whole enums.
-- `Options` and `OptionsConfig` stay hand-written (backlog §1.8).
-- The four width truncators, and `is_safe_relative_path` beside `safe_join`:
-  behaviour changes, already recorded in backlog §1.8.
+- `Options` and `OptionsConfig` stay hand-written ([declined](../declined.md)).
+- The width truncators, and `is_safe_relative_path` beside `safe_join`:
+  behaviour changes, in [deferred refactors](../backlog/deferred-refactors.md).
 - `AGENTS.md` is at the root of a virtual workspace, so no published package
   holds it.
 

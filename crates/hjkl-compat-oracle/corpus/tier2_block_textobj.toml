@@ -336,7 +336,7 @@ expected_register = ['"', "x f\nfoo"]
 expected_cursor = [0, 0]
 expected_mode = "normal"
 
-# ── blockwise visual + H / L shift the full block (the §1.5b standing repro) ──
+# ── blockwise visual + H / L shift the full block (once a standing divergence) ──
 # neovim 0.12.4: `H` / `L` in blockwise visual move the cursor to the
 # viewport top / bottom and the block keeps its column — the shift operator
 # then acts on the whole block (verified 40x stable on this buffer; the

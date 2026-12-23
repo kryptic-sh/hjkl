@@ -60,6 +60,11 @@ Per-crate patch bumps follow the BCTP flow (Bump → Commit → Tag → Push). C
 share the workspace version; lockstep bumps are preferred when a change touches
 shared types.
 
+Every crate's `CHANGELOG.md` is rolled at a release, as the root one is. Before
+tagging a release that changes `hjkl-clipboard`, run its
+[manual checks](docs/clipboard.md#manual-verification) and record the results in
+the release notes.
+
 To **yank** a broken release:
 
 ```bash
@@ -73,6 +78,11 @@ in that crate's `CHANGELOG.md` under a `### Yanked` heading.
 
 Pre-1.0, breaking changes may land on minor bumps per Cargo's SemVer rules for
 `0.x`. Consumers can pin tighter if needed.
+
+The growing `hjkl-vim-types` enums, `PendingState`, `VimState` and `SearchBank`
+are `#[non_exhaustive]`. Still breaking, so needing a minor bump: a new field on
+an existing struct-like variant (`LastChange::OpMotion`, ...), and any change to
+`InsertSession`, `LastVisual` or `EngineCmd`.
 
 ## Code of Conduct
 

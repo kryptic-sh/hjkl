@@ -1,0 +1,91 @@
+# Backlog
+
+Open work only, one line per item: its title, linked to its file in this
+directory, and its issue number if it has one. The commit that closes an item
+deletes its file and its line.
+
+## Waiting on the owner
+
+- [`:Anvil uninstall` keeps the checksum and can report a false success](anvil-uninstall.md)
+- [CI compares the corpus with neovim only weekly](ci-compare-with-neovim.md)
+- [`=` without a filetype is not vim's C-indenting](equals-without-filetype.md)
+- [Filetype detection differs from neovim](filetype-parity.md)
+- [Folds behave unlike nvim, and tests pin it](fold-differences.md)
+- [The fuzz budget is one target for ten minutes a week](fuzz-budget.md)
+- [`gj` / `gk` keep the whole-line column](gj-gk-screen-column.md)
+- [Grammar loading does not recover](grammar-loading.md)
+- [Decisions the kitty keyboard plan needs](kitty-plan-decisions.md)
+- [`:normal` and macros decode key notation](macro-key-notation.md)
+- [Two modeline scanners that differ](modeline-scanner.md)
+- [Neovim 0.13 fails eight corpus tiers](neovim-013-corpus.md)
+- [Nix: nixpkgs, a binary cache and CI's store](nix-distribution.md)
+- [Where the publish secrets live](publish-secrets-environment.md)
+- [Decisions the refactor plan needs](refactor-plan-decisions.md)
+- [Pin CI's runner images, or not](runner-images.md)
+- [The trash directory grows without bound](trash-reaper.md)
+- [Differences from vim the owner has not confirmed](vim-differences.md)
+- [Saving fails while another Windows process holds the file](windows-atomic-save.md)
+- [A Windows paste keeps CRLF](windows-clipboard-crlf.md)
+- [YAML `run:` blocks are not folded or highlighted](yaml-injections.md)
+
+## Next
+
+- [`:wqall!` can lose changes, and `:xa` writes one buffer](write-all-quit.md)
+
+## Editor and vim behaviour
+
+- [Colour depth for the editor, on `capr`](colour-depth-capr.md)
+- [Migrate cursor writes to `Editor::move_cursor`](cursor-move-migration.md)
+- [`.` differs from nvim in a few shapes](dot-repeat-gaps.md)
+- [`foldopen` lacks `quickfix` and `tag`](foldopen-classes.md)
+- [Columns and rendering work per char, not per grapheme](grapheme-columns.md)
+- [Without ripgrep, `:grep` searches ignored files](grep-fallback-ignores.md)
+- [Code-block background: edges of the full-row fill](indented-fence-tint.md)
+- [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
+- [The line model cannot hold some of vim's lines](line-model.md)
+- [`--nvim-api` refuses `:w` after `:e ok.txt`](nvim-api-write-refused.md)
+- [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
+- [Search patterns do not support `\zs` and `\ze`](search-zs-ze.md)
+- [Host `:set` options are not in the registry](set-host-options.md)
+- [Tab-bar clicks ignore the filetype icon](tab-bar-click-ranges.md)
+- [Text objects and sentence motions: gaps against vim](text-object-gaps.md)
+- [`home_dir()` in `hjkl-xdg`, then its own repository](xdg-home-dir.md)
+
+## Libraries and robustness
+
+- [Clipboard backends: hardening](clipboard-hardening.md)
+- [Deferred refactors and cleanups](deferred-refactors.md)
+- [Engine and editor: fragile spots](engine-hardening.md)
+- [Injected folds and query edge cases](injected-folds-and-query-edges.md)
+- [File, watcher and install I/O: fragile spots](io-hardening.md)
+- [Downloaded grammars are compiled and loaded unverified](remote-grammar-verification.md)
+  (#314)
+- [Costs nobody has measured](unmeasured-performance.md)
+- [A Wayland paste can get nothing](wayland-paste-fd.md)
+
+## CI and releases
+
+- [Toolchain settings and checks left behind](ci-tooling-leftovers.md)
+- [The `.deb` declares the wrong glibc](deb-glibc.md)
+- [Dependency advisories, and no `cargo audit` in CI](dependency-advisories.md)
+- [Run only the CI jobs a pull request needs](scope-pr-ci-jobs.md)
+- [The weekly benches fail, and no release reads the Cron run](weekly-cron.md)
+
+## Tests and coverage
+
+- [The clipboard's manual checks have no recorded run](clipboard-manual-matrix.md)
+- [Tests that have failed once for no found reason](flaky-tests.md)
+- [Oracle and fuzzer: open divergences and uncovered behaviour](oracle-and-fuzzer-gaps.md)
+- [Code no review or audit has read closely](review-coverage-gaps.md)
+- [Tests and settings that check nothing](tests-that-check-nothing.md)
+- [Four fuzz failures with no known cause](unexplained-fuzz-failures.md)
+- [X11 clipboard tests fail on desktops and leak processes](x11-clipboard-tests.md)
+
+## Platforms
+
+- [Anvil cannot install anything on Windows](anvil-windows-install.md)
+- [Claims and paths only a real machine can check](real-machine-checks.md)
+
+## Docs and tooling
+
+- [Docs that claim things the code does not do](docs-false-claims.md)

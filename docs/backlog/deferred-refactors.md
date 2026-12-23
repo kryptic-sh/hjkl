@@ -1,0 +1,17 @@
+# Deferred refactors and cleanups
+
+2026-07-27
+
+- Collapse `Settings` and the `Options` types into one (large).
+- Triage the `unnecessary_wraps` in the dispatch tables family by family; the
+  signatures are uniform across each table.
+- The multicursor `lens` vector is rebuilt per edit, O(buffer), while extra
+  selections exist.
+- `hjkl-statusline`, `hjkl-prompt-tui`, `hjkl-editor-tui`, `hjkl-which-key` and
+  `hjkl-buffer-tui` each truncate by adding up `UnicodeWidthChar::width`, with
+  different tab handling. Not checked whether any disagrees with `paint_row`,
+  nor the preview column math in `hjkl-picker`.
+- `is_safe_relative_path` (`hjkl-bonsai`), `safe_join` (`hjkl-anvil`) and
+  `path_escapes` (`hjkl-engine` `policy`) check the same thing with different
+  contracts. Moving them onto `hjkl_fs::resolve_under`, which also catches a
+  symlink in the prefix, is a behaviour change.

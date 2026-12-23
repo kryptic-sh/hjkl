@@ -1,13 +1,13 @@
-//! Debug-only `sticky_col` (vim's `curswant`) invariant — phase 0 of the
-//! cursor-move refactor described in `docs/backlog.md`.
+//! Debug-only `sticky_col` (vim's `curswant`) invariant for the cursor-move
+//! migration (`docs/backlog/cursor-move-migration.md`).
 //!
 //! Moving the cursor and maintaining `sticky_col` are two separate actions
-//! today and nothing forces the second, which is how `c022a3a4` happened:
-//! `/pattern<CR>` moved the cursor without resetting `curswant`, so the next
-//! `j` snapped back to the pre-search column. Phases 2–4 will migrate ~186
-//! call sites onto `Editor::move_cursor`; this check is the net that makes a
-//! misclassification during that migration fail loudly inside the test suite
-//! instead of shipping as a silent behaviour change.
+//! where a call site has not migrated, and nothing forces the second, which is
+//! how `c022a3a4` happened: `/pattern<CR>` moved the cursor without resetting
+//! `curswant`, so the next `j` snapped back to the pre-search column. This
+//! check is the net that makes a misclassification while moving call sites
+//! onto `Editor::move_cursor` fail loudly inside the test suite instead of
+//! shipping as a silent behaviour change.
 //!
 //! Compiled out entirely in release: the whole module is
 //! `#[cfg(debug_assertions)]` and both of its hooks in [`crate::dispatch_input`]
@@ -120,7 +120,7 @@ fn holds<H: hjkl_engine::Host>(ed: &Editor<hjkl_buffer::View, H>) -> bool {
 /// 3. `Some(want)` with `want` past that span **and** `col` at the end of
 ///    `row` — the vertical rule parked on a row shorter than `want`.
 ///
-/// Those are exactly the states phase 1's `Move` variants can reach (`Raw`
+/// Those are exactly the states the `Move` variants can reach (`Raw`
 /// excepted, which is why `Raw` must stay justified per site). A stale
 /// `curswant` left behind by a cursor move that forgot to sync — the
 /// `c022a3a4` class — falls outside all three and trips the assert. Being
@@ -130,7 +130,7 @@ fn holds<H: hjkl_engine::Host>(ed: &Editor<hjkl_buffer::View, H>) -> bool {
 /// The check is on the *transition*, not on the state alone: it fires only
 /// when the keystroke moved from a legal `(cursor, sticky_col)` pair to an
 /// illegal one. A motion that inherits an already-stale `curswant` is not the
-/// site that has to change, and reporting it would point the next phase at
+/// site that has to change, and reporting it would point the migration at
 /// the wrong file.
 ///
 /// # What is deliberately *not* checked
@@ -140,9 +140,8 @@ fn holds<H: hjkl_engine::Host>(ed: &Editor<hjkl_buffer::View, H>) -> bool {
 /// search command lines all move the cursor without being motions, and in
 /// hjkl none of them maintain `curswant` today. Those are real deviations
 /// from vim (vim resets `curswant` on every one of them) but they are a
-/// different bug class from the one this net exists for, and they are
-/// enumerated in the phase-0 report rather than silenced one by one. Widening
-/// the check to cover them is a later phase's job — do not narrow it further.
+/// different bug class from the one this net exists for. Widening the check to
+/// cover them goes with migrating each class — do not narrow it further.
 pub fn assert_invariant<H: hjkl_engine::Host>(
     ed: &Editor<hjkl_buffer::View, H>,
     pre: Pre,
@@ -198,7 +197,7 @@ pub fn assert_invariant<H: hjkl_engine::Host>(
         "curswant invariant violated after {input:?}: the cursor moved \
          {:?} -> ({row}, {col}) without editing the buffer, but sticky_col is \
          {want}. A non-vertical motion must set sticky_col to the column it \
-         landed on (see docs/backlog.md); row {row} has {line_len} \
+         landed on (see docs/backlog/cursor-move-migration.md); row {row} has {line_len} \
          chars, so {want} is not a vertical clamp either.",
         pre.cursor
     );

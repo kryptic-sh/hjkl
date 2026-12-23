@@ -18,7 +18,7 @@ name: Cron
 #
 # **A green `ci.yml` says NOTHING about this workflow.** Nothing in the release
 # path reads it, and it sat red for months without that being noticed. Check it
-# explicitly before cutting a release — see `docs/backlog.md` §1.7.
+# explicitly before cutting a release — see `docs/backlog/weekly-cron.md`.
 #
 # Mirrors the sibling repos' `cron.yml` (infr, crcbl, hrdr, langr, tikr) in
 # schedule and shape. The one shape difference: those pin `runs-on` to a

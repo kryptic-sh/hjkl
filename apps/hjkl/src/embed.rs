@@ -2,7 +2,7 @@
 //!
 //! Newline-delimited. One request per line, one response per line.
 //! Errors follow JSON-RPC 2.0: `{"jsonrpc":"2.0","error":{"code":-32601,"message":"..."},"id":...}`.
-//! See `docs/embed-rpc.md` for the method catalogue.
+//! See `docs/embed-rpc.md` for what a client may and may not do.
 
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};

@@ -2,7 +2,7 @@
 #
 # These depend on `viewport.height` agreeing between hjkl and nvim's headless
 # default (24 rows, matching `DefaultHost::DEFAULT_VIEWPORT`). Previously
-# untestable (see COVERAGE.md) because `Editor::sync_buffer_from_textarea`
+# untestable because `Editor::sync_buffer_from_textarea`
 # clobbered the host's viewport height with the engine's cached
 # `viewport_height_value()` — an `AtomicU16` that starts at 0 and is only
 # ever written by a real TUI render loop — on the very first vim step. A

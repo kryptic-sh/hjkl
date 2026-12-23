@@ -492,8 +492,8 @@ pub mod injected_parse_counter {
 /// an injected fold that share a start row collapse to the widest of the two.
 /// That is deliberate and matches what the consumer can represent:
 /// `View::set_auto_folds` keys folds by start row as well, so a second fold on
-/// the same row would be dropped downstream regardless (`docs/backlog.md`
-/// §1.4b).
+/// the same row would be dropped downstream regardless
+/// (`docs/neovim-parity.md`).
 ///
 /// Only ONE level of injection is descended — an injection inside an injected
 /// region (bash inside YAML inside a markdown fence) is not folded.

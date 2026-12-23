@@ -1364,11 +1364,11 @@ impl App {
                         self.slots[idx].is_new_file = false;
                         self.slots[idx].snapshot_saved();
                         // Persist the last-moved cursor for cross-session
-                        // restore (docs §6b). Best-effort, keyed on the path
+                        // restore. Best-effort, keyed on the path
                         // just written (slot.filename updated above).
                         self.persist_slot_cursor(idx);
                         // Persist the undo tree for cross-session undo/redo
-                        // (docs §6). Best-effort; the buffer IS the tree's
+                        // Best-effort; the buffer IS the tree's
                         // current node at save time, so the persisted `current`
                         // matches the file just written.
                         self.persist_slot_undofile(idx);
@@ -1523,8 +1523,8 @@ impl App {
         };
 
         let rope = self.slots[idx].buffer().rope();
-        // Capture the undo tree + live current node alongside the body (docs
-        // §6c) so a crash-`:recover` restores undo/redo, not just the text.
+        // Capture the undo tree + live current node alongside the body so a
+        // crash-`:recover` restores undo/redo, not just the text.
         // `undo_to_serializable` syncs the tree's current to the live rope, so
         // the stored tree's current materializes to exactly this body.
         let (mut tree, current_seq) = self.slots[idx].buffer().undo_to_serializable();
@@ -1697,7 +1697,7 @@ impl App {
             let stripped = orphan.body.strip_suffix('\n').unwrap_or(&orphan.body);
             hjkl_engine::BufferEdit::replace_all(&mut view, stripped);
 
-            // Restore the undo tree if the swap carried one (v3, docs §6c). MUST
+            // Restore the undo tree if the swap carried one (v3). MUST
             // run after the content is installed. Fail-safe: an inconsistent /
             // absent tree leaves the fresh single-node tree — content only.
             if let Some(u) = &orphan.undo {
@@ -2023,7 +2023,7 @@ impl App {
                 e.jump_cursor(row, col);
             }
         }
-        // Restore the undo tree if the swap carried one (v3, docs §6c). MUST run
+        // Restore the undo tree if the swap carried one (v3). MUST run
         // after `set_content` (which resets undo to a single node). Fail-safe:
         // `install_recovered_undo_tree` re-verifies the tree materializes to the
         // recovered content and its current `seq` matches, leaving the fresh

@@ -575,7 +575,7 @@ async fn nvim_api_anvil_install_is_refused_without_allow_shell() {
     let _ = child.wait().await;
 }
 
-/// RPC read cap (audit §10): a client that can grow a file in the working
+/// RPC read cap: a client that can grow a file in the working
 /// directory past the cap must not force an equal-sized allocation by
 /// reloading it. `:e <file>` on an already-open slot reloads through
 /// `reload_current`, whose read is capped in `--nvim-api` mode — so the reload

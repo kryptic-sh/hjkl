@@ -1432,7 +1432,7 @@ mod tests {
 
     /// `last_cursor` on the shared `Buffer` reflects the most recent move
     /// across two independent `View`s — the "last-moved window wins" contract
-    /// the cross-session cursor store depends on (docs §6b).
+    /// the cross-session cursor store depends on.
     #[test]
     fn last_cursor_reflects_most_recent_move_across_views() {
         let a = View::from_str("aaaa\nbbbb\ncccc\ndddd");
@@ -1455,7 +1455,7 @@ mod tests {
         assert_eq!(view_a.last_cursor(), (3, 4));
     }
 
-    /// Cursor-restore clamp contract (docs §6b): a stored row past EOF clamps
+    /// Cursor-restore clamp contract: a stored row past EOF clamps
     /// to the last line, and a col past the line's char count clamps to its
     /// length. `clamp_position` is what `build_slot` runs on the stored cursor.
     #[test]

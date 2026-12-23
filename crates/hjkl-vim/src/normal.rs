@@ -1298,7 +1298,7 @@ fn handle_replace<H: Host>(
     let count = ed.take_count();
     // `r<CR>` replaces with a line break in Normal mode. Visual `r<CR>` is
     // left out: vim puts a literal carriage return in every selected cell,
-    // which the rope would read as a line break (see `docs/backlog.md`).
+    // which the rope would read as a line break (see `docs/backlog/line-model.md`).
     let key = match input.key {
         Key::Enter if ed.fsm_mode() == FsmMode::Normal => Key::Char('\n'),
         key => key,

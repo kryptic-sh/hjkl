@@ -206,7 +206,7 @@ impl App {
         self.recompute_and_install();
         // Reveal the cursor after a switch: a freshly-built window editor for a
         // just-opened file may inherit a restored, off-screen cross-session
-        // cursor (docs §6b). No-op when the cursor is already within scrolloff.
+        // cursor. No-op when the cursor is already within scrolloff.
         self.active_editor_mut().ensure_cursor_in_scrolloff();
         self.refresh_git_signs_force();
         // Follow the new active buffer in the explorer (select its row).
@@ -283,7 +283,7 @@ impl App {
             return;
         }
         let active_slot = self.focused_slot_idx();
-        // Remember this buffer's cursor before its identity is discarded (§6b).
+        // Remember this buffer's cursor before its identity is discarded.
         self.persist_slot_cursor(active_slot);
         if self.slots.len() == 1 {
             self.lsp_detach_buffer(active_slot);
@@ -365,7 +365,7 @@ impl App {
             return;
         }
         let active_slot = self.focused_slot_idx();
-        // Remember this buffer's cursor before its identity is discarded (§6b).
+        // Remember this buffer's cursor before its identity is discarded.
         self.persist_slot_cursor(active_slot);
         if self.slots.len() == 1 {
             // No explicit mark/jumplist wipe needed here (#151 Stage 2b

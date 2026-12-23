@@ -2607,7 +2607,7 @@ impl App {
         }
 
         // Reveal the cursor on the initial window. `build_slot` may have
-        // restored a cross-session cursor (docs §6b) that sits off-screen, and
+        // restored a cross-session cursor that sits off-screen, and
         // nothing above scrolled to it unless `+N` / `+/pat` ran. This is a
         // no-op when the cursor is already visible (the default (0,0), or after
         // a `+N` jump / initial search which reveal themselves).

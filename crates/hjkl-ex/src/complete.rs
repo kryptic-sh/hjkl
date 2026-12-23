@@ -2324,7 +2324,7 @@ mod tests {
         assert!(r.candidates.contains(&"cdo".to_string()));
     }
 
-    // ── path-listing cache (perf finding §16 #2) ──────────────────────────────
+    // ── path-listing cache ────────────────────────────────────────────────────
 
     #[test]
     fn complete_path_entries_caches_listing_until_dir_mtime_changes() {

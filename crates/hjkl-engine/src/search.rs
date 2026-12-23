@@ -352,7 +352,7 @@ fn translate_pattern(pat: &str, last_sub: &str) -> (String, Option<bool>) {
                     // Everything not rewritten above (`\n`, `\t`, `\r`,
                     // `\\`, ...) passes through as rust-regex syntax. `\b`
                     // stays rust-regex's word boundary, where vim's is
-                    // <BS>: an accepted trade-off (`docs/backlog.md`).
+                    // <BS> (`docs/backlog/vim-differences.md`).
                     out.push('\\');
                     out.push(other);
                 }

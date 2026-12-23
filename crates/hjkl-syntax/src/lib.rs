@@ -2479,7 +2479,7 @@ mod tests {
     /// `(class_body)` / `(block)`, which start ON the `{`; hjkl folds
     /// `(class_declaration)` / `(method_declaration)`, which start on the
     /// signature — and, when annotations precede it, on the FIRST annotation.
-    /// See `docs/backlog.md` §1.4b.
+    /// See `docs/backlog/fold-differences.md`.
     #[test]
     #[ignore = "network + compiler: fetches the java grammar"]
     fn java_fold_ranges_match_neovim() {
