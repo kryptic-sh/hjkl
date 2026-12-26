@@ -53,6 +53,7 @@ deletes its file and its line.
 ## Libraries and robustness
 
 - [Clipboard backends: hardening](clipboard-hardening.md)
+- [Backward-compatibility leftovers](compat-leftovers.md)
 - [Deferred refactors and cleanups](deferred-refactors.md)
 - [Engine and editor: fragile spots](engine-hardening.md)
 - [Injected folds and query edge cases](injected-folds-and-query-edges.md)
