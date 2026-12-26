@@ -69,10 +69,11 @@ parsed.
 - **`config_dir(app)` / `data_dir(app)` / `cache_dir(app)`** — the XDG
   directories for an application name.
 - **`write_key_at(path, dotted_path, value)`** — sets one key (such as
-  `"editor.leader"`) in a TOML file. Other keys keep their comments and order;
-  comments above or beside a rewritten key are lost, and CRLF line endings
-  become LF. Creates the file and its parent directories if missing, writes
-  atomically through a symlink, and refuses a read-only file.
+  `"editor.leader"`) in a TOML file. Only the value's bytes change: comments,
+  spacing, line endings and a byte-order mark stay, though comments inside a
+  rewritten array or inline table go with it. Creates the file and its parent
+  directories if missing, writes atomically through a symlink, and refuses a
+  read-only file.
 - **`ConfigError`** — `NoHomeDir`, `Io`, `Write`, `ReadOnly`,
   `Parse { path, line, col, message, snippet }`, `Invalid`. Non-exhaustive.
 - **`ConfigSource { File(PathBuf), Defaults }`** — log-friendly tag for whether

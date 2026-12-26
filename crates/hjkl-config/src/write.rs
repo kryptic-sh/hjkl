@@ -1,16 +1,13 @@
-//! Single-key TOML write-back, powered by `toml_edit`.
+//! Single-key TOML write-back.
 //!
 //! Some settings (window/dock sizes, anything interactively resized) need to
-//! persist to the user's config file so they survive across sessions.
-//! Serializing the whole struct over the file would drop the user's comments
-//! and formatting, and the config file is meant to stay human-owned.
-//! [`write_key_at`] instead edits one key in `toml_edit`'s document model:
-//! other keys keep their comments and order. Comments above or
-//! beside the rewritten key are lost, its value is written in the default
-//! style, and CRLF line endings become LF.
+//! persist to the user's config file so they survive across sessions, and that
+//! file is meant to stay human-owned. [`write_key_at`] therefore changes only
+//! the bytes of the one value, leaving comments, key spelling, spacing, line
+//! endings and a byte-order mark as they were.
 //!
-//! Missing parent tables are created as needed; a missing file is created
-//! fresh with just the one key.
+//! A missing key or table is added; a missing file is created fresh with just
+//! the one key.
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -18,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::error::ConfigError;
+use crate::splice;
 
 /// Maximum age of a lock file before it is considered stale regardless of
 /// PID liveness (guards against PID reuse and unreadable lock files).
@@ -238,17 +236,30 @@ fn reported_at(err: ConfigError, path: &Path) -> ConfigError {
 /// Set `dotted_path` (e.g. `"explorer.width"`) to `value` in the TOML file at
 /// `path`.
 ///
-/// Other keys keep their comments and order. Comments above or beside
-/// a rewritten key are lost, its value is written in the default style, and
-/// CRLF line endings become LF.
+/// Only the bytes of the value change. Comments, key spelling and spacing,
+/// line endings, a byte-order mark and a missing final newline stay. The value
+/// itself is written in the default style, so comments and line breaks
+/// *inside* a rewritten array or inline table go with it. Setting a key to the
+/// value it already holds, however that is spelled, writes nothing.
 ///
-/// - `dotted_path` is split on `.`; all segments but the last are treated as
-///   (and created as, if missing) tables. A dotted path with no `.` sets a
-///   top-level key.
+/// - `dotted_path` is split on `.`; all segments but the last name tables,
+///   whether written as `[headers]`, dotted keys or inline tables. A path with
+///   no `.` sets a top-level key.
+/// - A missing key goes on the line after the last key of its table, in that
+///   table's syntax (a dotted key, or inside the braces of an inline table).
+///   A top-level key in a file that has none goes above the first header and
+///   the comments attached to it.
+/// - A table with no `[header]` to put the key under gets one at the end of
+///   the file, after a blank line.
+/// - A line added after a key or a header ends as that line does, and one
+///   added elsewhere as the file's last ended line does; a file with no line
+///   ending at all gets LF.
 /// - If `path` does not exist, a fresh document is created containing only
-///   the resulting key (plus its parent tables).
-/// - If a path segment exists but is not a table (e.g. `explorer` is a
-///   string), returns [`ConfigError::Invalid`] rather than clobbering it.
+///   the resulting key (plus its table header).
+/// - If a parent segment exists but is not a table (e.g. `explorer` is a
+///   string or an array of tables), or `dotted_path` itself names a table
+///   written with headers or dotted keys, returns [`ConfigError::Invalid`]
+///   rather than clobbering it.
 ///
 /// When `path` is a symlink, the write goes through it: the file the link
 /// resolves to is rewritten and the link is kept. `path` is resolved once, up
@@ -269,8 +280,10 @@ fn reported_at(err: ConfigError, path: &Path) -> ConfigError {
 ///
 /// [`ConfigError::ReadOnly`] when the file's mode marks it read-only,
 /// [`ConfigError::Io`] on read failure (other than "file does not exist"),
-/// [`ConfigError::Invalid`] when the existing file isn't valid TOML or a
-/// path segment collides with a non-table value, [`ConfigError::Write`] on
+/// [`ConfigError::Invalid`] when the existing file isn't valid TOML, a parent
+/// segment of `dotted_path` is not a table, `dotted_path` itself names a table
+/// written with headers or dotted keys, or the edited text would not read back
+/// as the old document with that one value changed, [`ConfigError::Write`] on
 /// write failure (including a dangling symlink, and a lock that cannot be
 /// created because the real file's directory is not writable). Every error
 /// names `path` as passed in, not the file it resolved to.
@@ -307,29 +320,14 @@ fn write_key_to(
             });
         }
     };
-    let mut doc = existing
-        .parse::<toml_edit::DocumentMut>()
-        .map_err(|e| ConfigError::Invalid {
+    let edited =
+        splice::set(&existing, dotted_path, value).map_err(|message| ConfigError::Invalid {
             path: path.to_path_buf(),
-            message: format!("existing config is not valid TOML: {e}"),
+            message,
         })?;
-
-    let segments: Vec<&str> = dotted_path.split('.').collect();
-    let (last, parents) = segments
-        .split_last()
-        .expect("dotted_path must have at least one segment");
-
-    let mut table: &mut toml_edit::Table = doc.as_table_mut();
-    for seg in parents {
-        let item = table
-            .entry(seg)
-            .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()));
-        table = item.as_table_mut().ok_or_else(|| ConfigError::Invalid {
-            path: path.to_path_buf(),
-            message: format!("`{seg}` (in `{dotted_path}`) exists but is not a table"),
-        })?;
-    }
-    table.insert(last, toml_edit::Item::Value(value));
+    let Some(edited) = edited else {
+        return Ok(());
+    };
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| ConfigError::Write {
@@ -337,7 +335,7 @@ fn write_key_to(
             source: e,
         })?;
     }
-    atomic_write(path, &doc.to_string())
+    atomic_write(path, &edited)
 }
 
 #[cfg(test)]

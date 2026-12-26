@@ -6,6 +6,23 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Breaking
+
+- **`write_key_at` refuses a path that names a table.** Where `dotted_path` is a
+  table written with `[headers]` or dotted keys, it now returns
+  `ConfigError::Invalid` and leaves the file alone; it used to replace the whole
+  table with the value.
+
+### Fixed
+
+- **`write_key_at` changes only the value it sets.** Rewriting a key dropped the
+  comments and blank lines above it and the comment beside it, reset its
+  spelling and spacing, and saving turned every CRLF line ending into LF and
+  dropped a byte-order mark. Now the value's bytes are the only ones replaced,
+  though comments inside a rewritten array or inline table still go with it.
+  Setting the value a key already holds writes nothing, and a key inside an
+  inline table can be set instead of being refused.
+
 ## [0.47.0] - 2026-12-12
 
 ### Fixed

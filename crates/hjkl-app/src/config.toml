@@ -60,8 +60,8 @@ undofile = true
 # Startup values for every GLOBAL `:set` option. Key names are exactly the
 # `:set` names, so `:set scrolloff=8` and `options.scrolloff = 8` are the same
 # knob — and running `:set scrolloff=8` writes that key back here for you, in
-# place. Other keys keep their comments and order; comments above or
-# beside the rewritten key are lost, and CRLF line endings become LF.
+# place. Only the value's bytes change: comments, spacing and line endings
+# stay, though comments inside a rewritten array go with it.
 #
 # The buffer-local options are deliberately absent and never persist:
 # `filetype`, `commentstring`, `readonly`, `modifiable`, `endofline`. Each

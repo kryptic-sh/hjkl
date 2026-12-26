@@ -23,6 +23,7 @@
 
 mod error;
 mod loader;
+mod splice;
 mod validate;
 mod write;
 

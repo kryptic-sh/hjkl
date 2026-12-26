@@ -1402,8 +1402,8 @@ fn set_formatoptions_append_persists_the_result() {
     assert_eq!(cfg.options.formatoptions, "ro");
 }
 
-/// Comments and unrelated keys in a hand-written config survive a `:set` —
-/// the file stays human-owned.
+/// A hand-written config's comment and `[editor]` key survive a `:set` that
+/// adds the `[options]` table, and the amended file still loads.
 #[test]
 fn set_preserves_comments_and_unrelated_keys() {
     use std::io::Write as _;

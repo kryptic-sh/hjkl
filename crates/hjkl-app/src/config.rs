@@ -932,4 +932,26 @@ mod tests {
         let err = cfg.validate().unwrap_err();
         assert_eq!(err.field, "panel.height");
     }
+
+    #[test]
+    fn persisting_a_list_option_keeps_the_comments_around_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[options]\r\n# mine\r\ncolorizer_filetypes = ['x']  # why\r\n",
+        )
+        .unwrap();
+        let mut settings = hjkl_engine::Settings::default();
+        Config::default().options.apply_to_settings(&mut settings);
+
+        persist_option(&path, "colorizer_filetypes", &settings).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.starts_with("[options]\r\n# mine\r\ncolorizer_filetypes = [\""),
+            "{text:?}"
+        );
+        assert!(text.ends_with("\"]  # why\r\n"), "{text:?}");
+    }
 }

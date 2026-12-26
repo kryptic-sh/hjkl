@@ -487,8 +487,8 @@ impl super::App {
     }
 
     /// Write the left dock's current configured width back to the user's
-    /// config file via a surgical `toml_edit` patch (comments/formatting of
-    /// every other key are preserved). No-op — silently, not an error — when
+    /// config file, changing only the value's bytes
+    /// ([`hjkl_config::write_key_at`]). No-op — silently, not an error — when
     /// no config path is known (e.g. a test that never called
     /// `with_config_path`, or the platform has no resolvable home dir).
     pub(crate) fn persist_dock_width(&mut self) {

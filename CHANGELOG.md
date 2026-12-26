@@ -12,6 +12,9 @@ patch bumps.
 
 - `hjkl-ex`: `ExEffect::Save` is now `Save { force }`, and
   `ExEffect::SaveAs(path)` is now `SaveAs { path, force }`.
+- `hjkl-config`: `write_key_at` returns `ConfigError::Invalid` for a path that
+  names a table written with `[headers]` or dotted keys; it used to replace the
+  whole table with the value.
 
 ### Fixed
 
@@ -76,6 +79,12 @@ patch bumps.
   what it did not write.
 - A file the explorer moves to another filesystem, on its own or inside a moved
   folder, keeps its modification time. Folders themselves do not.
+- Saving an option or a panel size keeps the config file as you wrote it. `:set`
+  and dock resizing dropped the comments above and beside the saved key, reset
+  its spelling and spacing, turned CRLF line endings into LF and dropped a
+  byte-order mark. Only the value's bytes change now, though comments inside a
+  rewritten array still go with it, and saving the value already there leaves
+  the file untouched.
 
 ### Security
 
