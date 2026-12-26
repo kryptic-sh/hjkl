@@ -21,7 +21,15 @@ patch bumps.
   ran a formatter process regardless.
 - In `--nvim-api`, a refused write no longer creates directories or changes the
   buffer first.
-- In the RPC modes, `:r` is held to the same read size cap as opening a file.
+- In the RPC modes, `:r`, and `:cfile` and its variants, are held to the same
+  read size cap as opening a file.
+- In `--nvim-api`, `:GitStage`, `:GitUnstage`, `:GitRevert` and `:rg` are
+  refused unless `--allow-shell` is given.
+- In `--nvim-api`, git signs, blame, `:GitDiff` and the hunk commands do not
+  read the repository of a buffer whose name resolves outside the working
+  directory.
+- In the RPC modes, a write to a path that resolves to a `.git` entry below the
+  working directory, or into one, is refused.
 
 ## [0.48.0] - 2026-12-23
 

@@ -2381,6 +2381,42 @@ impl App {
         hjkl_fs::resolve_under(&cwd, path).map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// The file of slot `idx`, for reading its content or its repository.
+    /// `None` for an unnamed buffer, and for a name
+    /// [`Self::resolve_read_path`] refuses.
+    pub(crate) fn slot_read_path(&self, idx: usize) -> Option<std::path::PathBuf> {
+        let name = self.slots.get(idx)?.filename.as_deref()?;
+        self.resolve_read_path(name).ok()
+    }
+
+    /// Returns `true`, having reported why, when the active buffer's name is
+    /// one [`Self::resolve_read_path`] refuses. For commands the user runs;
+    /// background readers take [`Self::slot_read_path`] and stay silent.
+    pub(crate) fn refuse_unreadable_name(&mut self) -> bool {
+        let Some(name) = self.active().filename.clone() else {
+            return false;
+        };
+        match self.resolve_read_path(&name) {
+            Ok(_) => false,
+            Err(msg) => {
+                self.bus.error(msg);
+                true
+            }
+        }
+    }
+
+    /// Returns `true`, having reported the refusal, when this process may not
+    /// start others ([`hjkl_engine::policy::shell_disabled()`]).
+    pub(crate) fn refuse_without_shell(&mut self) -> bool {
+        let refused = hjkl_engine::policy::shell_disabled();
+        if refused {
+            self.bus.error(
+                "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)",
+            );
+        }
+        refused
+    }
+
     /// Reload the active slot from disk (`:e` no-arg / `:e %`).
     pub(crate) fn reload_current(&mut self, force: bool) {
         let Some(path) = self.active().filename.clone() else {

@@ -676,10 +676,7 @@ impl crate::app::App {
     /// (blocking), parse hits into the target list, and open the popup. Reuses
     /// `hjkl-picker`'s rg parsers.
     fn qf_run_grep(&mut self, w: QfWhich, pat: &str) {
-        if hjkl_engine::policy::shell_disabled() {
-            self.bus.error(
-                "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)",
-            );
+        if self.refuse_without_shell() {
             return;
         }
         use hjkl_picker::source::rg::{
@@ -766,10 +763,7 @@ impl crate::app::App {
     /// the target list, and open the popup. Blocking: the TUI is frozen for the
     /// build's duration (cargo check can take seconds). Async is a follow-up.
     fn qf_run_make(&mut self, w: QfWhich, extra: &str) {
-        if hjkl_engine::policy::shell_disabled() {
-            self.bus.error(
-                "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)",
-            );
+        if self.refuse_without_shell() {
             return;
         }
 
@@ -924,7 +918,12 @@ impl crate::app::App {
         } else {
             std::path::PathBuf::from(&resolved)
         };
-        let text = match std::fs::read_to_string(&resolved) {
+        let read = if hjkl_engine::policy::fs_restricted() {
+            hjkl_fs::read_to_string_capped(&resolved, hjkl_engine::policy::rpc_read_cap())
+        } else {
+            hjkl_fs::read_to_string_unbounded(&resolved)
+        };
+        let text = match read {
             Ok(s) => s,
             Err(e) => {
                 self.bus

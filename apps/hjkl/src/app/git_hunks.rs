@@ -36,7 +36,7 @@ impl App {
     /// Compute the **unstaged** hunk (index↔buffer) covering `row`, if any.
     /// Returns `(path, hunk)` so callers can act without re-resolving.
     fn unstaged_hunk_at_row(&self, row: usize) -> Option<(std::path::PathBuf, git::Hunk)> {
-        let path = self.active().filename.clone()?;
+        let path = self.slot_read_path(self.focused_slot_idx())?;
         let bytes = self.active_buffer_git_bytes();
         let hunks = git::unstaged_hunks_for_bytes(&path, &bytes);
         git::hunk_at(&hunks, row).cloned().map(|h| (path, h))
@@ -44,7 +44,7 @@ impl App {
 
     /// Compute the **staged** hunk (HEAD↔index) covering `row`, if any.
     fn staged_hunk_at_row(&self, row: usize) -> Option<(std::path::PathBuf, git::Hunk)> {
-        let path = self.active().filename.clone()?;
+        let path = self.slot_read_path(self.focused_slot_idx())?;
         let hunks = git::staged_hunks_for_path(&path);
         git::hunk_at(&hunks, row).cloned().map(|h| (path, h))
     }
@@ -87,6 +87,9 @@ impl App {
     /// info popup. Read-only; works on dirty buffers. Prefers the unstaged hunk
     /// (what the user is editing), falling back to the staged hunk.
     pub(crate) fn git_show_hunk_diff(&mut self) {
+        if self.refuse_unreadable_name() {
+            return;
+        }
         if let Some((_, hunk)) = self.unstaged_hunk_under_cursor() {
             self.show_hunk_popup(&hunk, false);
         } else if let Some((_, hunk)) = self.staged_hunk_under_cursor() {
@@ -118,6 +121,9 @@ impl App {
         // change (keyboard, mouse drag, Esc). The host only flips it on/off and
         // loads the git data — it never has to police read-only or transitions.
         let on = !self.active_editor().is_blame();
+        if on && self.refuse_unreadable_name() {
+            return;
+        }
         if on {
             self.active_editor_mut().enter_blame();
             // Refresh the blame data (normally gated on `blame_inline`).
@@ -167,9 +173,7 @@ impl App {
             // Full commit message (resolved from the repo); fall back to the
             // header alone when it can't be fetched.
             let msg = self
-                .active()
-                .filename
-                .clone()
+                .slot_read_path(self.focused_slot_idx())
                 .and_then(|p| git::commit_message(&p, &info.commit));
             match msg {
                 Some(m) => format!("{header}\n\n{m}"),
@@ -186,6 +190,10 @@ impl App {
     /// cursor into the index. Requires a saved buffer (the patch applies against
     /// disk).
     pub(crate) fn git_stage_hunk_at_cursor(&mut self) {
+        // `git apply` is a process.
+        if self.refuse_without_shell() || self.refuse_unreadable_name() {
+            return;
+        }
         if self.active().dirty {
             self.bus.warn("save the buffer before staging (:w)");
             return;
@@ -209,6 +217,10 @@ impl App {
     /// cursor back out of the index toward HEAD. Touches only the index, so no
     /// buffer save is required.
     pub(crate) fn git_unstage_hunk_at_cursor(&mut self) {
+        // `git apply` is a process.
+        if self.refuse_without_shell() || self.refuse_unreadable_name() {
+            return;
+        }
         let Some((path, hunk)) = self.staged_hunk_under_cursor() else {
             self.bus.warn("no staged hunk under cursor");
             return;
@@ -228,6 +240,10 @@ impl App {
     /// cursor, restoring the index baseline on disk, then reload the buffer so
     /// the editor reflects the reverted file. Requires a saved buffer.
     pub(crate) fn git_revert_hunk_at_cursor(&mut self) {
+        // `git apply` is a process.
+        if self.refuse_without_shell() || self.refuse_unreadable_name() {
+            return;
+        }
         if self.active().dirty {
             self.bus.warn("save the buffer before reverting (:w)");
             return;

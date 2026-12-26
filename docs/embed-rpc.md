@@ -12,8 +12,10 @@ clients can drive it. The methods each one serves are the arms of its dispatch
 ## Trust
 
 - There is no authentication: whoever owns the pipe is the client.
-- `:!`, `:r !`, range filters, `:make`, `:grep` and `:Anvil` are refused unless
-  `--allow-shell` is given.
+- `:!`, `:r !`, range filters, `:make`, `:grep`, `:rg`, `:Anvil`, `:GitStage`,
+  `:GitUnstage` and `:GitRevert` are refused unless `--allow-shell` is given.
+- In both modes, a write to a path that resolves to a `.git` entry below the
+  working directory, or into one, is refused, even with `--allow-shell`.
 - In both modes, a path typed in `:e`, `:r`, `:w` or `:saveas` is refused if it
   is absolute or holds `..` (`check_fs_path`), or resolves outside the working
   directory. `:cd` is refused.
@@ -34,8 +36,9 @@ clients can drive it. The methods each one serves are the arms of its dispatch
 - Grammars are never fetched and built on demand; only cached ones load.
 - The OS clipboard is off, so no OSC 52 escape lands in the protocol stream.
 - A client can set a buffer's file name with `nvim_buf_set_name`, so
-  `App::resolve_read_path` checks a name before it is read and
-  `save::confine_save_path` before it is written.
+  `App::resolve_read_path` checks a name before it is read (git readers take it
+  from `App::slot_read_path`) and `save::confine_save_path` before it is
+  written.
 
 ## `--nvim-api` conventions
 

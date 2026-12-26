@@ -66,14 +66,11 @@ impl App {
         use std::time::{Duration, Instant};
         const REFRESH_MIN_INTERVAL: Duration = Duration::from_millis(250);
 
-        let path = match self.active().filename.as_deref() {
-            Some(p) => p.to_path_buf(),
-            None => {
-                let slot = self.active_mut();
-                slot.git_signs.clear();
-                slot.last_git_dirty_gen = None;
-                return;
-            }
+        let Some(path) = self.slot_read_path(self.focused_slot_idx()) else {
+            let slot = self.active_mut();
+            slot.git_signs.clear();
+            slot.last_git_dirty_gen = None;
+            return;
         };
 
         // Lazily probe and cache whether the file's directory is inside a git
@@ -155,8 +152,8 @@ impl App {
         }
         let mut map = pane.tree.git_base.clone();
         let root = pane.tree.root.clone();
-        for slot in &self.slots {
-            let Some(fname) = slot.filename.as_ref() else {
+        for (idx, slot) in self.slots.iter().enumerate() {
+            let Some(fname) = self.slot_read_path(idx) else {
                 continue;
             };
             // Overlay only reflects UNSAVED buffer state on top of the disk base.
@@ -172,7 +169,7 @@ impl App {
             } else {
                 continue;
             };
-            if let Some(key) = hjkl_app::git::explorer_key_for(fname, &root) {
+            if let Some(key) = hjkl_app::git::explorer_key_for(&fname, &root) {
                 // Merge with precedence: keep the higher-priority status.
                 let entry = map.entry(key).or_insert(cand);
                 if crate::app::explorer::git_status_priority(cand)
@@ -236,14 +233,11 @@ impl App {
             return;
         }
 
-        let path = match self.active().filename.as_deref() {
-            Some(p) => p.to_path_buf(),
-            None => {
-                let slot = self.active_mut();
-                slot.blame.clear();
-                slot.last_blame_dirty_gen = None;
-                return;
-            }
+        let Some(path) = self.slot_read_path(self.focused_slot_idx()) else {
+            let slot = self.active_mut();
+            slot.blame.clear();
+            slot.last_blame_dirty_gen = None;
+            return;
         };
 
         let dg = self.active_editor().buffer().dirty_gen();

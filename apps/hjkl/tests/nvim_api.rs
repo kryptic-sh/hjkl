@@ -1232,6 +1232,46 @@ async fn nvim_api_read_past_the_read_cap_is_refused() {
     let _ = child.wait().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_error_file_past_the_read_cap_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        root.path().join("big.err"),
+        "a.txt:1:1: well over sixteen bytes\n",
+    )
+    .expect("write big");
+    std::fs::write(root.path().join("small.err"), "a.txt:1:1: x\n").expect("write small");
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api_capped(root.path(), 16)
+        .await
+        .expect("spawn hjkl --nvim-api");
+
+    for (cmd, list) in [
+        ("cfile", "getqflist"),
+        ("cgetfile", "getqflist"),
+        ("caddfile", "getqflist"),
+        ("lfile", "getloclist"),
+    ] {
+        nvim.command(&format!("{cmd} big.err"))
+            .await
+            .expect("nvim_command");
+        let entries = nvim.call_function(list, vec![]).await.expect(list);
+        assert_eq!(entries, Value::Array(vec![]), ":{cmd} ignored the read cap");
+    }
+
+    // Control: a file under the cap is read.
+    nvim.command("cgetfile small.err")
+        .await
+        .expect("nvim_command");
+    let entries = nvim
+        .call_function("getqflist", vec![])
+        .await
+        .expect("getqflist");
+    assert_eq!(entries.as_array().map(Vec::len), Some(1), "{entries:?}");
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
 /// A fake `rustfmt` first on `PATH` leaves a marker if anything starts it.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
@@ -1284,5 +1324,189 @@ async fn nvim_api_write_starts_no_formatter_without_allow_shell() {
             assert!(!marker.exists(), "a formatter process started");
             assert_eq!(saved, "fn  main() {}\n");
         }
+    }
+}
+
+/// Keeps the developer's or the runner's git config out of a test: the
+/// environment for every git process, `hjkl`'s own included. `empty` is an
+/// empty file.
+fn isolated_git_env(empty: &std::path::Path) -> [(&'static str, &std::ffi::OsStr); 2] {
+    [
+        ("GIT_CONFIG_GLOBAL", empty.as_os_str()),
+        ("GIT_CONFIG_NOSYSTEM", std::ffi::OsStr::new("1")),
+    ]
+}
+
+fn git(dir: &std::path::Path, config: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .envs(isolated_git_env(config))
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).expect("utf-8 git output")
+}
+
+/// Runs a hunk command in `--nvim-api` on a buffer holding "inside line" and
+/// named after `f.txt` of a repository, and returns what that file then holds
+/// in the index and in the worktree. Before the command it is committed as
+/// "committed", staged as `staged` and holds "inside line" in the worktree.
+/// The repository is the working directory, or lies `outside` it.
+async fn run_hunk_command(
+    cmd: &str,
+    staged: &str,
+    allow_shell: bool,
+    outside: bool,
+) -> (String, String) {
+    let (root, other) = root_and_outside();
+    let repo = if outside { other.path() } else { root.path() };
+    let config_dir = tempfile::tempdir().expect("config tempdir");
+    let config = config_dir.path().join("gitconfig");
+    std::fs::write(&config, "").expect("write gitconfig");
+    let file = repo.join("f.txt");
+    git(repo, &config, &["init", "-q"]);
+    git(repo, &config, &["config", "core.autocrlf", "false"]);
+    std::fs::write(&file, "committed\n").expect("write f.txt");
+    git(repo, &config, &["add", "f.txt"]);
+    git(repo, &config, &["commit", "-q", "-m", "init"]);
+    std::fs::write(&file, staged).expect("write f.txt");
+    git(repo, &config, &["add", "f.txt"]);
+    std::fs::write(&file, "inside line\n").expect("write f.txt");
+
+    let mut hjkl = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+    hjkl.arg("--nvim-api");
+    if allow_shell {
+        hjkl.arg("--allow-shell");
+    }
+    hjkl.current_dir(root.path())
+        .envs(isolated_git_env(&config));
+    let (nvim, _io, mut child) = create::new_child_cmd(&mut hjkl, NoopHandler)
+        .await
+        .expect("spawn hjkl --nvim-api");
+    nvim.command("e ok.txt").await.expect("e ok.txt");
+    let name = if outside {
+        file.to_str().expect("utf-8 path")
+    } else {
+        "f.txt"
+    };
+    let buf = nvim.get_current_buf().await.expect("get_current_buf");
+    buf.set_name(name).await.expect("set_name");
+    nvim.command(cmd).await.expect("nvim_command");
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+
+    (
+        git(repo, &config, &["show", ":f.txt"]),
+        std::fs::read_to_string(&file).expect("read f.txt"),
+    )
+}
+
+/// Each hunk command with what is staged before it, and the index and worktree
+/// it leaves when it runs.
+const HUNK_COMMANDS: [(&str, &str, &str, &str); 3] = [
+    ("GitStage", "committed\n", "inside line\n", "inside line\n"),
+    ("GitUnstage", "staged\n", "committed\n", "inside line\n"),
+    ("GitRevert", "committed\n", "committed\n", "committed\n"),
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_git_hunk_commands_change_nothing_without_allow_shell() {
+    for (cmd, staged, index, worktree) in HUNK_COMMANDS {
+        let (got_index, got_worktree) = run_hunk_command(cmd, staged, false, false).await;
+        assert_eq!(got_index, staged, ":{cmd} changed the index");
+        assert_eq!(got_worktree, "inside line\n", ":{cmd} changed the file");
+        // Control: with shell commands on, the same command does its work.
+        let (got_index, got_worktree) = run_hunk_command(cmd, staged, true, false).await;
+        assert_eq!(got_index, index, ":{cmd} index");
+        assert_eq!(got_worktree, worktree, ":{cmd} file");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_git_hunk_commands_leave_a_repository_outside_cwd_alone() {
+    for (cmd, staged, _, _) in HUNK_COMMANDS {
+        let (got_index, got_worktree) = run_hunk_command(cmd, staged, true, true).await;
+        assert_eq!(got_index, staged, ":{cmd} changed an outside index");
+        assert_eq!(
+            got_worktree, "inside line\n",
+            ":{cmd} changed an outside file"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_write_into_a_git_directory_is_refused() {
+    for allow_shell in [false, true] {
+        let (root, _outside) = root_and_outside();
+        let git_dir = root.path().join(".git");
+        std::fs::create_dir(&git_dir).expect("create .git");
+        let config = git_dir.join("config");
+        std::fs::write(&config, "original\n").expect("write config");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&git_dir, root.path().join("link")).expect("symlink");
+        let mut hjkl = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+        hjkl.arg("--nvim-api").current_dir(root.path());
+        if allow_shell {
+            hjkl.arg("--allow-shell");
+        }
+        let (nvim, _io, mut child) = create::new_child_cmd(&mut hjkl, NoopHandler)
+            .await
+            .expect("spawn hjkl --nvim-api");
+        nvim.command("e ok.txt").await.expect("e ok.txt");
+
+        let mut commands = vec![
+            "w! .git/config",
+            "w .GIT/new",
+            "saveas .git/new",
+            "w sub/.Git/hooks/new",
+            "w sub/.git",
+        ];
+        if cfg!(unix) {
+            commands.push("w! link/config");
+        }
+        for cmd in commands {
+            nvim.command(cmd).await.expect("nvim_command");
+        }
+        // A buffer read from there with `:e`, then written back.
+        nvim.command("e .git/config").await.expect("e .git/config");
+        assert_eq!(current_lines(&nvim).await, ["original"]);
+        let buf = nvim.get_current_buf().await.expect("get_current_buf");
+        buf.set_lines(0, -1, false, vec!["changed".to_owned()])
+            .await
+            .expect("set_lines");
+        nvim.command("w").await.expect("nvim_command");
+        // A stored absolute name.
+        nvim.command("e ok.txt").await.expect("e ok.txt");
+        assert_eq!(current_lines(&nvim).await, ["inside line"]);
+        let buf = nvim.get_current_buf().await.expect("get_current_buf");
+        buf.set_name(config.to_str().expect("utf-8 path"))
+            .await
+            .expect("set_name");
+        nvim.command("w!").await.expect("nvim_command");
+
+        assert_eq!(
+            std::fs::read_to_string(&config).expect("read config"),
+            "original\n",
+            "allow_shell: {allow_shell}"
+        );
+        assert_eq!(
+            std::fs::read_dir(&git_dir).expect("read .git").count(),
+            1,
+            "a refused write added to .git"
+        );
+        assert!(!root.path().join("sub").exists());
+
+        // Control: a name that only starts like it is written.
+        nvim.command("w .gitignore").await.expect("nvim_command");
+        assert!(root.path().join(".gitignore").exists());
+
+        let _ = nvim.command("qa!").await;
+        let _ = child.wait().await;
     }
 }

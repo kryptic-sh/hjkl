@@ -21,8 +21,13 @@ struct EmbedSession {
 
 impl EmbedSession {
     fn spawn() -> Self {
+        Self::spawn_in(std::path::Path::new("."))
+    }
+
+    fn spawn_in(dir: &std::path::Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_hjkl"))
             .arg("--embed")
+            .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -331,4 +336,36 @@ fn embed_eof_exits_clean() {
             }
         }
     }
+}
+
+#[test]
+fn embed_write_into_a_git_directory_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let git_dir = root.path().join(".git");
+    std::fs::create_dir(&git_dir).expect("create .git");
+    let config = git_dir.join("config");
+    std::fs::write(&config, "original\n").expect("write config");
+    let mut session = EmbedSession::spawn_in(root.path());
+    session.request("hjkl_set_buffer", json!([["changed"]]));
+
+    for cmd in ["w .git/config", "w .GIT/new", "saveas .git/new"] {
+        let resp = session.request("hjkl_command", json!([cmd]));
+        assert!(resp.get("error").is_some(), "{cmd}: {resp}");
+    }
+    // A bare `:w` of a buffer read from there.
+    session.request("hjkl_command", json!(["e .git/config"]));
+    session.request("hjkl_set_buffer", json!([["changed"]]));
+    let resp = session.request("hjkl_command", json!(["w"]));
+    assert!(resp.get("error").is_some(), "w: {resp}");
+
+    assert_eq!(
+        std::fs::read_to_string(&config).expect("read config"),
+        "original\n"
+    );
+    assert_eq!(std::fs::read_dir(&git_dir).expect("read .git").count(), 1);
+
+    // Control: the same session writes elsewhere.
+    let resp = session.request("hjkl_command", json!(["w .gitignore"]));
+    assert!(resp.get("error").is_none(), "{resp}");
+    assert!(root.path().join(".gitignore").exists());
 }

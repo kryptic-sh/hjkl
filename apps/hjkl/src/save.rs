@@ -156,7 +156,8 @@ pub fn take_endofline_tokens<'a>(
 /// directories for and passes [`save_file_durable`]'s own check. A `typed`
 /// path, one the caller spelled in the command, must also pass
 /// [`hjkl_engine::policy::check_fs_path`]. A buffer's stored name may be
-/// absolute, since `:e` stores the resolved path, and need only resolve inside.
+/// absolute, since `:e` stores the resolved path. Either must resolve inside
+/// the working directory, and neither to a `.git` entry below it nor into one.
 ///
 /// # Errors
 ///
@@ -172,11 +173,41 @@ pub fn confine_save_path(
         hjkl_engine::policy::check_fs_path(path)?;
     }
     let cwd = std::env::current_dir().map_err(|e| format!("no working directory: {e}"))?;
-    let resolved = hjkl_fs::resolve_under(&cwd, path).map_err(|e| e.to_string())?;
+    let resolved = confined_write_target(&cwd, path)?;
     let relative = resolved
         .strip_prefix(hjkl_fs::canonicalize_nearest(&cwd))
         .map_err(|e| e.to_string())?;
     Ok(relative.to_path_buf())
+}
+
+/// Where a write of `path` lands under the RPC filesystem policy, with symlinks
+/// and `..` resolved. A path that resolves outside `cwd`, or to a `.git` entry
+/// below it, or into one, is refused.
+///
+/// # Errors
+///
+/// The reason the path is refused.
+fn confined_write_target(
+    cwd: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let resolved = hjkl_fs::resolve_under(cwd, path).map_err(|e| e.to_string())?;
+    let below = resolved
+        .strip_prefix(hjkl_fs::canonicalize_nearest(cwd))
+        .map_err(|e| e.to_string())?;
+    if below.components().any(|c| is_git_entry(c.as_os_str())) {
+        return Err("writing into .git is blocked in RPC mode".to_string());
+    }
+    Ok(resolved)
+}
+
+/// True if a filesystem may take `name` to mean `.git`: in any letter case, and
+/// with the trailing dots, spaces or stream name that Windows drops.
+fn is_git_entry(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    let stem = name.split(':').next().unwrap_or_default();
+    stem.trim_end_matches(['.', ' '])
+        .eq_ignore_ascii_case(".git")
 }
 
 /// Save `body` (plus an optional trailing newline) to `path` atomically and
@@ -229,12 +260,12 @@ pub fn save_file_durable(
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e))?;
 
     // Resolve symlinks so we replace the real file, not the link itself.
-    // When the FS policy is active, use `resolve_under` which also rejects
+    // When the FS policy is active, `confined_write_target` also rejects
     // symlink escapes that a purely lexical check would miss.
     // `canonicalize` fails when the file doesn't exist yet (new file) —
     // write at the given path in that case.
     let target = if hjkl_engine::policy::fs_restricted() {
-        match hjkl_fs::resolve_under(cwd, path) {
+        match confined_write_target(cwd, path) {
             Ok(resolved) => resolved,
             Err(e) => {
                 return Err(std::io::Error::new(
@@ -284,6 +315,21 @@ pub fn write_editor_to_file(
     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
     save_file_durable(path, joined.as_bytes(), trailing_nl, &cwd)
         .map_err(|e| format!("hjkl: {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod is_git_entry_tests {
+    use super::is_git_entry;
+
+    #[test]
+    fn every_spelling_a_filesystem_takes_for_git_is_a_git_entry() {
+        for name in [".git", ".GIT", ".git.", ".git ", ".git::$INDEX_ALLOCATION"] {
+            assert!(is_git_entry(name.as_ref()), "{name:?}");
+        }
+        for name in ["git", ".gitignore", ".github", "a.git"] {
+            assert!(!is_git_entry(name.as_ref()), "{name:?}");
+        }
+    }
 }
 
 #[cfg(test)]
