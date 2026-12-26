@@ -1,5 +1,9 @@
 [workspace]
 
+# Less disk and link I/O; no `"*"` override, as that would drop our crates' lines here.
+[profile.dev]
+debug = "line-tables-only"
+
 # Standalone fuzz workspace — unify hjkl-* and ttyr versions across
 # the direct path deps below and the transitive deps pulled by hjkl-engine
 # from crates.io. Without this patch, two copies appear in the dep graph

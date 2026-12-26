@@ -34,6 +34,9 @@ cargo clippy -p hjkl-clipboard --all-targets -- -D warnings
 serializes the few tests that touch process-global state); plain `cargo test`
 also works.
 
+Dev builds keep line tables for our crates only; to see our crates' variables in
+a debugger, build with `CARGO_PROFILE_DEV_DEBUG=full`.
+
 ## Pull requests
 
 - Branch from `main`. One logical change per PR.

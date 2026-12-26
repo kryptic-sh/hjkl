@@ -87,6 +87,14 @@ hjkl-which-key-tui = { path = "crates/hjkl-which-key-tui", version = "0.48" }
 hjkl-xdg = { path = "crates/hjkl-xdg", version = "0.48" }
 unicode-width = "0.2"
 
+# Line tables only, and no dependency debug info, for less disk and link I/O;
+# `CARGO_PROFILE_DEV_DEBUG=full` restores our crates' variables for a debugger.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
