@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- `Settings` has a new field, `auto_wrap` (default `true`): a struct literal
+  without `..` must set it. A host sets it to `false` to stop typed text from
+  wrapping in a one-line prompt or a buffer with one record per line. It is not
+  a `:set` option.
+
 ### Added
 
 - `policy::rpc_read_cap`, the size cap for file reads under the confined

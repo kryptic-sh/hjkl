@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- Typed text does not wrap where `Settings::auto_wrap` is `false`.
+
 ## [0.46.0] - 2026-11-13
 
 ### Fixed

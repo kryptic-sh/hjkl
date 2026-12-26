@@ -44,6 +44,7 @@ pub fn type_text<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View,
 /// run starts past it, at the leftmost), dropping that run and giving the new
 /// line the old one's indent under `'autoindent'`. A line with no blank after
 /// its indent is left long. Repeats while the cursor's line is still too long.
+/// Does nothing where the host turned [`hjkl_engine::Settings::auto_wrap`] off.
 /// Not ported: comment leaders (`c`), `'formatexpr'`, and the `l` / `b` /
 /// `1` / `2` flags.
 pub fn auto_wrap_before<H: hjkl_engine::types::Host>(
@@ -52,7 +53,7 @@ pub fn auto_wrap_before<H: hjkl_engine::types::Host>(
 ) {
     use hjkl_buffer::{Edit, Position};
     let textwidth = ed.settings().textwidth;
-    if textwidth == 0 || ch.is_whitespace() {
+    if !ed.settings().auto_wrap || textwidth == 0 || ch.is_whitespace() {
         return;
     }
     let tabstop = ed.settings().tabstop;

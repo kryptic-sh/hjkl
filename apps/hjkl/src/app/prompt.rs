@@ -1077,6 +1077,12 @@ impl App {
         // Editor, and `seed_window_editor` below places the real cursor on
         // the window editor once it exists, superseding any placement here.
 
+        // A line is one command or pattern: wrapped, `<CR>` would run a part.
+        let settings = hjkl_engine::Settings {
+            auto_wrap: false,
+            ..hjkl_engine::Settings::default()
+        };
+
         let slot = super::BufferSlot {
             // The history scratch buffer is no more a user buffer than the
             // explorer's (#63 Phase 4): `kind` keeps it out of `:ls` / `:bn`
@@ -1085,7 +1091,7 @@ impl App {
             // never re-indexed when another slot is removed.
             kind: super::BufKind::CmdLine,
             is_new_file: true,
-            ..super::BufferSlot::new(buffer_id, view, hjkl_engine::Settings::default())
+            ..super::BufferSlot::new(buffer_id, view, settings)
         };
         self.slots.push(slot);
         let slot_idx = self.slots.len() - 1;

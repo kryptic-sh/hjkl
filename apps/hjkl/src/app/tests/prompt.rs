@@ -1105,3 +1105,17 @@ fn macro_records_and_replays_a_command_line() {
     let lines = rope_to_lines_vec(&app.active_editor().buffer().rope());
     assert_eq!(lines, vec!["xa", "xb", "c"]);
 }
+
+#[test]
+fn a_long_typed_ex_command_reaches_the_dispatcher_whole() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.disable_swapfiles();
+    let (_dir, path) = long_missing_path();
+    let command = format!("e {}", path.display());
+    app.open_command_prompt();
+    type_str(&mut app, &command);
+    assert_eq!(app.command_field.as_ref().unwrap().text(), command);
+    assert!(app.completion.is_none(), "Enter must submit, not complete");
+    app.handle_command_field_key(key(KeyCode::Enter));
+    assert_eq!(app.active().filename, Some(path));
+}

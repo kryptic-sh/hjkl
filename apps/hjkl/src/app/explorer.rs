@@ -897,6 +897,8 @@ impl super::App {
             signcolumn: hjkl_engine::types::SignColumnMode::No,
             cursorline: true,
             foldcolumn: 0,
+            // A line is one file name: wrapped, `:w` would see two.
+            auto_wrap: false,
             ..Settings::default()
         };
 

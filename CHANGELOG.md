@@ -15,9 +15,18 @@ patch bumps.
 - `hjkl-config`: `write_key_at` returns `ConfigError::Invalid` for a path that
   names a table written with `[headers]` or dotted keys; it used to replace the
   whole table with the value.
+- `hjkl-engine`: `Settings` has a new field, `auto_wrap` (default `true`), which
+  a struct literal without `..` must set. `false` stops typed text from
+  wrapping, whatever `formatoptions` says.
 
 ### Fixed
 
+- A long `:` command, search, filter command, picker query or form value was
+  wrapped at `'textwidth'` as it was typed, and everything from the break on was
+  dropped: `:e` or `:w` with a long path ran without it.
+- Typed text also wrapped in the `q:` / `q/` window and the file explorer, where
+  a line is one command or file name: `<CR>` in `q:` ran only the last part of a
+  long command, and a long name with a space in the explorer became two entries.
 - `:bd` with the file explorer focused, followed by any key, moved the files of
   the working directory to the trash and replaced a buffer's text with the file
   tree. `:bd` and `:bw` in the explorer, a list dock or the command-line window

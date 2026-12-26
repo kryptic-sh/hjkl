@@ -22,13 +22,13 @@ fn app_on_a_and_b() -> (App, TempDir) {
 }
 
 /// One key through the steps of the event loop.
-fn press(app: &mut App, k: KeyEvent) {
+pub(super) fn press(app: &mut App, k: KeyEvent) {
     app.handle_key_event(k);
     app.maybe_reconcile_explorer();
 }
 
 /// [`press`] each character of `text`, `\n` being `<CR>`.
-fn keys(app: &mut App, text: &str) {
+pub(super) fn keys(app: &mut App, text: &str) {
     for c in text.chars() {
         let code = match c {
             '\n' => KeyCode::Enter,
@@ -43,7 +43,7 @@ fn ctrl_w_q(app: &mut App) {
     press(app, key(KeyCode::Char('q')));
 }
 
-fn esc(app: &mut App) {
+pub(super) fn esc(app: &mut App) {
     press(app, key(KeyCode::Esc));
 }
 
@@ -81,7 +81,7 @@ fn open_extra(app: &mut App, dir: &TempDir, name: &str) {
 
 /// A directory of two files as the working directory, and an app on an unnamed
 /// buffer holding unsaved text, with the explorer's trash kept inside `dir`.
-fn explorer_setup() -> (App, TempDir, crate::test_cwd::CwdGuard) {
+pub(super) fn explorer_setup() -> (App, TempDir, crate::test_cwd::CwdGuard) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("x.txt"), "x\n").unwrap();
     std::fs::write(dir.path().join("y.txt"), "y\n").unwrap();
@@ -92,7 +92,7 @@ fn explorer_setup() -> (App, TempDir, crate::test_cwd::CwdGuard) {
     (app, dir, cwd)
 }
 
-fn open_explorer(app: &mut App, dir: &TempDir) {
+pub(super) fn open_explorer(app: &mut App, dir: &TempDir) {
     keys(app, " e");
     assert!(app.explorer_buf_focused());
     app.tabs[app.active_tab]

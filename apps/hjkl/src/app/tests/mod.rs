@@ -101,6 +101,15 @@ fn file_url(path: &std::path::Path) -> String {
     hjkl_lsp::uri::from_path(path).unwrap().to_string()
 }
 
+/// A path longer than the default `'textwidth'` whatever the temp directory is,
+/// in a missing directory of its own tempdir so no completion popup opens.
+fn long_missing_path() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let name = format!("{}.txt", "a".repeat(100));
+    let path = dir.path().join("missing").join(name);
+    (dir, path)
+}
+
 /// Cross-platform temp path builder. Replaces hardcoded `/tmp/...` so tests
 /// pass on Windows CI runners.
 fn tmp_path(name: &str) -> std::path::PathBuf {
@@ -604,6 +613,7 @@ pub mod pre_save_hooks;
 pub mod prompt;
 pub mod quickfix;
 pub mod quit;
+pub mod record_buffers;
 pub mod render_recording;
 pub mod scroll_anim;
 pub mod slot_view_handle;

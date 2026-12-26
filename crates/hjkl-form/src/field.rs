@@ -74,16 +74,22 @@ pub struct TextFieldEditor {
     pub(crate) enter_gen: u64,
 }
 
+/// Build a field's inner editor over `buffer`.
+fn inner_editor(buffer: View, single_line: bool) -> Editor<View, FormFieldHost> {
+    let mut editor = hjkl_vim::vim_editor(buffer, FormFieldHost::new(), Options::default());
+    // `text()` returns only a single-line field's first line.
+    editor.settings_mut().auto_wrap = !single_line;
+    editor
+}
+
 impl TextFieldEditor {
     /// Build a standalone vim-grammar text field with empty buffer.
-    /// `single_line=true` suppresses Enter from inserting newlines and
-    /// sets `rows=1`; multi-line fields default to `rows=3`. Hosts that
-    /// want a different multi-line height should bump `rows` afterwards
-    /// or use [`TextFieldEditor::with_meta`].
+    /// `single_line=true` suppresses Enter from inserting newlines, never
+    /// wraps typed text at `'textwidth'` and sets `rows=1`; multi-line fields
+    /// default to `rows=3`. Hosts that want a different multi-line height
+    /// should bump `rows` afterwards or use [`TextFieldEditor::with_meta`].
     pub fn new(single_line: bool) -> Self {
-        let buffer = View::new();
-        let host = FormFieldHost::new();
-        let editor = hjkl_vim::vim_editor(buffer, host, Options::default());
+        let editor = inner_editor(View::new(), single_line);
         Self {
             meta: FieldMeta::new(""),
             editor,
@@ -104,16 +110,16 @@ impl TextFieldEditor {
 
     /// Form-style constructor: full metadata + render-height. The label
     /// / placeholder / required marker render via
-    /// [`crate::Form`]'s ratatui adapter.
+    /// [`crate::Form`]'s ratatui adapter. With `rows <= 1` the field is
+    /// single-line, as [`TextFieldEditor::new`] describes.
     pub fn with_meta(meta: FieldMeta, rows: u16) -> Self {
-        let buffer = View::new();
-        let host = FormFieldHost::new();
-        let editor = hjkl_vim::vim_editor(buffer, host, Options::default());
+        let single_line = rows <= 1;
+        let editor = inner_editor(View::new(), single_line);
         Self {
             meta,
             editor,
             validator: None,
-            single_line: rows <= 1,
+            single_line,
             rows,
             enter_gen: 0,
         }
@@ -127,9 +133,7 @@ impl TextFieldEditor {
 
     /// Pre-fill the editor's buffer with `text`.
     pub fn with_initial(mut self, text: &str) -> Self {
-        let buffer = View::from_str(text);
-        let host = FormFieldHost::new();
-        self.editor = hjkl_vim::vim_editor(buffer, host, Options::default());
+        self.editor = inner_editor(View::from_str(text), self.single_line);
         self
     }
 
@@ -162,9 +166,7 @@ impl TextFieldEditor {
     /// preset value. Drops the inner editor and rebuilds it; cursor
     /// lands at the end of the new content and mode is `Normal`.
     pub fn set_text(&mut self, text: &str) {
-        let buffer = View::from_str(text);
-        let host = FormFieldHost::new();
-        self.editor = hjkl_vim::vim_editor(buffer, host, Options::default());
+        self.editor = inner_editor(View::from_str(text), self.single_line);
         // Land cursor at end-of-text so `enter_insert_at_end` puts the
         // caret right after the last character.
         let n = self.editor.buffer().row_count();
@@ -454,6 +456,57 @@ mod standalone_tests {
         });
         assert!(!dirty, "Enter must not mutate buffer in single-line Insert");
         assert_eq!(f.text(), "");
+    }
+
+    /// Type a command past the default `'textwidth'` into `f` and check that
+    /// all of it is still on the one line `text()` returns.
+    fn assert_keeps_long_text_whole(mut f: TextFieldEditor) {
+        f.set_viewport_width(200);
+        f.enter_insert_at_end();
+        let before = f.text();
+        let typed = format!("edit {}", "a".repeat(100));
+        assert!(typed.len() > Options::default().textwidth as usize);
+        for c in typed.chars() {
+            f.handle_input(ki(c));
+        }
+        assert_eq!(f.text(), before + &typed);
+    }
+
+    #[test]
+    fn a_new_single_line_field_keeps_long_typed_text_whole() {
+        assert_keeps_long_text_whole(TextFieldEditor::new(true));
+    }
+
+    #[test]
+    fn a_single_line_field_with_text_keeps_long_typed_text_whole() {
+        assert_keeps_long_text_whole(TextFieldEditor::with_text("x ", true));
+    }
+
+    #[test]
+    fn a_single_line_form_field_keeps_long_typed_text_whole() {
+        assert_keeps_long_text_whole(TextFieldEditor::with_meta(FieldMeta::new("Name"), 1));
+    }
+
+    #[test]
+    fn a_single_line_field_with_an_initial_value_keeps_long_typed_text_whole() {
+        assert_keeps_long_text_whole(TextFieldEditor::new(true).with_initial("x "));
+    }
+
+    #[test]
+    fn a_single_line_field_reset_by_set_text_keeps_long_typed_text_whole() {
+        let mut f = TextFieldEditor::new(true);
+        f.set_text("x ");
+        assert_keeps_long_text_whole(f);
+    }
+
+    #[test]
+    fn a_multi_line_field_still_wraps_typed_text_at_textwidth() {
+        let mut f = TextFieldEditor::new(false);
+        f.enter_insert_at_end();
+        for c in format!("edit {}", "a".repeat(100)).chars() {
+            f.handle_input(ki(c));
+        }
+        assert_eq!(f.text(), format!("edit\n{}", "a".repeat(100)));
     }
 
     #[test]

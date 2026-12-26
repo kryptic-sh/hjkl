@@ -1211,6 +1211,12 @@ pub struct Settings {
     /// `c` — wrap typed comment text at `textwidth`, repeating the leader.
     /// Default `"tro"`.
     pub formatoptions: String,
+    /// When `false`, typed text never wraps, whatever `formatoptions` says.
+    /// For text where a line break changes the meaning, such as a one-line
+    /// prompt or a buffer with one record per line. Set by the host, not a
+    /// `:set` option, so it is never saved with the user's options. `gq` still
+    /// reflows. Default `true`.
+    pub auto_wrap: bool,
     /// Comment leaders in vim's `comments` format (`{flags}:{string},…`),
     /// which auto-wrap under `formatoptions` `c` repeats on the new line.
     /// Matches vim's `:set comments` / `:set com`. Default nvim's.
@@ -1407,6 +1413,7 @@ impl Default for Settings {
             foldmarker: "{{{,}}}".to_string(),
             colorcolumn: String::new(),
             formatoptions: "tro".to_string(),
+            auto_wrap: true,
             comments: "s1:/*,mb:*,ex:*/,://,b:#,:%,:XCOMM,n:>,fb:-".to_string(),
             filetype: String::new(),
             commentstring: String::new(),
@@ -1533,7 +1540,8 @@ impl Settings {
     /// fields (`commentstring`, `makeprg`, `errorformat`, `autopair`,
     /// `autoclose_tag`, `tabline_icons`, `blame_inline`,
     /// `diagnostics_inline`, `scroll_duration_ms`, `selection_exclusive`,
-    /// `undo_granularity`) are host-set and deliberately left untouched.
+    /// `undo_granularity`, `auto_wrap`) are host-set and deliberately left
+    /// untouched.
     pub fn apply_options(&mut self, opts: &crate::types::Options) {
         self.shiftwidth = opts.shiftwidth as usize;
         self.tabstop = opts.tabstop as usize;
@@ -1634,6 +1642,7 @@ fn settings_from_options(o: &crate::types::Options) -> Settings {
         foldmarker: o.foldmarker.clone(),
         colorcolumn: o.colorcolumn.clone(),
         formatoptions: o.formatoptions.clone(),
+        auto_wrap: true,
         comments: o.comments.clone(),
         filetype: o.filetype.clone(),
         commentstring: String::new(),

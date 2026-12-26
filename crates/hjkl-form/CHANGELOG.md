@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A single-line `TextFieldEditor` no longer wraps typed text at `textwidth`.
+  `text()` returned only what came before the break, so the rest was lost.
+
 ## [0.6.2] - 2026-05-18
 
 ### Changed
