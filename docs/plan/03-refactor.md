@@ -1,8 +1,8 @@
 # 03 — Refactor: file sizes, seams, names and Rust idiom
 
-**Status: planned, not started (2026-12-23).** The owner asked for a plan that
-brings all the code in line with the organisation rules in `AGENTS.md`. Nothing
-here is done, and nothing starts until the owner says so.
+**Status: approved, not started (2026-12-26).** The owner asked for a plan that
+brings all the code in line with the organisation rules in `AGENTS.md`, and gave
+the go-ahead on 2026-12-26. Nothing here is done.
 
 This file holds the rules, the survey, the names, the idiom changes, the checks
 and the decisions. The slices for each area are in their own files:

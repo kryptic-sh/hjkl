@@ -8,8 +8,10 @@ in [the backlog](../backlog/README.md).
 - 02 — Nix support — done 2026-11-17: flake, NixOS and home-manager modules, and
   the `Nix` workflow (issue #324).
 - [03 — Refactor: file sizes, seams, names and idiom](./03-refactor.md) —
-  planned, not started (asked by the owner 2026-12-23). The overview.
+  approved by the owner 2026-12-26, not started. The overview.
 - [04 — Refactor: test files](./04-refactor-tests.md) — planned.
 - [05 — Refactor: engine and vim](./05-refactor-engine-vim.md) — planned.
 - [06 — Refactor: libraries](./06-refactor-libraries.md) — planned.
 - [07 — Refactor: the editor](./07-refactor-app.md) — planned.
+- [08 — Startup speed](./08-startup-speed.md) — planned, after the refactor
+  (asked by the owner 2026-12-26).
