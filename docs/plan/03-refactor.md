@@ -442,18 +442,16 @@ and `nix flake check`. The X11 clipboard tests can fail on a desktop
 - `AGENTS.md` is at the root of a virtual workspace, so no published package
   holds it.
 
-## Decisions for the owner
+## Decisions made
 
-1. **`VimEditorExt`** has about 230 methods. (a) Split it into smaller traits,
-   which breaks every caller. (b) Keep the trait and move the long bodies out.
-   Recommended: (b).
-2. **Two chord timeouts.** (a) One key, `timeoutlen`, read by both (I14);
-   `chord_timeout_ms` is removed and an old config stops at startup. (b) Keep
-   two and document them. Recommended: (a), with the cost named in I14.
-3. **ID newtypes.** `BufferId` and `WindowId` are public. (a) Both. (b)
-   `BufferId` only; `WindowId` stays a number. (c) None. Recommended: (a). The
-   cost of (a) and (b): `hjkl-lsp` and `hjkl-mangler` gain a dependency on
-   `hjkl-buffer`.
+By the owner, 2026-12-26:
+
+1. **`VimEditorExt`** (about 230 methods) stays one trait and its long bodies
+   move out. Splitting it into smaller traits would break every caller.
+2. **One chord timeout.** `timeoutlen` is the only key, read by both (I14).
+   `chord_timeout_ms` is removed, so an old config stops at startup.
+3. **ID newtypes for both** `BufferId` and `WindowId` (I12). `hjkl-lsp` and
+   `hjkl-mangler` gain a dependency on `hjkl-buffer`.
 
 Settled, with no decision needed: typed errors use `thiserror`, which the
 workspace already uses, also in `hjkl-lang` and `hjkl-lsp`; `autoclose-tag` is

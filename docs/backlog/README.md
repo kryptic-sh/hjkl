@@ -20,7 +20,6 @@ deletes its file and its line.
 - [Neovim 0.13 fails eight corpus tiers](neovim-013-corpus.md)
 - [Nix: nixpkgs, a binary cache and CI's store](nix-distribution.md)
 - [Where the publish secrets live](publish-secrets-environment.md)
-- [Decisions the refactor plan needs](refactor-plan-decisions.md)
 - [Pin CI's runner images, or not](runner-images.md)
 - [The trash directory grows without bound](trash-reaper.md)
 - [Differences from vim the owner has not confirmed](vim-differences.md)
