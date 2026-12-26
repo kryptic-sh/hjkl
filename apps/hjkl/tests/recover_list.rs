@@ -9,11 +9,9 @@
 //! its `swap` module is reachable directly from this integration test target
 //! for seeding — same pattern `tests/pty_harness/recovery.rs` already uses.
 
-use std::process::Command;
+mod common;
 
-fn hjkl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_hjkl"))
-}
+use common::hjkl;
 
 /// No swap directory / no swap files at all: `-r` must print the vim-style
 /// "no swaps" line and still exit 0.

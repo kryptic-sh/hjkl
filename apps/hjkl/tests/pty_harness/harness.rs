@@ -21,6 +21,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+// ── Binary ───────────────────────────────────────────────────────────────────
+
+/// [`crate::common::hjkl`] for a pty: the same program and environment.
+fn hjkl_command() -> CommandBuilder {
+    let base = crate::common::hjkl();
+    let mut cmd = CommandBuilder::new(base.get_program());
+    for (key, value) in base.get_envs() {
+        match value {
+            Some(value) => cmd.env(key, value),
+            None => cmd.env_remove(key),
+        }
+    }
+    cmd
+}
+
 // ── Defaults ─────────────────────────────────────────────────────────────────
 
 fn settle_ms() -> u64 {
@@ -239,18 +254,11 @@ impl TerminalSession {
             })
             .expect("openpty");
 
-        let hjkl_bin = env!("CARGO_BIN_EXE_hjkl");
-        let mut cmd = CommandBuilder::new(hjkl_bin);
+        let mut cmd = hjkl_command();
         // Render assertions require styles regardless of the runner's ambient
         // preference. NO_COLOR suppresses the software cursor and icon colors.
         cmd.env_remove("NO_COLOR");
         cmd.env("HJKL_LOG", "off");
-        // Force the terminal OSC 52 clipboard backend so copy/paste tests use
-        // the deterministic register-fallback path on every platform. Without
-        // this, macOS spawns the real NSPasteboard, which is a single shared
-        // resource — parallel nextest processes contend on it, flaking the
-        // copy→paste round-trip.
-        cmd.env("HJKL_CLIPBOARD", "osc52");
         cmd.env("TERM", "xterm-256color");
         // Fresh per-session config dir (see the `config_dir` field doc) —
         // `hjkl` writes runtime state (dock resize, explorer.open) back into
@@ -498,19 +506,12 @@ impl TerminalSession {
             })
             .expect("openpty");
 
-        let hjkl_bin = env!("CARGO_BIN_EXE_hjkl");
-        let mut cmd = CommandBuilder::new(hjkl_bin);
+        let mut cmd = hjkl_command();
         // Render assertions require styles regardless of the runner's ambient
         // preference. NO_COLOR suppresses the software cursor and icon colors.
         cmd.env_remove("NO_COLOR");
         // Suppress logging noise in test output.
         cmd.env("HJKL_LOG", "off");
-        // Force the terminal OSC 52 clipboard backend so copy/paste tests use
-        // the deterministic register-fallback path on every platform. Without
-        // this, macOS spawns the real NSPasteboard, which is a single shared
-        // resource — parallel nextest processes contend on it, flaking the
-        // copy→paste round-trip.
-        cmd.env("HJKL_CLIPBOARD", "osc52");
         cmd.env("TERM", "xterm-256color");
         // Fresh per-session config dir — see the `config_dir` field doc.
         // Deterministic AND isolated: no real user config leaks in, and no

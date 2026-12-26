@@ -4,9 +4,11 @@
 //! reads newline-delimited responses from stdout.
 
 use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 
 use serde_json::{Value, json};
+
+mod common;
 
 // ---------------------------------------------------------------------------
 // EmbedSession helper
@@ -25,7 +27,7 @@ impl EmbedSession {
     }
 
     fn spawn_in(dir: &std::path::Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_hjkl"))
+        let mut child = common::hjkl()
             .arg("--embed")
             .current_dir(dir)
             .stdin(Stdio::piped())
@@ -104,7 +106,7 @@ fn embed_command_substitute() {
     let path = f.path().to_path_buf();
 
     // Spawn with the file path.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hjkl"))
+    let mut child = common::hjkl()
         .arg("--embed")
         .arg(&path)
         .stdin(Stdio::piped())
@@ -144,7 +146,7 @@ fn embed_eol_round_trip(input: &[u8], commands: &[&str]) -> Vec<u8> {
 
     // Embed mode confines writes to the working directory, so run the child
     // inside the tempdir and address the file relatively.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hjkl"))
+    let mut child = common::hjkl()
         .arg("--embed")
         .arg("eol_case.txt")
         .current_dir(dir.path())
@@ -291,7 +293,7 @@ fn embed_malformed_json_keeps_loop_alive() {
 /// Close stdin → server exits cleanly with code 0 within 2 s.
 #[test]
 fn embed_eof_exits_clean() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hjkl"))
+    let mut child = common::hjkl()
         .arg("--embed")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

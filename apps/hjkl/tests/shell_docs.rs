@@ -1,12 +1,12 @@
 //! `hjkl --completions` and `--man`, which packagers run while building: they
 //! print and exit before hjkl reads or creates anything.
 
-use std::process::Command;
+mod common;
 
 /// The stdout of a run that must succeed and leave its home directory empty.
 fn printed(args: &[&str]) -> String {
     let home = tempfile::tempdir().expect("tempdir");
-    let out = Command::new(env!("CARGO_BIN_EXE_hjkl"))
+    let out = common::hjkl()
         .args(args)
         .env("HOME", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))

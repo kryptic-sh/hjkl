@@ -1,14 +1,13 @@
 //! Integration tests for `hjkl --headless` script mode.
 //!
-//! Uses `env!("CARGO_BIN_EXE_hjkl")` to locate the compiled binary and
-//! `tempfile` (already a dev-dependency) for scratch files.
+//! Spawns the compiled binary; scratch files come from `tempfile`.
 
 use std::io::Write as _;
-use std::process::Command;
+use std::process::Stdio;
 
-fn hjkl() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_hjkl"))
-}
+mod common;
+
+use common::hjkl;
 
 /// Substitute all occurrences and write-quit. File must be updated.
 #[test]
@@ -20,6 +19,7 @@ fn headless_substitute_writes_back() {
     let status = hjkl()
         .args(["--headless", "+:%s/foo/baz/g", "+:wq"])
         .arg(&path)
+        .stdout(Stdio::null())
         .status()
         .expect("hjkl binary");
 
@@ -38,6 +38,7 @@ fn headless_no_write_without_explicit_save() {
     let status = hjkl()
         .args(["--headless", "+:%s/foo/baz/g"])
         .arg(&path)
+        .stdout(Stdio::null())
         .status()
         .expect("hjkl binary");
 
@@ -82,6 +83,7 @@ fn headless_dash_c_and_plus_interleave() {
     let status = hjkl()
         .args(["--headless", "-c", ":%s/a/b/g", "+:%s/b/c/g", "+:wq"])
         .arg(&path)
+        .stdout(Stdio::null())
         .status()
         .expect("hjkl binary");
 
@@ -110,7 +112,11 @@ fn headless_eol_round_trip(input: &[u8], commands: &[&str]) -> Vec<u8> {
     for c in commands {
         cmd.args(["-c", c]);
     }
-    let status = cmd.arg(&path).status().expect("hjkl binary");
+    let status = cmd
+        .arg(&path)
+        .stdout(Stdio::null())
+        .status()
+        .expect("hjkl binary");
     assert!(status.success(), "exit code: {status}");
     std::fs::read(&path).unwrap()
 }

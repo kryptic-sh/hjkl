@@ -18,5 +18,5 @@ In `hjkl-clipboard`:
 - `available` on X11 cannot name custom MIME types (`atom_to_mime` knows only
   fixed atoms).
 
-In `apps/hjkl`, `write_clipboard` (`host.rs`) discards the error of `cb.set`, so
-a failed copy is silent.
+In `apps/hjkl`, `write_clipboard` (`host/mod.rs`) discards the error of
+`cb.set`, so a failed copy is silent.

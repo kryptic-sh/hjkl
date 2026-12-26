@@ -7,6 +7,8 @@ use async_trait::async_trait;
 use nvim_rs::{Handler, Neovim, Value, compat::tokio::Compat, create::tokio as create};
 use tokio::process::{ChildStdin, Command};
 
+mod common;
+
 // ── Noop handler (we never receive incoming requests from hjkl) ───────────────
 
 #[derive(Clone)]
@@ -24,7 +26,7 @@ async fn spawn_hjkl_nvim_api() -> anyhow::Result<(
     tokio::task::JoinHandle<Result<(), Box<nvim_rs::error::LoopError>>>,
     tokio::process::Child,
 )> {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+    let mut cmd = Command::from(common::hjkl());
     cmd.arg("--nvim-api");
     let (nvim, io_handle, child) = create::new_child_cmd(&mut cmd, NoopHandler).await?;
     Ok((nvim, io_handle, child))
@@ -166,7 +168,7 @@ async fn spawn_hjkl_nvim_api_in(
     tokio::task::JoinHandle<Result<(), Box<nvim_rs::error::LoopError>>>,
     tokio::process::Child,
 )> {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+    let mut cmd = Command::from(common::hjkl());
     cmd.arg("--nvim-api");
     cmd.current_dir(dir);
     let (nvim, io_handle, child) = create::new_child_cmd(&mut cmd, NoopHandler).await?;
@@ -184,7 +186,7 @@ async fn spawn_hjkl_nvim_api_with_xdg(
     tokio::task::JoinHandle<Result<(), Box<nvim_rs::error::LoopError>>>,
     tokio::process::Child,
 )> {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+    let mut cmd = Command::from(common::hjkl());
     cmd.arg("--nvim-api");
     cmd.env("XDG_DATA_HOME", data_home);
     cmd.env("XDG_CACHE_HOME", cache_home);
@@ -203,7 +205,7 @@ async fn spawn_hjkl_nvim_api_capped(
     tokio::task::JoinHandle<Result<(), Box<nvim_rs::error::LoopError>>>,
     tokio::process::Child,
 )> {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+    let mut cmd = Command::from(common::hjkl());
     cmd.arg("--nvim-api");
     cmd.current_dir(dir);
     cmd.env("HJKL_RPC_READ_CAP", cap.to_string());
@@ -1297,7 +1299,7 @@ async fn nvim_api_write_starts_no_formatter_without_allow_shell() {
 
     for allow_shell in [false, true] {
         let root = tempfile::tempdir().expect("tempdir");
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+        let mut cmd = Command::from(common::hjkl());
         cmd.arg("--nvim-api");
         if allow_shell {
             cmd.arg("--allow-shell");
@@ -1379,7 +1381,7 @@ async fn run_hunk_command(
     git(repo, &config, &["add", "f.txt"]);
     std::fs::write(&file, "inside line\n").expect("write f.txt");
 
-    let mut hjkl = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+    let mut hjkl = Command::from(common::hjkl());
     hjkl.arg("--nvim-api");
     if allow_shell {
         hjkl.arg("--allow-shell");
@@ -1450,7 +1452,7 @@ async fn nvim_api_write_into_a_git_directory_is_refused() {
         std::fs::write(&config, "original\n").expect("write config");
         #[cfg(unix)]
         std::os::unix::fs::symlink(&git_dir, root.path().join("link")).expect("symlink");
-        let mut hjkl = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+        let mut hjkl = Command::from(common::hjkl());
         hjkl.arg("--nvim-api").current_dir(root.path());
         if allow_shell {
             hjkl.arg("--allow-shell");

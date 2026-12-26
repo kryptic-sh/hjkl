@@ -8,7 +8,8 @@
 //! - Tracks last-emitted [`CursorShape`] so the renderer can repaint.
 //! - Real clipboard via [`hjkl_clipboard::Clipboard`] — our in-house
 //!   cross-platform clipboard with OSC 52 fallback (SSH-aware). Clipboard
-//!   construction is fallible; if probe fails, ops silently no-op.
+//!   construction is fallible; if probe fails, ops silently no-op. A test
+//!   build gets an in-memory clipboard instead.
 //! - Unit `Intent` type — the standalone binary doesn't fan out LSP /
 //!   fold / buffer-list requests yet. Phase 4+ swaps this for a real
 //!   enum once intents start firing.
@@ -20,6 +21,9 @@ use hjkl_clipboard::{Capabilities, Clipboard, MimeType, Selection};
 use hjkl_engine::{CursorShape, Host, Viewport};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
+
+#[cfg(test)]
+mod memory_clipboard;
 
 /// Process-global gate: when set, [`TuiHost::new`] builds with **no** clipboard
 /// backend.
@@ -38,6 +42,19 @@ static RPC_NO_CLIPBOARD: AtomicBool = AtomicBool::new(false);
 /// [`RPC_NO_CLIPBOARD`].
 pub fn disable_clipboard_for_rpc() {
     RPC_NO_CLIPBOARD.store(true, Ordering::Relaxed);
+}
+
+/// The clipboard a new host starts with, outside the rpc modes.
+#[cfg(not(test))]
+fn open_clipboard() -> Option<Clipboard> {
+    Clipboard::new().ok()
+}
+
+/// Test builds never probe: the desktop's clipboard and OSC 52 on the test
+/// runner's stdout both reach the user.
+#[cfg(test)]
+fn open_clipboard() -> Option<Clipboard> {
+    Some(memory_clipboard::open())
 }
 
 /// Standalone-binary host adapter. See module docs.
@@ -62,7 +79,7 @@ impl TuiHost {
             clipboard: if RPC_NO_CLIPBOARD.load(Ordering::Relaxed) {
                 None
             } else {
-                Clipboard::new().ok()
+                open_clipboard()
             },
             viewport: Viewport {
                 top_row: 0,

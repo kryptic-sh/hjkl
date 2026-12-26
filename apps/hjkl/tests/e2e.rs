@@ -16,4 +16,6 @@
 //! whole suite keeps Windows CI green.
 
 #[cfg(unix)]
+mod common;
+#[cfg(unix)]
 mod pty_harness;

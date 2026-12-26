@@ -34,8 +34,16 @@ tree-sitter, mimalloc or aws-lc-sys need CI's runners.
 - The terminal is a route to the clipboard too: libtest does not capture a
   direct write to stdout, so an OSC 52 escape sent there sets the user's
   clipboard.
-- Integration tests link the library as shipped, so they set or remove the
-  display variables themselves and must not write through the OSC 52 backend.
+- `hjkl-clipboard`'s integration tests link the library as shipped, so they set
+  or remove the display variables themselves and must not write through the OSC
+  52 backend.
+- `apps/hjkl`'s unit tests get an in-memory clipboard from every `TuiHost`, so a
+  new test takes its clipboard from the host and never calls `Clipboard::new`.
+  Each window has a host of its own, so unlike the desktop's clipboard this one
+  does not carry text from one window to another.
+- An integration test of `apps/hjkl` starts the binary through `common::hjkl`
+  (`apps/hjkl/tests/common`), and captures or discards its stdout. The oracle
+  starts it with `--nvim-api`, which has no clipboard.
 - `Xvfb -displayfd` does not find a safe free display: it turns off the lock
   file and takes over the socket of a live display that has no abstract socket
   (a compositor's Xwayland), then removes it on exit. New X clients of that
