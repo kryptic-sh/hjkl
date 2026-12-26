@@ -42,10 +42,12 @@ The line counts in the survey were measured at `5299c8a1`, with inline
 2. **Engine and vim.** The libraries the editor sits on.
 3. **Other libraries.** Independent of the engine and vim, so the two can run
    side by side.
-4. **The editor.** Last, so [the kitty keyboard plan](./kitty-keyboard.md) has
+4. **[One seam for every command](./command-seam.md)** comes before the editor
+   and takes over some of its cuts. It needs only the test files first.
+5. **The editor.** Last, so [the kitty keyboard plan](./kitty-keyboard.md) has
    had time to land its current phase.
-5. **Renames (N)**, after every move.
-6. **Idiom changes (I)**, after the renames. I5 is the one exception: it takes
+6. **Renames (N)**, after every move.
+7. **Idiom changes (I)**, after the renames. I5 is the one exception: it takes
    the place of a move slice in the editor plan.
 
 ## Survey

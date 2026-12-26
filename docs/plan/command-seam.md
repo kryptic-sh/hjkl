@@ -1,0 +1,109 @@
+# One seam for every command
+
+**Status: planned (2026-12-26).** Asked by the owner after a review found bugs
+that had one cause: each place that runs a command does its own checks before it
+and its own cleanup after it, and some forget a step.
+
+## Where it stands
+
+Read on 2026-12-26; line-by-line facts go stale, so check before each slice.
+
+- **Many ways in.** The `:` line, `-c`, `-s`, key actions, mappings, macros,
+  mouse, menu, pickers, the explorer, timers, `:cdo`, `--headless`, `--embed`
+  and `--nvim-api` each call a different function next.
+- **Many tables.** `App::dispatch_ex` tries `:map` verbs, `set` tokens, a string
+  match (`wall`, `qall`, `wqall`, `debug`), a `write` arm, the host registry and
+  the `hjkl-ex` registry in turn. `syntax`, `lopen`, `lnext`, `lfirst`, `llast`,
+  `write`, `wall`, `qall` and `wqall` are in more than one of them, so which one
+  runs depends on the order.
+- **Three handlers for the result.** `handle_ex_effect`, `headless::run` and
+  `embed::dispatch` each match on `ExEffect` and differ: the last two have no
+  readonly, changed-on-disk or unsaved-changes check, and answer `:put` with a
+  success that did nothing.
+- **Four cleanups after an edit.** `sync_after_engine_mutation`,
+  `dispatch_fallthrough_key`, the insert copies in `handle_keypress` and
+  `sync_after_direct_content_mutation` do different subsets of: syntax, LSP,
+  span shifts, folds, sibling windows, the diff pair, engine errors, redraw. An
+  ex command runs none of them until the next key.
+
+## The seam
+
+`App::run(command, origin) -> Outcome` is the only way to run anything.
+
+- **`Command`** is an ex line or a key action with its count. Both end in one
+  table entry.
+- **`Origin`** says who asked: typed, script, mapping, internal, RPC. It alone
+  decides history and `@:`, whether a prompt can be shown, and the policy.
+- **One table.** An entry has the name, abbreviation, argument kind, range and
+  bar rules, whether `%` expands in its argument, and what the command _needs_:
+  a shell, file access, a modifiable buffer, an editor window. The lookup is one
+  function, also used by completion.
+- **`run` has five steps, each one function:** resolve, check what the entry
+  needs, execute, settle, report. A handler does only its own work.
+- **Settle** is the one cleanup after an edit. It asks each buffer what changed
+  since it last settled, so it can run after anything, twice without harm, and
+  cannot be skipped by a handler that forgot to say it edited.
+- **`Outcome`** carries the messages, the error and whether to exit. Callers
+  that run several commands stop on it, and RPC returns it.
+- **What bypasses it does not compile.** The functions a handler needs (save,
+  quit, close, spawn, open) are private to the seam's module or take a token
+  only `run` can make.
+
+`--headless` and `--embed` become an `App` without a terminal, as `--nvim-api`
+is now, and lose their own copies.
+
+## Slices
+
+Each is one coder and reviewer round, lands green, and leaves no second way
+beside the one it introduces.
+
+- **C1. Settle.** One function replaces the four cleanups and the partial copies
+  in `Substituted`, `finish_confirm_substitute`, `do_put_register`, the LSP edit
+  and format paths and `nvim_set_current_line`. It runs after ex commands too.
+- **C2. Outcome.** `dispatch_ex` returns it. `-c`, `:cdo`, mapping and macro
+  replay and `nvim_exec2` stop on exit; `nvim_command` reports an error.
+- **C3. Origin.** Only typed commands enter history and `@:`. Internal callers
+  (pickers, explorer, menu, `gt`) stop building command lines and call the
+  action.
+- **C4. One table.** The arms and both registries become one; host commands get
+  a range; duplicates go. Decide per name what the location-list commands mean,
+  as vim has them.
+- **C5. Needs.** Shell, file, modifiable, special-buffer and unsaved-changes
+  checks move from the handlers into the table. A test walks the table and fails
+  on a command that spawns or opens a file without declaring it.
+- **C6. Actions.** Key actions, mouse, menu, pickers and timers go through
+  `run`; the repeated count, visual-exit and external-format blocks go with it.
+- **C7. Headless and embed on `App`.**
+- **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
+  the same route as typed keys, prompts included.
+- **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where
+  the table says so.
+
+## Order and overlap
+
+After [the test files](./refactor-tests.md), before
+[the editor](./refactor-app.md): moving code that this plan deletes would be
+wasted. It takes over AC8, AC11, AC19, I4h and I5 there, and the command part of
+AC1f. A2, AC3 to AC5, AC16 and AC18 are planned again on what is left. Loss of
+unsaved text found meanwhile is fixed at once, not kept for a slice.
+
+## Known bugs it settles
+
+Read from the code unless marked; each gets a test in the slice named.
+
+- `:w | q` writes a file named `| q` and renames the buffer (run; C9).
+- `:set errorformat=%f:%l:%m` and `:nnoremap x 5%` get the file name for `%`
+  (C9).
+- `nnoremap <leader>w :w<CR>` types `w` in Normal mode; `nvim_input(":w\r")`
+  runs no command (C8).
+- After `:lgrep`, `:lnext` moves through diagnostics and `:lprev` through the
+  location list (C4).
+- `@:` after `gt` or an explorer open repeats that, not the last typed command
+  (C3).
+- `nvim_command` answers success when the command failed, and `nvim_exec2` runs
+  the lines after `q` (C2).
+- `:s///c` and an LSP format do not tell the language server; the format and
+  `:put` make no undo step (C1).
+- A click during `:s///c` can apply it to another buffer; `:cdo s/a/b/c` keeps
+  only the last prompt; over RPC nothing can answer it (C3, C6).
+- A chord that times out does not redraw (C6).

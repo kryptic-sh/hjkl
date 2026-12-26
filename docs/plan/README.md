@@ -10,6 +10,8 @@ in [the backlog](../backlog/README.md).
 - [Refactor: file sizes, seams, names and idiom](./refactor.md) — approved by
   the owner 2026-12-26, not started. The overview.
 - [Refactor: test files](./refactor-tests.md) — planned.
+- [One seam for every command](./command-seam.md) — planned (asked by the owner
+  2026-12-26), after the test files.
 - [Refactor: engine and vim](./refactor-engine-vim.md) — planned.
 - [Refactor: libraries](./refactor-libraries.md) — planned.
 - [Refactor: the editor](./refactor-app.md) — planned.
