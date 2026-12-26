@@ -591,7 +591,12 @@ impl App {
 
     /// Allocate a fresh `BufferId` and load `path` into a new slot.
     /// Returns the index of the newly pushed slot (does NOT switch).
+    ///
+    /// Under the RPC filesystem policy a path outside the working directory is
+    /// refused, and the slot is named by the resolved path.
     pub(crate) fn open_new_slot(&mut self, path: PathBuf) -> Result<usize, String> {
+        // Before a buffer id is spent.
+        let path = self.resolve_read_path(&path)?;
         let buffer_id = self.next_buffer_id;
         self.next_buffer_id += 1;
         // Carry the session's live modeline settings into the new slot — see

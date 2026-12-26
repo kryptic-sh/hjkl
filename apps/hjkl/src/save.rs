@@ -148,6 +148,37 @@ pub fn take_endofline_tokens<'a>(
     (rest, replies)
 }
 
+/// Decide, before anything is run, created or changed for a save, which path
+/// `:w` may write. Unconfined, that is `path` itself.
+///
+/// Under the RPC filesystem policy the result is relative to the working
+/// directory with symlinks and `..` resolved, so it is safe to create parent
+/// directories for and passes [`save_file_durable`]'s own check. A `typed`
+/// path, one the caller spelled in the command, must also pass
+/// [`hjkl_engine::policy::check_fs_path`]. A buffer's stored name may be
+/// absolute, since `:e` stores the resolved path, and need only resolve inside.
+///
+/// # Errors
+///
+/// The reason the path is refused.
+pub fn confine_save_path(
+    path: &std::path::Path,
+    typed: bool,
+) -> Result<std::path::PathBuf, String> {
+    if !hjkl_engine::policy::fs_restricted() {
+        return Ok(path.to_path_buf());
+    }
+    if typed {
+        hjkl_engine::policy::check_fs_path(path)?;
+    }
+    let cwd = std::env::current_dir().map_err(|e| format!("no working directory: {e}"))?;
+    let resolved = hjkl_fs::resolve_under(&cwd, path).map_err(|e| e.to_string())?;
+    let relative = resolved
+        .strip_prefix(hjkl_fs::canonicalize_nearest(&cwd))
+        .map_err(|e| e.to_string())?;
+    Ok(relative.to_path_buf())
+}
+
 /// Save `body` (plus an optional trailing newline) to `path` atomically and
 /// durably: write a temp file in the target's own directory, fsync it, then
 /// `rename` it over the target (atomic on the same filesystem). A crash or

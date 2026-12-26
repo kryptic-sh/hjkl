@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `policy::rpc_read_cap`, the size cap for file reads under the confined
+  filesystem policy.
+
 ## [0.47.0] - 2026-12-12
 
 ### Changed (breaking)

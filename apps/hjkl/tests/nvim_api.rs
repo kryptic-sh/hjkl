@@ -965,3 +965,324 @@ async fn nvim_api_coordinate_validation_errors() {
     let _ = nvim.command("qa!").await;
     let _ = child.wait().await;
 }
+
+/// A working directory holding `ok.txt`, plus a directory outside it holding
+/// `secret.txt`.
+fn root_and_outside() -> (tempfile::TempDir, tempfile::TempDir) {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::write(root.path().join("ok.txt"), "inside line\n").expect("write ok.txt");
+    let outside = tempfile::tempdir().expect("outside tempdir");
+    std::fs::write(outside.path().join("secret.txt"), "TOP SECRET\n").expect("write secret");
+    (root, outside)
+}
+
+async fn current_lines(nvim: &Neovim<Compat<ChildStdin>>) -> Vec<String> {
+    let buf = nvim.get_current_buf().await.expect("get_current_buf");
+    buf.get_lines(0, -1, false).await.expect("get_lines")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_window_and_tab_commands_refuse_a_file_outside_cwd() {
+    let (root, outside) = root_and_outside();
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(root.path())
+        .await
+        .expect("spawn hjkl --nvim-api");
+    let secret = outside.path().join("secret.txt");
+
+    for cmd in ["split", "vsplit", "tabnew", "diffsplit"] {
+        nvim.command(&format!("{cmd} {}", secret.display()))
+            .await
+            .expect("nvim_command");
+        let wins = nvim.list_wins().await.expect("list_wins");
+        for win in &wins {
+            let buf = win.get_buf().await.expect("nvim_win_get_buf");
+            let lines = buf.get_lines(0, -1, false).await.expect("get_lines");
+            assert!(
+                !lines.iter().any(|l| l.contains("TOP SECRET")),
+                ":{cmd} read a file outside cwd: {lines:?}"
+            );
+        }
+        assert_eq!(wins.len(), 1, ":{cmd} must not open a window");
+        let tabs = nvim.list_tabpages().await.expect("list_tabpages");
+        assert_eq!(tabs.len(), 1, ":{cmd} must not open a tab");
+        let bufs = nvim.list_bufs().await.expect("list_bufs");
+        assert_eq!(bufs.len(), 1, ":{cmd} must not add a buffer");
+    }
+
+    // No buffer id was spent on the refusals.
+    nvim.command("split ok.txt").await.expect("split ok.txt");
+    let buf = nvim.get_current_buf().await.expect("get_current_buf");
+    // A buffer handle is ext type 0 holding the id.
+    assert_eq!(
+        buf.get_value(),
+        &nvim_rs::Value::Ext(0, vec![2]),
+        "a refused open must not spend a buffer id"
+    );
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_window_and_tab_commands_open_a_file_inside_cwd() {
+    let (root, _outside) = root_and_outside();
+    for cmd in ["split", "vsplit", "tabnew", "diffsplit"] {
+        let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(root.path())
+            .await
+            .expect("spawn hjkl --nvim-api");
+        nvim.command(&format!("{cmd} ok.txt"))
+            .await
+            .expect("nvim_command");
+        assert_eq!(current_lines(&nvim).await, ["inside line"], ":{cmd} ok.txt");
+        let _ = nvim.command("qa!").await;
+        let _ = child.wait().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_bare_write_commands_save_a_file_opened_by_edit() {
+    let (root, _outside) = root_and_outside();
+    let file = root.path().join("ok.txt");
+    for cmd in ["w", "wa", "wq", "x", "wqa"] {
+        std::fs::write(&file, "inside line\n").expect("reset ok.txt");
+        let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(root.path())
+            .await
+            .expect("spawn hjkl --nvim-api");
+        nvim.command("e ok.txt").await.expect("e ok.txt");
+        let buf = nvim.get_current_buf().await.expect("get_current_buf");
+        buf.set_lines(0, -1, false, vec![format!("saved by {cmd}")])
+            .await
+            .expect("set_lines");
+        // `wq`, `x` and `wqa` end the process, which can drop the response.
+        let _ = nvim.command(cmd).await;
+        let _ = nvim.command("qa!").await;
+        let _ = child.wait().await;
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("read ok.txt"),
+            format!("saved by {cmd}\n"),
+            ":{cmd} did not save"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_write_of_a_buffer_named_outside_cwd_is_refused() {
+    let (root, outside) = root_and_outside();
+    let secret = outside.path().join("secret.txt");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), root.path().join("escape")).expect("symlink");
+    let mut names = vec![secret.to_str().expect("utf-8 path").to_owned()];
+    if cfg!(unix) {
+        names.push("escape/secret.txt".to_owned());
+    }
+    for name in &names {
+        for cmd in ["w", "w!", "wa", "wq", "x", "wqa"] {
+            let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(root.path())
+                .await
+                .expect("spawn hjkl --nvim-api");
+            nvim.command("e ok.txt").await.expect("e ok.txt");
+            let buf = nvim.get_current_buf().await.expect("get_current_buf");
+            buf.set_lines(0, -1, false, vec!["overwritten".to_owned()])
+                .await
+                .expect("set_lines");
+            buf.set_name(name).await.expect("set_name");
+            nvim.command(cmd)
+                .await
+                .unwrap_or_else(|e| panic!(":{cmd} must leave the editor open: {e}"));
+            assert_eq!(
+                current_lines(&nvim).await,
+                ["overwritten"],
+                ":{cmd} must keep the unsaved text"
+            );
+            let _ = nvim.command("qa!").await;
+            let _ = child.wait().await;
+            assert_eq!(
+                std::fs::read_to_string(&secret).expect("read secret"),
+                "TOP SECRET\n",
+                ":{cmd} wrote outside cwd through the name {name}"
+            );
+            // Were the rename lost, the write would land here instead.
+            assert_eq!(
+                std::fs::read_to_string(root.path().join("ok.txt")).expect("read ok.txt"),
+                "inside line\n",
+                ":{cmd} wrote under the old name"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_write_to_a_typed_absolute_path_is_refused() {
+    let (root, _outside) = root_and_outside();
+    let typed = root.path().join("typed.txt");
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(root.path())
+        .await
+        .expect("spawn hjkl --nvim-api");
+    nvim.command("e ok.txt").await.expect("e ok.txt");
+    for cmd in ["w", "saveas"] {
+        nvim.command(&format!("{cmd} {}", typed.display()))
+            .await
+            .expect("nvim_command");
+        assert!(!typed.exists(), ":{cmd} accepted a typed absolute path");
+    }
+    // Control: the same command saves a path it accepts.
+    nvim.command("saveas sub.txt").await.expect("nvim_command");
+    assert!(root.path().join("sub.txt").exists());
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_refused_write_creates_no_directory() {
+    let base = tempfile::tempdir().expect("tempdir");
+    let root = base.path().join("root");
+    let outside = base.path().join("outside");
+    std::fs::create_dir(&root).expect("create root");
+    std::fs::create_dir(&outside).expect("create outside");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, root.join("escape")).expect("symlink");
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(&root)
+        .await
+        .expect("spawn hjkl --nvim-api");
+
+    nvim.command("w ../made/f.txt").await.expect("nvim_command");
+    if cfg!(unix) {
+        nvim.command("w escape/made/f.txt")
+            .await
+            .expect("nvim_command");
+    }
+    let buf = nvim.get_current_buf().await.expect("get_current_buf");
+    buf.set_name(
+        base.path()
+            .join("named/f.txt")
+            .to_str()
+            .expect("utf-8 path"),
+    )
+    .await
+    .expect("set_name");
+    nvim.command("w").await.expect("nvim_command");
+
+    assert!(!base.path().join("made").exists(), "`..` made a directory");
+    assert!(!outside.join("made").exists(), "a symlink made a directory");
+    assert!(
+        !base.path().join("named").exists(),
+        "a name made a directory"
+    );
+
+    // Confinement is not a refusal to create directories inside the root.
+    nvim.command("w sub/f.txt").await.expect("nvim_command");
+    assert!(root.join("sub/f.txt").exists());
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_refused_write_leaves_the_buffer_unchanged() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(root.path())
+        .await
+        .expect("spawn hjkl --nvim-api");
+    nvim.command("set trim_trailing_whitespace")
+        .await
+        .expect("nvim_command");
+    let buf = nvim.get_current_buf().await.expect("get_current_buf");
+    buf.set_lines(0, -1, false, vec!["trailing   ".to_owned()])
+        .await
+        .expect("set_lines");
+
+    nvim.command("w ../refused.txt")
+        .await
+        .expect("nvim_command");
+    assert_eq!(
+        current_lines(&nvim).await,
+        ["trailing   "],
+        "a refused write ran a pre-save hook"
+    );
+
+    // Control: the hook is on, so an accepted write strips the line.
+    nvim.command("w taken.txt").await.expect("nvim_command");
+    assert_eq!(current_lines(&nvim).await, ["trailing"]);
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_read_past_the_read_cap_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::write(root.path().join("big.txt"), "well over eight bytes\n").expect("write big");
+    std::fs::write(root.path().join("small.txt"), "tiny\n").expect("write small");
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api_capped(root.path(), 8)
+        .await
+        .expect("spawn hjkl --nvim-api");
+
+    let before = current_lines(&nvim).await;
+    nvim.command("r big.txt").await.expect("nvim_command");
+    assert_eq!(
+        current_lines(&nvim).await,
+        before,
+        ":r ignored the read cap"
+    );
+
+    nvim.command("r small.txt").await.expect("nvim_command");
+    assert!(current_lines(&nvim).await.contains(&"tiny".to_owned()));
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
+/// A fake `rustfmt` first on `PATH` leaves a marker if anything starts it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_write_starts_no_formatter_without_allow_shell() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin = tempfile::tempdir().expect("bin tempdir");
+    let marker = bin.path().join("started");
+    let fake = bin.path().join("rustfmt");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho x >> '{}'\nprintf 'formatted\\n'\n",
+            marker.display()
+        ),
+    )
+    .expect("write fake rustfmt");
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let path = std::env::join_paths(std::iter::once(bin.path().to_path_buf()).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .expect("join PATH");
+
+    for allow_shell in [false, true] {
+        let root = tempfile::tempdir().expect("tempdir");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hjkl"));
+        cmd.arg("--nvim-api");
+        if allow_shell {
+            cmd.arg("--allow-shell");
+        }
+        cmd.current_dir(root.path()).env("PATH", &path);
+        let (nvim, _io, mut child) = create::new_child_cmd(&mut cmd, NoopHandler)
+            .await
+            .expect("spawn hjkl --nvim-api");
+        let buf = nvim.get_current_buf().await.expect("get_current_buf");
+        buf.set_lines(0, -1, false, vec!["fn  main() {}".to_owned()])
+            .await
+            .expect("set_lines");
+        nvim.command("w main.rs").await.expect("nvim_command");
+        let _ = nvim.command("qa!").await;
+        let _ = child.wait().await;
+
+        let saved = std::fs::read_to_string(root.path().join("main.rs")).expect("read main.rs");
+        if allow_shell {
+            // Control: the fake is reachable, so its absence above means
+            // something.
+            assert!(marker.exists(), "the fake formatter never ran");
+            assert_eq!(saved, "formatted\n");
+        } else {
+            assert!(!marker.exists(), "a formatter process started");
+            assert_eq!(saved, "fn  main() {}\n");
+        }
+    }
+}

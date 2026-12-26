@@ -8,6 +8,21 @@ patch bumps.
 
 ## [Unreleased]
 
+### Fixed
+
+- In `--nvim-api`, `:w`, `:wa`, `:wq`, `:x` and `:wqa` save a buffer opened with
+  `:e` instead of refusing its stored absolute path.
+
+### Security
+
+- In `--nvim-api`, `:split`, `:vsplit`, `:tabnew` and `:diffsplit` refuse a file
+  outside the working directory, as `:e` does.
+- In `--nvim-api`, format-on-save is skipped unless `--allow-shell` is given; it
+  ran a formatter process regardless.
+- In `--nvim-api`, a refused write no longer creates directories or changes the
+  buffer first.
+- In the RPC modes, `:r` is held to the same read size cap as opening a file.
+
 ## [0.48.0] - 2026-12-23
 
 ### Added

@@ -185,7 +185,13 @@ fn read_handler_impl<H: Host>(
         } else {
             std::path::PathBuf::from(path)
         };
-        match std::fs::read_to_string(&target) {
+        // A confined caller controls the file's size too.
+        let read = if hjkl_engine::policy::fs_restricted() {
+            hjkl_fs::read_to_string_capped(&target, hjkl_engine::policy::rpc_read_cap())
+        } else {
+            hjkl_fs::read_to_string_unbounded(&target)
+        };
+        match read {
             Ok(s) => s,
             Err(e) => return Some(ExEffect::Error(format!("cannot read `{path}`: {e}"))),
         }

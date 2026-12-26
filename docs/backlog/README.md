@@ -42,7 +42,6 @@ deletes its file and its line.
 - [Code-block background: edges of the full-row fill](indented-fence-tint.md)
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
-- [`--nvim-api` refuses `:w` after `:e ok.txt`](nvim-api-write-refused.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
 - [Search patterns do not support `\zs` and `\ze`](search-zs-ze.md)
 - [Host `:set` options are not in the registry](set-host-options.md)

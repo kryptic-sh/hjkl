@@ -8,6 +8,11 @@ patch bumps.
 
 ## [Unreleased]
 
+### Security
+
+- `:r` caps the size of the file it reads while the confined filesystem policy
+  is active.
+
 ## [0.45.0] - 2026-11-04
 
 ### Fixed

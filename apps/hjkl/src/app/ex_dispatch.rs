@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use hjkl_buffer::rope_line_str;
 
 use crate::host::TuiHost;
-use crate::save::save_file_durable;
+use crate::save::{confine_save_path, save_file_durable};
 use crate::set_tokens::SetLine;
 
 use super::{App, DiskState, ex_host_cmds};
@@ -1210,6 +1210,7 @@ impl App {
                 return false;
             }
         }
+        let typed = path.is_some();
         let target = path.or_else(|| self.slots[idx].filename.clone());
         match target {
             None => {
@@ -1217,6 +1218,15 @@ impl App {
                 false
             }
             Some(p) => {
+                // `p` stays the buffer's name; the disk is reached through
+                // `dest`. Decided first so a refused write has no effect.
+                let dest = match confine_save_path(&p, typed) {
+                    Ok(dest) => dest,
+                    Err(e) => {
+                        self.bus.error(format!("E: {}: {e}", p.display()));
+                        return false;
+                    }
+                };
                 // ── Pre-save hooks ──────────────────────────────────────────
                 //
                 // trim_trailing_whitespace runs first so that if format_on_save
@@ -1241,7 +1251,10 @@ impl App {
                     {
                         self.set_content_undoable_for_slot(idx, &new_content);
                     }
+                    // A formatter is a process, and can run code from the
+                    // project's config.
                     if s.format_on_save
+                        && !hjkl_engine::policy::shell_disabled()
                         && let Some(formatter) = hjkl_mangler::formatter_for_path(&p)
                     {
                         if !hjkl_mangler::is_tool_installed(formatter.tool_name()) {
@@ -1255,7 +1268,7 @@ impl App {
                             // `Some("")`, not `None`; an empty working dir makes
                             // the formatter spawn fail with NotFound (misread as
                             // "not installed"). Normalise empty → `.`.
-                            let project_root = match p.parent() {
+                            let project_root = match dest.parent() {
                                 Some(par) if !par.as_os_str().is_empty() => par,
                                 _ => std::path::Path::new("."),
                             };
@@ -1330,7 +1343,7 @@ impl App {
                 let byte_count = body.len() + usize::from(needs_trailing_nl);
                 // Create parent dir(s) if missing so writing into a fresh
                 // path like ~/.config/hjkl/config.toml works first try.
-                if let Some(parent) = p.parent()
+                if let Some(parent) = dest.parent()
                     && !parent.as_os_str().is_empty()
                     && !parent.exists()
                     && let Err(e) = std::fs::create_dir_all(parent)
@@ -1339,7 +1352,7 @@ impl App {
                     return false;
                 }
                 let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-                let write_result = save_file_durable(&p, body, needs_trailing_nl, &cwd);
+                let write_result = save_file_durable(&dest, body, needs_trailing_nl, &cwd);
                 match write_result {
                     Ok(()) => {
                         self.bus.info(format!(
@@ -1349,7 +1362,7 @@ impl App {
                             byte_count,
                         ));
                         // Record disk metadata so checktime knows the new baseline.
-                        if let Ok(meta) = std::fs::metadata(&p) {
+                        if let Ok(meta) = std::fs::metadata(&dest) {
                             self.slots[idx].disk_mtime = meta.modified().ok();
                             self.slots[idx].disk_len = Some(meta.len());
                         }
@@ -2337,18 +2350,18 @@ impl App {
         }
     }
 
-    /// Resolve a slot's on-disk path under the RPC filesystem policy before
-    /// reading it back — the bare-`:e` reload and `:checktime` autoreload share
-    /// this seam. When [`hjkl_engine::policy::fs_restricted()`] is active
-    /// (`--nvim-api` / `--embed`), refuse paths that escape the working-directory
-    /// subtree, mirroring the gate `do_edit` applies to `:e <path>`, so a buffer
-    /// renamed via the RPC API (`nvim_buf_set_name`) to an absolute / outside
-    /// path can't be read back. `check_fs_path` lexically refuses every absolute
-    /// spelling, but a slot filename may legitimately BE a resolved absolute
-    /// path (a file opened via `:e <rel>` stores the canonicalized path), so
-    /// `resolve_under` arbitrates: an absolute path that resolves inside the
-    /// working directory is a legitimately-opened file, not an escape. No-op in
-    /// the TUI (policy off): returns `path` unchanged.
+    /// The path that may be read from disk for `path`, a path the caller typed
+    /// or a buffer's stored name.
+    ///
+    /// Unconfined (the TUI), that is `path` unchanged. While
+    /// [`hjkl_engine::policy::fs_restricted()`] is active, it is the resolved
+    /// absolute path, which lies inside the working directory once symlinks and
+    /// `..` are followed; `path` itself may be absolute, since `:e` stores the
+    /// resolved path as a buffer's name.
+    ///
+    /// # Errors
+    ///
+    /// The reason the path is refused.
     pub(crate) fn resolve_read_path(
         &self,
         path: &std::path::Path,
@@ -2392,7 +2405,7 @@ impl App {
         let read = if hjkl_engine::policy::fs_restricted() {
             // RPC mode: the slot's path can point at a file whose size an
             // untrusted client controls, so the reload read is capped.
-            hjkl_fs::read_to_string_capped(&path, crate::embed::rpc_read_cap())
+            hjkl_fs::read_to_string_capped(&path, hjkl_engine::policy::rpc_read_cap())
         } else {
             hjkl_fs::read_to_string_unbounded(&path)
         };
@@ -2558,7 +2571,7 @@ impl App {
                     // is capped: the slot's path can point at a file whose size
                     // an untrusted client controls.
                     let read = if hjkl_engine::policy::fs_restricted() {
-                        hjkl_fs::read_to_string_capped(&path, crate::embed::rpc_read_cap())
+                        hjkl_fs::read_to_string_capped(&path, hjkl_engine::policy::rpc_read_cap())
                     } else {
                         hjkl_fs::read_to_string_unbounded(&path)
                     };

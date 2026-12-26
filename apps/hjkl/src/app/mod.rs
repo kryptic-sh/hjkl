@@ -892,7 +892,7 @@ pub fn build_slot(
         // `--nvim-api`) the path comes from an untrusted client that also
         // controls the file's size, so the read is capped there.
         let read = if hjkl_engine::policy::fs_restricted() {
-            hjkl_fs::read_to_string_capped(p, crate::embed::rpc_read_cap())
+            hjkl_fs::read_to_string_capped(p, hjkl_engine::policy::rpc_read_cap())
         } else {
             hjkl_fs::read_to_string_unbounded(p)
         };

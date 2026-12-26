@@ -104,6 +104,23 @@ pub fn fs_restricted() -> bool {
     FS_RESTRICTED.load(Ordering::Relaxed)
 }
 
+/// Size cap for a file read under a confined filesystem policy: the client
+/// names the path, so the size of the file is as untrusted as the path. It
+/// matches the largest of `hjkl_fs::caps`, so any file a legitimate session
+/// would already hold in memory is unaffected; a larger one is refused, never
+/// truncated.
+const RPC_READ_CAP: u64 = 256 * 1024 * 1024;
+
+/// The effective read cap for a confined filesystem policy.
+/// `HJKL_RPC_READ_CAP` (bytes) overrides the default so tests can exercise the
+/// refusal with a tiny cap; an unparsable value falls back to the default.
+pub fn rpc_read_cap() -> u64 {
+    std::env::var("HJKL_RPC_READ_CAP")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(RPC_READ_CAP)
+}
+
 /// True if `path` would escape a confined working directory: it is absolute, or
 /// contains a parent-dir (`..`), root, or prefix component.
 pub fn path_escapes(path: &std::path::Path) -> bool {
