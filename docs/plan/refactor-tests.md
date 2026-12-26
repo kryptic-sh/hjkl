@@ -1,7 +1,8 @@
-# 04 — Refactor: test files
+# Refactor: test files
 
-**Status: planned, not started (2026-12-23).** Part of [03](./03-refactor.md),
-which holds the rules, checks and silent breakage.
+**Status: planned, not started (2026-12-23).** Part of
+[the refactor](./refactor.md), which holds the rules, checks and silent
+breakage.
 
 These slices change no production code. Each is proven by the same list of test
 names before and after, and by the same number run.

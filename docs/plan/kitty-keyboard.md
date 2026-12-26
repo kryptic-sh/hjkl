@@ -1,8 +1,8 @@
-# 01 — Full kitty keyboard protocol
+# Full kitty keyboard protocol
 
 The owner asked (2026-11-09, relayed by the tmxr session) for full kitty
-keyboard protocol support in hjkl, in step with tmxr's own plan
-(`kryptic-sh/tmxr` `docs/plan/18-kitty-keyboard.md`). "Full" means:
+keyboard protocol support in hjkl, in step with tmxr's own support. "Full"
+means:
 
 - all five progressive-enhancement flags: 1 disambiguate, 2 event types (press /
   repeat / release), 4 alternate keys (shifted and base-layout), 8 all keys as

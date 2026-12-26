@@ -1,7 +1,8 @@
-# 07 — Refactor: the editor
+# Refactor: the editor
 
-**Status: planned, not started (2026-12-23).** Part of [03](./03-refactor.md),
-which holds the rules, checks and silent breakage.
+**Status: planned, not started (2026-12-23).** Part of
+[the refactor](./refactor.md), which holds the rules, checks and silent
+breakage.
 
 Covers `apps/hjkl`. It is a binary only, so no item here is public API. Paths
 under `app/` mean `apps/hjkl/src/app/`.
@@ -16,7 +17,7 @@ under `app/` mean `apps/hjkl/src/app/`.
 | A4    | `render.rs`                          | `render/`: `status_line`, `window_view`, `gutter`, `top_bar`, `picker`, `popups`, `tests.rs`                                                                                                                                                           | not `window`: the file imports `app::window`. The glyph pass stays at the end of `frame`             |
 | A5    | `app/lsp_glue.rs`                    | `lsp_glue/`: `position`, `language`, `events`, `notify`, `goto`, `completion`, `hover`, `edits`                                                                                                                                                        |                                                                                                      |
 | A6    | `nvim_api.rs`                        | `nvim_api/`: `wire`, `server`, `params`, `options`, `input`, `functions`                                                                                                                                                                               | after T1. `dispatch` stays in `mod.rs` until the AC1 slices                                          |
-| A7    | `app/event_loop.rs`                  | `event_loop/`: `keys`, `insert`, `mouse_events`                                                                                                                                                                                                        | see plan 01                                                                                          |
+| A7    | `app/event_loop.rs`                  | `event_loop/`: `keys`, `insert`, `mouse_events`                                                                                                                                                                                                        | see [kitty keyboard](./kitty-keyboard.md)                                                            |
 | A8    | `app/explorer.rs`                    | `explorer/`: `tree`, `render`, `pane`, `edit`, `git`, `actions`, `tests.rs`; `explorer_reconcile.rs` to `explorer/reconcile.rs`                                                                                                                        |                                                                                                      |
 | A9    | `app/mouse.rs`                       | `mouse/`: `coords`, `hit`, `click`, `tests.rs`                                                                                                                                                                                                         |                                                                                                      |
 | A10   | `app/quickfix.rs`                    | `quickfix/`: `sources`, `dock`                                                                                                                                                                                                                         |                                                                                                      |

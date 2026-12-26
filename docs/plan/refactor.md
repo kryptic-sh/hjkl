@@ -1,4 +1,4 @@
-# 03 — Refactor: file sizes, seams, names and Rust idiom
+# Refactor: file sizes, seams, names and Rust idiom
 
 **Status: approved, not started (2026-12-26).** The owner asked for a plan that
 brings all the code in line with the organisation rules in `AGENTS.md`, and gave
@@ -7,13 +7,11 @@ the go-ahead on 2026-12-26. Nothing here is done.
 This file holds the rules, the survey, the names, the idiom changes, the checks
 and the decisions. The slices for each area are in their own files:
 
-- [04 — test files](./04-refactor-tests.md): slices T1 to T6.
-- [05 — engine and vim](./05-refactor-engine-vim.md): slices E1a, E1b, E2 to
-  E17, then cuts EC1 to EC18.
-- [06 — libraries](./06-refactor-libraries.md): slices L1 to L15, then cuts LC1
-  to LC14.
-- [07 — the editor](./07-refactor-app.md): slices A1 to A17, then cuts AC1 to
-  AC22.
+- [test files](./refactor-tests.md): slices T1 to T6.
+- [engine and vim](./refactor-engine-vim.md): slices E1a, E1b, E2 to E17, then
+  cuts EC1 to EC18.
+- [libraries](./refactor-libraries.md): slices L1 to L15, then cuts LC1 to LC14.
+- [the editor](./refactor-app.md): slices A1 to A17, then cuts AC1 to AC22.
 
 The line counts in the survey were measured at `5299c8a1`, with inline
 `#[cfg(test)]` modules counted as tests.
@@ -39,14 +37,16 @@ The line counts in the survey were measured at `5299c8a1`, with inline
 
 ## Order
 
-1. **04, test files.** They change no production code and give the later moves
+1. **Test files.** They change no production code and give the later moves
    smaller files to check.
-2. **05, engine and vim.** The libraries the editor sits on.
-3. **06, other libraries.** Independent of 05, so the two can run side by side.
-4. **07, the editor.** Last, so plan 01 has had time to land its current phase.
+2. **Engine and vim.** The libraries the editor sits on.
+3. **Other libraries.** Independent of the engine and vim, so the two can run
+   side by side.
+4. **The editor.** Last, so [the kitty keyboard plan](./kitty-keyboard.md) has
+   had time to land its current phase.
 5. **Renames (N)**, after every move.
 6. **Idiom changes (I)**, after the renames. I5 is the one exception: it takes
-   the place of a move slice in 07.
+   the place of a move slice in the editor plan.
 
 ## Survey
 
@@ -280,7 +280,7 @@ one in the editor that is matched by its text:
 | I4h   | `apps/hjkl`      | **Behaviour change:** `event_loop` repeats the after-insert-edit sequence four times, and three copies skip `shift_syntax_spans_for_edits`, `take_fold_ops` and `drain_engine_errors`. With a test                         |
 
 The near copies among the `highlight_range*` methods are joined by their cut in
-06, and `BufferId` by I12.
+the libraries plan, and `BufferId` by I12.
 
 **I5. `ex_host_cmds`** has 50 `impl HostCmd` blocks of the same shape
 (`grep -c 'impl HostCmd' apps/hjkl/src/app/ex_host_cmds.rs`). One data struct
@@ -396,7 +396,8 @@ and the same for `crates/hjkl-engine/fuzz/Cargo.toml`.
   commit that moves the code. That includes three comments in the oracle corpus
   (`tier1.toml`, `tier2_round2b.toml`, `tier2_round3_b5_counted_visual.toml`),
   which name `normal.rs` and `vim/vim/text_object.rs`; only the comments change.
-  Plan 01 names `app/event_loop.rs` and `app/keymap.rs`.
+  [The kitty keyboard plan](./kitty-keyboard.md) names `app/event_loop.rs` and
+  `app/keymap.rs`.
 - **The config writer.** `persist_option` writes option names into the user's
   file, so an option rename reaches user data.
 
@@ -409,8 +410,9 @@ Before a slice lands: the whole command list in `AGENTS.md`, including the
 `hjkl_exhaustive` check, the `--no-default-features` build of `hjkl-buffer`,
 `cargo machete` and the doc tests.
 
-For cuts in vim behaviour (areas 05 and 07): the oracle run against the pinned
-neovim, as `AGENTS.md` describes. The corpus is never edited to pass.
+For cuts in vim behaviour (engine and vim, and the editor): the oracle run
+against the pinned neovim, as `AGENTS.md` describes. The corpus is never edited
+to pass.
 
 Only CI proves: the Windows and macOS code (`hjkl-fs`, `hjkl-clipboard` and
 `hjkl-lsp` can be cross-linted first), the wasm build, the ignored grammar tests
@@ -419,10 +421,10 @@ and `nix flake check`. The X11 clipboard tests can fail on a desktop
 
 ## Other plans and branches
 
-- **Plan 01 (kitty keyboard), in progress.** Its phases 1 and 4 to 6 touch
-  `event_loop.rs`, `app/keymap.rs`, the two keymap crates and the engine's
-  `Input`. A phase already being written lands first. Otherwise A7 goes before
-  the next phase.
+- **[Kitty keyboard](./kitty-keyboard.md), in progress.** Its phases 1 and 4 to
+  6 touch `event_loop.rs`, `app/keymap.rs`, the two keymap crates and the
+  engine's `Input`. A phase already being written lands first. Otherwise A7 goes
+  before the next phase.
 - **[Cursor-move migration](../backlog/cursor-move-migration.md).** It edits
   `editor.rs` and many `hjkl-vim` paths. The moves go first, and the migration
   then works in the smaller files.

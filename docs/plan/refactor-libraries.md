@@ -1,7 +1,8 @@
-# 06 — Refactor: libraries
+# Refactor: libraries
 
-**Status: planned, not started (2026-12-23).** Part of [03](./03-refactor.md),
-which holds the rules, checks and silent breakage.
+**Status: planned, not started (2026-12-23).** Part of
+[the refactor](./refactor.md), which holds the rules, checks and silent
+breakage.
 
 Covers the other published crates. Every public item keeps its path.
 

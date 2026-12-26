@@ -1,7 +1,8 @@
-# 05 — Refactor: engine and vim
+# Refactor: engine and vim
 
-**Status: planned, not started (2026-12-23).** Part of [03](./03-refactor.md),
-which holds the rules, checks and silent breakage.
+**Status: planned, not started (2026-12-23).** Part of
+[the refactor](./refactor.md), which holds the rules, checks and silent
+breakage.
 
 Covers `hjkl-engine`, `hjkl-vim` and `hjkl-buffer`. All three are published, so
 every public item keeps its path.

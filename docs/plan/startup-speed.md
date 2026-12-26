@@ -1,9 +1,9 @@
-# 08 — Startup speed
+# Startup speed
 
-Asked by the owner on 2026-12-26: once the refactor (plans 03 to 07) is done,
-make sure hjkl starts fast enough to feel instant. The budget is 300 ms at the
-longest, then 100 ms. Nothing is measured yet, so this plan starts with numbers
-and names no culprit.
+Asked by the owner on 2026-12-26: once the refactor ([its plan](./refactor.md))
+is done, make sure hjkl starts fast enough to feel instant. The budget is 300 ms
+at the longest, then 100 ms. Nothing is measured yet, so this plan starts with
+numbers and names no culprit.
 
 ## Phases
 

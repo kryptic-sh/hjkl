@@ -2,8 +2,8 @@
 
 2026-11-11
 
-"Decisions needed" in [plan 01](../plan/01-kitty-keyboard.md): deleting
-`hjkl-kitty`, and breaking the key types.
+"Decisions needed" in [the kitty keyboard plan](../plan/kitty-keyboard.md):
+deleting `hjkl-kitty`, and breaking the key types.
 
 Options: delete the crate now or when gpur has moved; add the modifiers and keys
 (a breaking change) or leave the key types as they are.
