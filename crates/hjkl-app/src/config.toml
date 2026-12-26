@@ -5,10 +5,9 @@
 # of these defaults — only fields you want to override need to appear
 # there. Unknown keys are an error.
 #
-# Resolved paths:
-#   Linux   ~/.config/hjkl/config.toml
-#   macOS   ~/Library/Application Support/sh.kryptic.hjkl/config.toml
-#   Windows %APPDATA%\kryptic\hjkl\config\config.toml
+# The path is the same on Linux, macOS and Windows. Without an absolute
+# $XDG_CONFIG_HOME it is ~/.config/hjkl/config.toml, where ~ is $HOME on Unix
+# and the user profile folder on Windows.
 
 [editor]
 # Leader key in normal mode. Single character. Common alts: "\\", ",".
@@ -61,7 +60,8 @@ undofile = true
 # Startup values for every GLOBAL `:set` option. Key names are exactly the
 # `:set` names, so `:set scrolloff=8` and `options.scrolloff = 8` are the same
 # knob — and running `:set scrolloff=8` writes that key back here for you, in
-# place, leaving the rest of this file (comments included) untouched.
+# place. Other keys keep their comments and order; comments above or
+# beside the rewritten key are lost, and CRLF line endings become LF.
 #
 # The buffer-local options are deliberately absent and never persist:
 # `filetype`, `commentstring`, `readonly`, `modifiable`, `endofline`. Each

@@ -198,10 +198,11 @@ existing `nvim-rs` clients can target hjkl unchanged. Phase 3 of
 - **`:set` round-trips to your config** — every global option has a matching key
   in the `[options]` table of `config.toml`, named exactly as `:set` names it,
   and a successful `:set` writes the resulting value back to the file in place
-  (comments, key order, and quoting preserved). Rejected sets and queries
-  (`:set nu?`) write nothing. Buffer-local options (`filetype`, `commentstring`,
-  `readonly`, `modifiable`, `endofline`) stay session-scoped. This is a
-  deliberate divergence from vim, where `:set` is transient.
+  (other keys keep their comments and order; comments above or beside the
+  rewritten key are lost, and CRLF line endings become LF). Rejected sets and
+  queries (`:set nu?`) write nothing. Buffer-local options (`filetype`,
+  `commentstring`, `readonly`, `modifiable`, `endofline`) stay session-scoped.
+  This is a deliberate divergence from vim, where `:set` is transient.
 - **Colorschemes** — `:colorscheme <name>` / `theme.name` over the bundled
   `dark`, `light`, `tokyonight`, `catppuccin`, `gruvbox`, `nord`, `dracula`, and
   `onedark`

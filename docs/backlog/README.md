@@ -86,7 +86,3 @@ deletes its file and its line.
 
 - [Anvil cannot install anything on Windows](anvil-windows-install.md)
 - [Claims and paths only a real machine can check](real-machine-checks.md)
-
-## Docs and tooling
-
-- [Docs that claim things the code does not do](docs-false-claims.md)

@@ -127,7 +127,8 @@ tabstop = 2
 The `[options]` table carries every global `:set` option, keyed by its exact
 `:set` name — `options.scrolloff = 8` and `:set scrolloff=8` are the same knob.
 Running `:set` in the editor writes the resulting value back to the config file
-in place: comments, key order, and quoting all survive. A `:set` the editor
+in place. Other keys keep their comments and order; comments above or beside the
+rewritten key are lost, and CRLF line endings become LF. A `:set` the editor
 rejected writes nothing, and a query (`:set nu?`) writes nothing. Buffer-local
 options (`filetype`, `commentstring`, `readonly`, `modifiable`, `endofline`) are
 session-scoped and never persisted. `.editorconfig` and a file's own modeline
@@ -153,8 +154,7 @@ cargo test --workspace
 ```
 
 Each `hjkl-*` crate lives under `crates/<name>/` in this monorepo and ships
-independently to crates.io. `#![deny(missing_docs)]` is enforced on
-`hjkl-engine` — new public API needs rustdoc.
+independently to crates.io. New public API needs rustdoc.
 
 Performance budgets are defined in
 [`crates/hjkl-buffer/benches/budgets.rs`](crates/hjkl-buffer/benches/budgets.rs).

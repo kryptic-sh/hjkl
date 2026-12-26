@@ -49,7 +49,6 @@ a debugger, build with `CARGO_PROFILE_DEV_DEBUG=full`.
   - `cargo test --workspace`
   - `prettier --write` on any Markdown you touch.
 - New public API needs rustdoc and, where applicable, a `///` example.
-  `#![deny(missing_docs)]` is enforced on `hjkl-engine`.
 
 ## MSRV policy
 

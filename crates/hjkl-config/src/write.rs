@@ -1,19 +1,16 @@
-//! Surgical single-key TOML write-back, powered by `toml_edit`.
+//! Single-key TOML write-back, powered by `toml_edit`.
 //!
 //! Some settings (window/dock sizes, anything interactively resized) need to
-//! persist to the user's config file so they survive across sessions. A
-//! naive `write_default`-style "serialize the whole struct and overwrite the
-//! file" would blow away the user's comments and formatting on every
-//! resize — the config file is meant to stay human-owned. [`write_key_at`]
-//! instead edits exactly one key in place via `toml_edit`'s format-preserving
-//! document model: every other byte of the file (comments, blank lines,
-//! key order, quoting style) is left untouched.
+//! persist to the user's config file so they survive across sessions.
+//! Serializing the whole struct over the file would drop the user's comments
+//! and formatting, and the config file is meant to stay human-owned.
+//! [`write_key_at`] instead edits one key in `toml_edit`'s document model:
+//! other keys keep their comments and order. Comments above or
+//! beside the rewritten key are lost, its value is written in the default
+//! style, and CRLF line endings become LF.
 //!
 //! Missing parent tables are created as needed; a missing file is created
-//! fresh with just the one key. Never call [`write_default`](crate::write_default)
-//! and this function on the same file expecting both to coexist gracefully —
-//! `write_default` is a full-overwrite tool for scaffolding, this is a
-//! targeted patch tool for runtime persistence.
+//! fresh with just the one key.
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -239,7 +236,11 @@ fn reported_at(err: ConfigError, path: &Path) -> ConfigError {
 // ---------------------------------------------------------------------------
 
 /// Set `dotted_path` (e.g. `"explorer.width"`) to `value` in the TOML file at
-/// `path`, preserving every other byte of the file.
+/// `path`.
+///
+/// Other keys keep their comments and order. Comments above or beside
+/// a rewritten key are lost, its value is written in the default style, and
+/// CRLF line endings become LF.
 ///
 /// - `dotted_path` is split on `.`; all segments but the last are treated as
 ///   (and created as, if missing) tables. A dotted path with no `.` sets a

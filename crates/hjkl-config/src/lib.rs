@@ -1,7 +1,7 @@
 //! Shared TOML config loader for hjkl-based apps.
 //!
 //! Apps implement [`AppConfig`] on their config struct and call [`load`]
-//! to read it from the platform's XDG config directory. Missing files
+//! to read it from the XDG config directory. Missing files
 //! return `Default::default()` paired with [`ConfigSource::Defaults`] —
 //! no file is ever auto-created.
 //!
