@@ -85,7 +85,7 @@ fn scriptin_replay_ihello_esc_inserts_text_and_returns_to_normal() {
 #[test]
 fn app_new_no_file() {
     let app = App::new(None, false, None, None).unwrap();
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
     assert!(!app.active().is_new_file);
     assert!(app.active().filename.is_none());
     assert!(!app.active_editor().is_readonly());
@@ -103,7 +103,7 @@ fn app_new_not_found_sets_is_new_file() {
     let _ = std::fs::remove_file(&path);
     let app = App::new(Some(path), false, None, None).unwrap();
     assert!(app.active().is_new_file);
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn ex_goto_line_100_via_command_field_keys() {
 fn do_save_readonly_blocked() {
     let mut app = App::new(None, true, None, None).unwrap();
     app.active_mut().filename = Some(tmp_path("hjkl_phase5_ro_test.txt"));
-    app.do_save(None);
+    app.do_save(None, false);
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(
         msg.contains("E45"),
@@ -234,7 +234,7 @@ fn do_save_readonly_blocked() {
 #[test]
 fn do_save_no_filename_e32() {
     let mut app = App::new(None, false, None, None).unwrap();
-    app.do_save(None);
+    app.do_save(None, false);
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(msg.contains("E32"), "expected E32, got: {msg}");
 }
@@ -1183,7 +1183,7 @@ fn readonly_w_force_overrides_e45() {
     let mut app = App::new(Some(file), true, None, None).unwrap();
     assert!(app.active_editor().is_readonly());
     // `:write!` must succeed despite readonly.
-    let saved = app.do_save_force(None, true);
+    let saved = app.do_save(None, true);
     assert!(saved, ":w! must succeed on a readonly buffer");
 }
 
@@ -1197,7 +1197,7 @@ fn readonly_w_different_path_succeeds() {
     let mut app = App::new(Some(file), true, None, None).unwrap();
     assert!(app.active_editor().is_readonly());
     // `:w othername` must write without E45.
-    let saved = app.do_save(Some(other.clone()));
+    let saved = app.do_save(Some(other.clone()), false);
     assert!(
         saved,
         ":w to a different path must succeed even on a readonly buffer"

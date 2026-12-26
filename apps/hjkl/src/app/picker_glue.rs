@@ -51,6 +51,10 @@ impl App {
             .filter(|&idx| !self.slot_is_special(idx))
             .map(|idx| &self.slots[idx])
             .collect();
+        let modified: std::collections::HashSet<u64> = (0..self.slots.len())
+            .filter(|&idx| self.is_dirty(idx))
+            .map(|idx| self.slots[idx].buffer_id)
+            .collect();
         let source = Box::new(crate::picker::BufferSource::new(
             &real_slots,
             |s| {
@@ -60,7 +64,7 @@ impl App {
                     .unwrap_or("[No Name]")
                     .to_owned()
             },
-            |s| s.dirty,
+            |s| modified.contains(&s.buffer_id),
             |s| snapshot_buffer_window(s.buffer()).0,
             |s| s.filename.clone(),
             |s| snapshot_buffer_window(s.buffer()).1,
@@ -735,9 +739,7 @@ fn build_scratch_slot(
     settings.apply_options(&opts);
     config.options.apply_to_settings(&mut settings);
 
-    let mut slot = BufferSlot::new(buffer_id, buffer, settings);
-    slot.snapshot_saved();
-    Ok(slot)
+    Ok(BufferSlot::new(buffer_id, buffer, settings))
 }
 
 impl App {

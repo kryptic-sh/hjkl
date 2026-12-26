@@ -11,7 +11,7 @@ use hjkl_keymap::Keymap;
 use hjkl_vim::VimEditorExt;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// How long the animated start screen stays up when nothing is typed.
 ///
@@ -33,6 +33,7 @@ mod confirm_substitute;
 pub mod count_prefix;
 mod diff;
 pub mod diff_mode;
+mod disk_baseline;
 mod dispatch;
 pub mod dock;
 mod engine_actions;
@@ -387,7 +388,6 @@ pub struct App {
     /// `App::frame_is_time_animated`), so a purely idle poll with no state
     /// change skips the terminal redraw entirely, then clears the flag.
     pub(crate) needs_draw: bool,
-    pub last_signature_us: u128,
     /// `(buffer_id, viewport top_row, viewport height, content dirty_gen)` at
     /// the last syntax recompute driven by `sync_after_engine_mutation`. Lets
     /// that hot path skip the tree-sitter viewport query on a pure cursor move
@@ -877,8 +877,7 @@ pub fn build_slot(
 ) -> Result<BufferSlot, String> {
     let mut buffer = View::new();
     let mut is_new_file = false;
-    let mut disk_mtime: Option<SystemTime> = None;
-    let mut disk_len: Option<u64> = None;
+    let mut disk = None;
     // Retained for modeline scanning after the buffer is seeded.
     let mut file_content: Option<String> = None;
     // Vim `'endofline'`: derived from the bytes read, so `:w` can round-trip a
@@ -899,10 +898,7 @@ pub fn build_slot(
         match read {
             Ok(content) => {
                 // Snapshot disk metadata right after a successful read.
-                if let Ok(meta) = std::fs::metadata(p) {
-                    disk_mtime = meta.modified().ok();
-                    disk_len = Some(meta.len());
-                }
+                disk = disk_baseline::DiskBaseline::record(p, p);
                 eol = crate::save::EolState::from_loaded(&content);
                 let stripped = content.strip_suffix('\n').unwrap_or(&content);
                 BufferEdit::replace_all(&mut buffer, stripped);
@@ -1042,12 +1038,12 @@ pub fn build_slot(
     let mut slot = BufferSlot {
         filename: path,
         is_new_file,
-        disk_mtime,
-        disk_len,
+        disk,
         swap_path,
         eol,
         ..BufferSlot::new(buffer_id, buffer, settings)
     };
+    // Again: `eol` came after `new` recorded the saved state.
     slot.snapshot_saved();
     // Auto-readonly for files that exist but aren't writable by the current user.
     if let Some(ref p) = slot.filename
@@ -1853,6 +1849,35 @@ impl App {
         self.sync_after_engine_mutation_inner(false);
     }
 
+    /// `'fixendofline'` in force for slot `idx`: the focused window's editor
+    /// holds the live value of the slot it shows.
+    pub(crate) fn slot_fixendofline(&self, idx: usize) -> bool {
+        if idx == self.focused_slot_idx() {
+            self.active_editor().settings().fixendofline
+        } else {
+            self.slots[idx].settings().fixendofline
+        }
+    }
+
+    /// Whether slot `idx` is modified.
+    pub(crate) fn is_dirty(&self, idx: usize) -> bool {
+        self.slots[idx].is_dirty_given(self.slot_fixendofline(idx))
+    }
+
+    /// [`Self::is_dirty`] of the focused buffer.
+    pub(crate) fn active_is_dirty(&self) -> bool {
+        self.is_dirty(self.focused_slot_idx())
+    }
+
+    /// After an edit in the focused window: `[New File]` ends with the first
+    /// change.
+    pub(crate) fn note_edit(&mut self) {
+        let slot = self.focused_slot_idx();
+        if self.is_dirty(slot) {
+            self.slots[slot].is_new_file = false;
+        }
+    }
+
     /// Like [`sync_after_engine_mutation`] but defers the syntax recompute to
     /// the event loop's `pending_recompute` flush (one query per drawn frame)
     /// instead of running it synchronously. Used by the mouse handlers: a fast
@@ -1880,11 +1905,7 @@ impl App {
         self.active_editor_mut().emit_cursor_shape_if_changed();
         self.sync_viewport_from_editor();
         if self.active_editor_mut().take_dirty() {
-            let elapsed = self.active_mut().refresh_dirty_against_saved();
-            self.last_signature_us = elapsed;
-            if self.active().dirty {
-                self.active_mut().is_new_file = false;
-            }
+            self.note_edit();
         }
         let buffer_id = self.active().buffer_id;
         let content_reset = self.active_editor_mut().take_content_reset();
@@ -1945,15 +1966,15 @@ impl App {
     /// Drain the content-reset/edit queue produced by a direct
     /// `Editor::set_content()` mutation — used by the nvim-api
     /// `nvim_buf_set_lines` / `nvim_buf_set_text` handlers — and feed it
-    /// through the same syntax + LSP + dirty-refresh pipeline the keystroke
+    /// through the same syntax + LSP pipeline the keystroke
     /// (`sync_after_engine_mutation`) and ex-command paths use.
     ///
     /// `set_content()` followed by the nvim-api `settle()` helper alone only
     /// reconciles window editors and flushes a pending recompute; neither
     /// drains `take_content_edits`/`take_content_reset`. Without this, a
-    /// buffer mutated via `nvim_buf_set_lines`/`nvim_buf_set_text` got no
-    /// `textDocument/didChange`, kept a stale tree-sitter tree (the parser
-    /// never saw the edit), and never refreshed its dirty flag (audit R2,
+    /// buffer mutated via `nvim_buf_set_lines`/`nvim_buf_set_text` gets no
+    /// `textDocument/didChange`, keeps a stale tree-sitter tree (the parser
+    /// never sees the edit), and keeps its `[New File]` mark (audit R2,
     /// fix 1).
     ///
     /// `slot_idx` need not be the focused slot: `nvim_buf_set_lines` /
@@ -1974,11 +1995,8 @@ impl App {
             self.shift_syntax_spans_for_slot(slot_idx, &edits);
         }
         self.lsp_notify_change_for_slot(slot_idx, &edits);
-        if self.slots[slot_idx].take_dirty() {
-            self.slots[slot_idx].refresh_dirty_against_saved();
-            if self.slots[slot_idx].dirty {
-                self.slots[slot_idx].is_new_file = false;
-            }
+        if self.slots[slot_idx].take_dirty() && self.is_dirty(slot_idx) {
+            self.slots[slot_idx].is_new_file = false;
         }
         self.pending_recompute = true;
     }
@@ -2254,7 +2272,7 @@ impl App {
                     // Dismiss the "formatting…" toast.
                     self.bus.clear_active();
 
-                    // Propagate dirty/syntax/LSP state — same as the old sync path.
+                    // Propagate syntax/LSP state — same as the old sync path.
                     // Only do this when the formatted slot is the active one,
                     // otherwise we'd pollute the active editor's syntax state.
                     let active_bid = self.active().buffer_id;
@@ -2466,7 +2484,6 @@ impl App {
             pending_recompute: true,
             // First frame must draw — the loop's gate starts dirty.
             needs_draw: true,
-            last_signature_us: 0,
             last_synced_syntax_view: None,
             config: hjkl_app::config::Config::default(),
             swap_root,

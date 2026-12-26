@@ -27,7 +27,7 @@ fn wq_no_filename_does_not_exit() {
     // fails with E32 and the user would lose their work otherwise.
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "unsaved work");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("wq");
     assert!(!app.exit_requested, "wq must not exit when save fails");
     let msg = app.bus.last_body_or_empty().to_string();

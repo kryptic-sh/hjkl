@@ -27,10 +27,6 @@ deletes its file and its line.
 - [A Windows paste keeps CRLF](windows-clipboard-crlf.md)
 - [YAML `run:` blocks are not folded or highlighted](yaml-injections.md)
 
-## Next
-
-- [`:wqall!` can lose changes, and `:xa` writes one buffer](write-all-quit.md)
-
 ## Editor and vim behaviour
 
 - [Colour depth for the editor, on `capr`](colour-depth-capr.md)

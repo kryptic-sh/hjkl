@@ -66,9 +66,9 @@ pub struct Buffer {
     pub(crate) fold_gen: u64,
     /// Cached `rope.to_string()` keyed by the `dirty_gen` at build time.
     /// Multiple per-tick consumers (syntax submit, LSP notify, git
-    /// signature, dirty hash) all need the joined document; rebuilding
-    /// per consumer was ~4× the line-clone + alloc cost per keystroke
-    /// on a 400-line file (visible as insert-mode lag).
+    /// signature) all need the joined document; rebuilding per consumer
+    /// was ~4× the line-clone + alloc cost per keystroke on a 400-line
+    /// file (visible as insert-mode lag).
     pub(crate) cached_joined: Option<(u64, std::sync::Arc<String>)>,
     /// Cached canonical byte length keyed by `dirty_gen` at compute time.
     /// `Rope::len_bytes()` is O(1) but holding the cache avoids even that

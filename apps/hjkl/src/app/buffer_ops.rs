@@ -3,6 +3,7 @@ use hjkl_engine::{Host, MarkJump, Settings};
 use hjkl_vim::VimEditorExt;
 use std::path::PathBuf;
 
+use super::disk_baseline::DiskBaseline;
 use super::{App, DiskState, STATUS_LINE_HEIGHT};
 
 impl App {
@@ -35,17 +36,13 @@ impl App {
         slot.view = View::new();
         slot.settings = Settings::default();
         slot.filename = None;
-        slot.dirty = false;
         slot.is_new_file = false;
         slot.is_untracked = false;
         slot.diag_signs.clear();
         slot.git_signs.clear();
         slot.last_git_dirty_gen = None;
         slot.git_repo_present = None; // re-probe on next edit
-        slot.saved_hash = 0;
-        slot.saved_len = 0;
-        slot.disk_mtime = None;
-        slot.disk_len = None;
+        slot.disk = None;
         slot.disk_state = DiskState::Synced;
         slot.snapshot_saved();
     }
@@ -97,11 +94,16 @@ impl App {
         let canonical = std::fs::canonicalize(&filename).unwrap_or(filename);
         let content = self.slots[idx].buffer().as_string();
         let content_hash = hjkl_app::filestate::content_hash(&content);
-        // `disk_len`/`disk_mtime` were refreshed from the file just written on
-        // the save-Ok path; they're the authoritative identity fields here.
-        let file_size = self.slots[idx].disk_len.unwrap_or(content.len() as u64);
+        // `disk` was recorded from the file just written on the save-Ok path;
+        // it is the authoritative identity here.
+        let file_size = self.slots[idx]
+            .disk
+            .as_ref()
+            .map_or(content.len() as u64, DiskBaseline::len);
         let file_mtime_unix_ms = self.slots[idx]
-            .disk_mtime
+            .disk
+            .as_ref()
+            .and_then(DiskBaseline::mtime)
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64);
         let (tree, _current_seq) = self.slots[idx].buffer().undo_to_serializable();
@@ -277,7 +279,7 @@ impl App {
     /// to an empty unnamed scratch buffer (vim parity for `:bd` on the
     /// only buffer leaving an empty editor instead of quitting).
     pub(crate) fn buffer_delete(&mut self, force: bool) {
-        if !force && self.active().dirty {
+        if !force && self.active_is_dirty() {
             self.bus
                 .error("E89: No write since last change (add ! to override)");
             return;
@@ -359,7 +361,7 @@ impl App {
     /// and jumplists are explicitly discarded before replacement, ensuring
     /// no state leaks into the new session.
     pub(crate) fn buffer_wipe(&mut self, force: bool) {
-        if !force && self.active().dirty {
+        if !force && self.active_is_dirty() {
             self.bus
                 .error("E89: No write since last change (add ! to override)");
             return;
@@ -454,7 +456,7 @@ impl App {
                 continue;
             }
             let active = if i == active_slot { '%' } else { ' ' };
-            let modf = if slot.dirty { '+' } else { ' ' };
+            let modf = if self.is_dirty(i) { '+' } else { ' ' };
             let name = slot
                 .filename
                 .as_ref()
@@ -511,11 +513,7 @@ impl App {
     /// Set the filename for the slot with `buffer_id == id`.
     pub(crate) fn nvim_set_buffer_name(&mut self, id: u64, name: &str) {
         if let Some(slot) = self.slots.iter_mut().find(|s| s.buffer_id == id) {
-            slot.filename = if name.is_empty() {
-                None
-            } else {
-                Some(PathBuf::from(name))
-            };
+            slot.filename = (!name.is_empty()).then(|| PathBuf::from(name));
         }
     }
 
@@ -572,9 +570,8 @@ impl App {
         // search/change-bank Arcs and the viewport are wired onto the
         // window editor whenever this slot is first shown in a window
         // (`reconcile_window_editors` / `make_view_editor`), not here.
-        let mut slot = BufferSlot::new(buffer_id, View::new(), Settings::default());
-        slot.snapshot_saved();
-        self.slots.push(slot);
+        self.slots
+            .push(BufferSlot::new(buffer_id, View::new(), Settings::default()));
         buffer_id
     }
 

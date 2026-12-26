@@ -8,6 +8,11 @@ this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- `move_atomic` across filesystems keeps each file's modification time, as a
+  move within one does.
+
 ## [0.45.0] - 2026-11-04
 
 ### Added

@@ -370,7 +370,7 @@ fn move_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// True when `a` and `b` resolve to the same existing file — e.g. a pure
 /// case-change rename on a case-insensitive filesystem, where the destination
 /// "exists" but IS the source. Both sides must exist for a `true`.
-fn is_same_file(a: &Path, b: &Path) -> bool {
+pub(super) fn is_same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(ca), Ok(cb)) => ca == cb,
         _ => false,

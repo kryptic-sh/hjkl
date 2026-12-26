@@ -16,11 +16,12 @@ pub enum ExEffect {
     },
     /// Nothing happened (empty input or no-op effect).
     None,
-    /// Save the current buffer to the current filename.
-    Save,
+    /// Save the current buffer to the current filename. `force = true` when
+    /// `!` was given.
+    Save { force: bool },
     /// Save to a specific path (`:w <path>`). The caller updates its
-    /// `filename` field so future `:w` writes there.
-    SaveAs(String),
+    /// `filename` field so future `:w` writes there. `force` as for `Save`.
+    SaveAs { path: String, force: bool },
     /// Quit (`:q`, `:q!`, `:wq`, `:x`).
     Quit { force: bool, save: bool },
     /// Unknown command — caller should surface as an error toast.

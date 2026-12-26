@@ -194,7 +194,7 @@ impl App {
         if self.refuse_without_shell() || self.refuse_unreadable_name() {
             return;
         }
-        if self.active().dirty {
+        if self.active_is_dirty() {
             self.bus.warn("save the buffer before staging (:w)");
             return;
         }
@@ -244,7 +244,7 @@ impl App {
         if self.refuse_without_shell() || self.refuse_unreadable_name() {
             return;
         }
-        if self.active().dirty {
+        if self.active_is_dirty() {
             self.bus.warn("save the buffer before reverting (:w)");
             return;
         }

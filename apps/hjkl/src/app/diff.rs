@@ -103,11 +103,10 @@ impl App {
                 modifiable: false,
                 ..Settings::default()
             };
-            let mut slot = super::BufferSlot::new(buffer_id, view, settings);
-            // Mark clean so `:q` doesn't trip the unsaved-changes guard and no
-            // swap is written for this transient view.
-            slot.snapshot_saved();
-            self.slots.push(slot);
+            // Starts unmodified, so `:q` does not trip on it and no swap is
+            // written for this transient view.
+            self.slots
+                .push(super::BufferSlot::new(buffer_id, view, settings));
             self.slots.len() - 1
         };
 

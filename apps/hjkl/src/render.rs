@@ -253,7 +253,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
         .unwrap_or_default();
 
     // Dirty marker content.
-    let dirty_content = if app.active().dirty { " ● " } else { "" };
+    let dirty_content = if app.active_is_dirty() { " ● " } else { "" };
 
     // Compute available chars for filename:
     // total = left_fixed + " " + name + suffix + " " + dirty + search + diag + loading + pos + pct
@@ -292,7 +292,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     bar.left.push(filename_segment(&filename, &suffix, &theme));
 
     // ── Left-side extras (dirty, search, diag, loading) go as left segments ─
-    if let Some(seg) = dirty_segment(app.active().dirty, &theme) {
+    if let Some(seg) = dirty_segment(app.active_is_dirty(), &theme) {
         bar.left.push(seg);
     }
 
@@ -2291,7 +2291,7 @@ fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
             let tab_dirty = layout_tab.layout.leaves().iter().any(|&wid| {
                 app.windows[wid]
                     .as_ref()
-                    .is_some_and(|w| app.slots()[w.slot].dirty)
+                    .is_some_and(|w| app.is_dirty(w.slot))
             });
             if let Some(t) = tab_bar.tabs.last_mut() {
                 t.dirty = tab_dirty;
@@ -2363,7 +2363,7 @@ fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
                 .and_then(|p| p.file_name())
                 .and_then(|n| n.to_str())
                 .unwrap_or("[No Name]");
-            let label = if slot.dirty {
+            let label = if app.is_dirty(i) {
                 format!(" {}+ {} ", base_name, crate::app::TAB_CLOSE_GLYPH)
             } else {
                 format!(" {} {} ", base_name, crate::app::TAB_CLOSE_GLYPH)

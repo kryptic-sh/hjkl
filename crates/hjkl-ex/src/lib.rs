@@ -334,7 +334,10 @@ mod tests {
     fn dispatch_w_returns_save() {
         let reg = default_registry::<DefaultHost>();
         let mut editor = make_editor();
-        assert_eq!(try_dispatch(&reg, &mut editor, "w"), Some(ExEffect::Save));
+        assert_eq!(
+            try_dispatch(&reg, &mut editor, "w"),
+            Some(ExEffect::Save { force: false })
+        );
     }
 
     #[test]
@@ -343,7 +346,7 @@ mod tests {
         let mut editor = make_editor();
         assert_eq!(
             try_dispatch(&reg, &mut editor, "write"),
-            Some(ExEffect::Save)
+            Some(ExEffect::Save { force: false })
         );
     }
 
@@ -353,14 +356,23 @@ mod tests {
         let reg = default_registry::<DefaultHost>();
         let mut editor = make_editor();
         let result = try_dispatch(&reg, &mut editor, "w /tmp/foo.txt");
-        assert_eq!(result, Some(ExEffect::SaveAs("/tmp/foo.txt".into())));
+        assert_eq!(
+            result,
+            Some(ExEffect::SaveAs {
+                path: "/tmp/foo.txt".into(),
+                force: false
+            })
+        );
     }
 
     #[test]
     fn dispatch_wa_returns_save() {
         let reg = default_registry::<DefaultHost>();
         let mut editor = make_editor();
-        assert_eq!(try_dispatch(&reg, &mut editor, "wa"), Some(ExEffect::Save));
+        assert_eq!(
+            try_dispatch(&reg, &mut editor, "wa"),
+            Some(ExEffect::Save { force: false })
+        );
     }
 
     #[test]
@@ -369,7 +381,7 @@ mod tests {
         let mut editor = make_editor();
         assert_eq!(
             try_dispatch(&reg, &mut editor, "wall"),
-            Some(ExEffect::Save)
+            Some(ExEffect::Save { force: false })
         );
     }
 
@@ -1003,7 +1015,10 @@ mod tests {
         let mut editor = make_editor();
         assert_eq!(
             try_dispatch(&reg, &mut editor, "write foo.txt"),
-            Some(ExEffect::SaveAs("foo.txt".into()))
+            Some(ExEffect::SaveAs {
+                path: "foo.txt".into(),
+                force: false
+            })
         );
     }
 

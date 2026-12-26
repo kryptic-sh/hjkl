@@ -178,14 +178,14 @@ fn dispatch(
                 ExEffect::Error(msg) | ExEffect::Unknown(msg) => {
                     error_resp(id, ERR_EX_COMMAND, &msg)
                 }
-                ExEffect::Save => {
+                ExEffect::Save { .. } => {
                     if let Err(e) = write_buffer(editor, current_filename, *eol) {
                         error_resp(id, ERR_EX_COMMAND, &e)
                     } else {
                         success(id, Value::Null)
                     }
                 }
-                ExEffect::SaveAs(path_str) => {
+                ExEffect::SaveAs { path: path_str, .. } => {
                     let new_path = PathBuf::from(&path_str);
                     if let Err(e) = write_buffer(editor, &Some(new_path.clone()), *eol) {
                         error_resp(id, ERR_EX_COMMAND, &e)

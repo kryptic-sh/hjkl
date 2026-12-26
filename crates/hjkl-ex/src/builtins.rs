@@ -42,11 +42,27 @@ fn write_handler<H: Host>(
     args: &str,
     _range: Option<LineRange>,
 ) -> Option<ExEffect> {
+    Some(write_effect(args, false))
+}
+
+/// `:w!` / `:write!`.
+fn write_force_handler<H: Host>(
+    _editor: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    args: &str,
+    _range: Option<LineRange>,
+) -> Option<ExEffect> {
+    Some(write_effect(args, true))
+}
+
+fn write_effect(args: &str, force: bool) -> ExEffect {
     let path = args.trim();
     if path.is_empty() {
-        Some(ExEffect::Save)
+        ExEffect::Save { force }
     } else {
-        Some(ExEffect::SaveAs(path.to_string()))
+        ExEffect::SaveAs {
+            path: path.to_string(),
+            force,
+        }
     }
 }
 
@@ -287,7 +303,16 @@ fn wall_handler<H: Host>(
     _args: &str,
     _range: Option<LineRange>,
 ) -> Option<ExEffect> {
-    Some(ExEffect::Save)
+    Some(ExEffect::Save { force: false })
+}
+
+/// `:wa!` / `:wall!`.
+fn wall_force_handler<H: Host>(
+    _editor: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    _args: &str,
+    _range: Option<LineRange>,
+) -> Option<ExEffect> {
+    Some(ExEffect::Save { force: true })
 }
 
 // ---- wq / x ----------------------------------------------------------------
@@ -1546,6 +1571,16 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
         run: write_handler::<H>,
     });
 
+    // `:write!` / `:w!` — `min_prefix` keeps a shorter prefix on the form
+    // without `!`
+    reg.add(ExCommand {
+        name: "write!",
+        aliases: &["w!"],
+        arg_kind: ArgKind::Path,
+        min_prefix: 6,
+        run: write_force_handler::<H>,
+    });
+
     // `:wall` / `:wa`
     reg.add(ExCommand {
         name: "wall",
@@ -1553,6 +1588,15 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
         arg_kind: ArgKind::None,
         min_prefix: 2,
         run: wall_handler::<H>,
+    });
+
+    // `:wall!` / `:wa!` — `min_prefix` keeps `:wal` resolving to `:wall`
+    reg.add(ExCommand {
+        name: "wall!",
+        aliases: &["wa!"],
+        arg_kind: ArgKind::None,
+        min_prefix: 5,
+        run: wall_force_handler::<H>,
     });
 
     // `:wq`  (min_prefix=2 so `:w` still resolves to `:write`)
@@ -1576,7 +1620,7 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
     // `:x`  (exact alias for wq)
     reg.add(ExCommand {
         name: "x",
-        aliases: &[],
+        aliases: &["xi", "xit"],
         arg_kind: ArgKind::None,
         min_prefix: 1,
         run: wq_handler::<H>,
@@ -1585,7 +1629,7 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
     // `:x!`
     reg.add(ExCommand {
         name: "x!",
-        aliases: &[],
+        aliases: &["xi!", "xit!"],
         arg_kind: ArgKind::None,
         min_prefix: 2,
         run: wq_force_handler::<H>,
@@ -1600,12 +1644,13 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
         run: wqall_handler::<H>,
     });
 
-    // `:wqall!` / `:wqa!`
+    // `:wqall!` / `:wqa!` — `min_prefix` keeps a shorter prefix on the
+    // form without `!`
     reg.add(ExCommand {
         name: "wqall!",
         aliases: &["wqa!"],
         arg_kind: ArgKind::None,
-        min_prefix: 4,
+        min_prefix: 5,
         run: wqall_handler::<H>,
     });
 
@@ -1618,12 +1663,13 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
         run: wqall_handler::<H>,
     });
 
-    // `:xall!` / `:xa!`
+    // `:xall!` / `:xa!` — `min_prefix` keeps a shorter prefix on the
+    // form without `!`
     reg.add(ExCommand {
         name: "xall!",
         aliases: &["xa!"],
         arg_kind: ArgKind::None,
-        min_prefix: 3,
+        min_prefix: 5,
         run: wqall_handler::<H>,
     });
 
@@ -3774,14 +3820,20 @@ mod tests {
     fn write_handler_no_args_returns_save() {
         let mut ed = make_editor();
         let result = write_handler(&mut ed, "", None);
-        assert_eq!(result, Some(ExEffect::Save));
+        assert_eq!(result, Some(ExEffect::Save { force: false }));
     }
 
     #[test]
     fn write_handler_with_path_returns_save_as() {
         let mut ed = make_editor();
         let result = write_handler(&mut ed, "  /tmp/test.txt  ", None);
-        assert_eq!(result, Some(ExEffect::SaveAs("/tmp/test.txt".to_string())));
+        assert_eq!(
+            result,
+            Some(ExEffect::SaveAs {
+                path: "/tmp/test.txt".to_string(),
+                force: false
+            })
+        );
     }
 
     #[test]
@@ -3789,7 +3841,23 @@ mod tests {
         let mut ed = make_editor();
         let result = write_handler(&mut ed, "   ", None);
         // trim() → empty → Save
-        assert_eq!(result, Some(ExEffect::Save));
+        assert_eq!(result, Some(ExEffect::Save { force: false }));
+    }
+
+    #[test]
+    fn write_force_handler_marks_both_effects_forced() {
+        let mut ed = make_editor();
+        assert_eq!(
+            write_force_handler(&mut ed, "", None),
+            Some(ExEffect::Save { force: true })
+        );
+        assert_eq!(
+            write_force_handler(&mut ed, "out.txt", None),
+            Some(ExEffect::SaveAs {
+                path: "out.txt".to_string(),
+                force: true
+            })
+        );
     }
 
     // ── wall_handler ─────────────────────────────────────────────────────────
@@ -3798,7 +3866,7 @@ mod tests {
     fn wall_handler_returns_save() {
         let mut ed = make_editor();
         let result = wall_handler(&mut ed, "", None);
-        assert_eq!(result, Some(ExEffect::Save));
+        assert_eq!(result, Some(ExEffect::Save { force: false }));
     }
 
     // ── edit_handler ─────────────────────────────────────────────────────────

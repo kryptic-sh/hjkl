@@ -742,7 +742,7 @@ fn colon_q_quits_when_last() {
     // :q with a single window and clean buffer should exit the app.
     let mut app = App::new(None, false, None, None).unwrap();
     assert_eq!(app.layout().leaves().len(), 1);
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
 
     app.dispatch_ex("q");
 

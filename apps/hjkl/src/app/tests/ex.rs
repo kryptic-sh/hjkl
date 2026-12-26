@@ -10,9 +10,9 @@ fn colon_write_blocked_by_disk_state_guard_without_bang() {
     let path = std::env::temp_dir().join("hjkl_write_no_bang_guard.txt");
     std::fs::write(&path, "original\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    // Mark disk changed without reloading buffer, then dirty the buffer.
-    app.active_mut().disk_state = DiskState::ChangedOnDisk;
-    app.active_mut().dirty = true;
+    // Change the file without reloading the buffer, then dirty the buffer.
+    write_and_wait(&path, "theirs\n");
+    edit_focused(&mut app);
     seed_buffer(&mut app, "edited\n");
     // :write without bang must refuse.
     app.dispatch_ex("write");
@@ -24,7 +24,7 @@ fn colon_write_blocked_by_disk_state_guard_without_bang() {
     // File on disk must be unchanged.
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
-        on_disk, "original\n",
+        on_disk, "theirs\n",
         "disk must be unchanged after blocked :w"
     );
     let _ = std::fs::remove_file(&path);
@@ -35,9 +35,11 @@ fn colon_write_bang_overrides_disk_state_guard() {
     let path = std::env::temp_dir().join("hjkl_write_bang_guard.txt");
     std::fs::write(&path, "original\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_mut().disk_state = DiskState::ChangedOnDisk;
-    app.active_mut().dirty = true;
+    write_and_wait(&path, "theirs\n");
+    edit_focused(&mut app);
     seed_buffer(&mut app, "edited\n");
+    app.checktime_all();
+    assert_eq!(app.active().disk_state, DiskState::ChangedOnDisk);
     // :write! must force-save.
     app.dispatch_ex("write!");
     let msg = app.bus.last_body_or_empty().to_string();
@@ -137,7 +139,7 @@ fn edit_blocks_dirty_buffer_without_force() {
     let path = std::env::temp_dir().join("hjkl_edit_dirty_block.txt");
     std::fs::write(&path, "orig\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("e %");
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(msg.contains("E37"), "expected E37, got: {msg}");
@@ -149,13 +151,13 @@ fn edit_force_reloads_dirty_buffer() {
     let path = std::env::temp_dir().join("hjkl_edit_force.txt");
     std::fs::write(&path, "disk\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("e!");
     assert_eq!(
         rope_to_lines_vec(&app.active_editor().buffer().rope()),
         vec!["disk".to_string()]
     );
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -164,20 +166,14 @@ fn undo_to_saved_state_clears_dirty() {
     let path = std::env::temp_dir().join("hjkl_undo_clears_dirty.txt");
     std::fs::write(&path, "alpha\nbravo\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
     hjkl_vim_tui::handle_key(app.active_editor_mut(), &key(KeyCode::Char('i')));
     hjkl_vim_tui::handle_key(app.active_editor_mut(), &key(KeyCode::Char('X')));
-    if app.active_editor_mut().take_dirty() {
-        app.active_mut().refresh_dirty_against_saved();
-    }
-    assert!(app.active().dirty, "edit should mark dirty");
+    assert!(app.active_is_dirty(), "edit should mark dirty");
     hjkl_vim_tui::handle_key(app.active_editor_mut(), &key(KeyCode::Esc));
     hjkl_vim_tui::handle_key(app.active_editor_mut(), &key(KeyCode::Char('u')));
-    if app.active_editor_mut().take_dirty() {
-        app.active_mut().refresh_dirty_against_saved();
-    }
     assert!(
-        !app.active().dirty,
+        !app.active_is_dirty(),
         "undo to saved state should clear dirty"
     );
     let _ = std::fs::remove_file(&path);
@@ -293,12 +289,12 @@ fn edit_other_open_path_does_not_block_on_dirty() {
     std::fs::write(&path_a, "a\n").unwrap();
     std::fs::write(&path_b, "b\n").unwrap();
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     // Switching to a *different* file must not be gated on the
     // current slot's dirty flag — the slot isn't being destroyed.
     app.dispatch_ex(&format!("e {}", path_b.display()));
     assert_eq!(app.active_index(), 1);
-    assert!(app.slots[0].dirty, "slot 0 should remain dirty");
+    assert!(app.is_dirty(0), "slot 0 should remain dirty");
     let _ = std::fs::remove_file(&path_a);
     let _ = std::fs::remove_file(&path_b);
 }
@@ -344,7 +340,7 @@ fn bdelete_blocks_dirty_without_force() {
     std::fs::write(&path_b, "b\n").unwrap();
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display()));
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("bd");
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(msg.contains("E89"), "expected E89, got: {msg}");
@@ -361,7 +357,7 @@ fn bdelete_force_removes_dirty_slot() {
     std::fs::write(&path_b, "b\n").unwrap();
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display()));
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("bd!");
     assert_eq!(app.slots.len(), 1);
     assert_eq!(app.active_index(), 0);
@@ -550,7 +546,7 @@ fn bwipeout_blocks_dirty_without_force() {
     std::fs::write(&path_b, "b\n").unwrap();
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display()));
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("bw");
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(msg.contains("E89"), "expected E89, got: {msg}");
@@ -851,13 +847,13 @@ fn wa_writes_dirty_named_slots() {
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display()));
     // Mark both slots dirty with new content
-    app.slots[0].dirty = true;
+    edit_slot(&mut app, 0);
     BufferEdit::replace_all(app.slots[0].buffer_mut(), "edited a");
-    app.slots[1].dirty = true;
+    edit_slot(&mut app, 1);
     BufferEdit::replace_all(app.slots[1].buffer_mut(), "edited b");
     app.dispatch_ex("wa");
-    assert!(!app.slots[0].dirty, "slot 0 should be clean after :wa");
-    assert!(!app.slots[1].dirty, "slot 1 should be clean after :wa");
+    assert!(!app.is_dirty(0), "slot 0 should be clean after :wa");
+    assert!(!app.is_dirty(1), "slot 1 should be clean after :wa");
     let contents_a = std::fs::read_to_string(&path_a).unwrap_or_default();
     let contents_b = std::fs::read_to_string(&path_b).unwrap_or_default();
     assert!(
@@ -880,7 +876,7 @@ fn qa_blocks_when_any_slot_dirty() {
     std::fs::write(&path_b, "b\n").unwrap();
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display()));
-    app.slots[0].dirty = true;
+    edit_slot(&mut app, 0);
     app.dispatch_ex("qa");
     assert!(
         !app.exit_requested,
@@ -897,7 +893,7 @@ fn qa_force_exits_with_dirty() {
     let path_a = std::env::temp_dir().join("hjkl_phe_qa_force_a.txt");
     std::fs::write(&path_a, "a\n").unwrap();
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
-    app.slots[0].dirty = true;
+    edit_slot(&mut app, 0);
     app.dispatch_ex("qa!");
     assert!(app.exit_requested, ":qa! should exit even when dirty");
     let _ = std::fs::remove_file(&path_a);
@@ -913,9 +909,9 @@ fn qa_ignores_dirty_quickfix_slot() {
     app.handle_quickfix_command(QfCommand::Open);
     // Mark the quickfix scratch slot dirty — under the old is_explorer()
     // guard this would block :qa with E37.
-    for s in app.slots.iter_mut() {
-        if s.is_special() {
-            s.dirty = true;
+    for idx in 0..app.slots.len() {
+        if app.slots[idx].is_special() {
+            edit_slot(&mut app, idx);
         }
     }
     app.dispatch_ex("qa");
@@ -933,9 +929,9 @@ fn qa_ignores_dirty_cmdline_slot() {
     std::fs::write(&path, "a\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
     app.open_cmdline_window(CmdLineKind::Ex, None);
-    for s in app.slots.iter_mut() {
-        if s.is_special() {
-            s.dirty = true;
+    for idx in 0..app.slots.len() {
+        if app.slots[idx].is_special() {
+            edit_slot(&mut app, idx);
         }
     }
     app.dispatch_ex("qa");
@@ -1006,7 +1002,7 @@ fn q_on_multi_slot_closes_slot_not_app() {
 fn q_on_last_slot_quits_app() {
     let mut app = App::new(None, false, None, None).unwrap();
     assert_eq!(app.slots.len(), 1);
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
     app.dispatch_ex("q");
     assert!(app.exit_requested, "`:q` on clean last slot should exit");
 }
@@ -1021,7 +1017,7 @@ fn q_bang_force_quits_dirty_buffer_via_hjkl_ex() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "unsaved work");
     // Mark the buffer dirty so a plain `:q` would refuse with E37.
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("q!");
     assert!(
         app.exit_requested,
@@ -1044,7 +1040,7 @@ fn q_bang_force_quits_dirty_buffer_via_hjkl_ex() {
 fn ctrl_c_with_dirty_buffer_does_not_exit() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "unsaved work");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     let outcome = app.handle_keypress(ctrl_key('c'));
 
@@ -1065,7 +1061,7 @@ fn ctrl_c_with_dirty_buffer_does_not_exit() {
 #[test]
 fn ctrl_c_with_clean_buffers_exits_normally() {
     let mut app = App::new(None, false, None, None).unwrap();
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
 
     let outcome = app.handle_keypress(ctrl_key('c'));
 
@@ -1084,7 +1080,7 @@ fn ctrl_c_with_clean_buffers_exits_normally() {
 #[test]
 fn ctrl_c_ignores_dirty_explorer_scratch_buffer() {
     let mut app = App::new(None, false, None, None).unwrap();
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.active_mut().kind = crate::app::BufKind::Explorer;
 
     let outcome = app.handle_keypress(ctrl_key('c'));
@@ -1118,7 +1114,7 @@ fn checktime_reloads_clean_buffer_when_disk_changed() {
         vec!["new content"],
         "buffer should be reloaded from disk"
     );
-    assert!(!app.active().dirty, "reloaded buffer must not be dirty");
+    assert!(!app.active_is_dirty(), "reloaded buffer must not be dirty");
     assert_eq!(app.active().disk_state, DiskState::Synced);
     let _ = std::fs::remove_file(&path);
 }
@@ -1130,7 +1126,7 @@ fn checktime_marks_dirty_buffer_as_changed_on_disk_no_reload() {
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
 
     // Dirty the buffer without touching disk.
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     write_and_wait(&path, "changed on disk\n");
     app.checktime_all();
@@ -1138,7 +1134,7 @@ fn checktime_marks_dirty_buffer_as_changed_on_disk_no_reload() {
     // Buffer must NOT have changed.
     assert_eq!(
         rope_to_lines_vec(&app.active_editor().buffer().rope()),
-        vec!["original"],
+        vec!["+original"],
         "dirty buffer must not be reloaded"
     );
     assert_eq!(
@@ -1269,7 +1265,7 @@ fn fs_event_modified_reloads_clean_buffer() {
 
     assert!(reloaded, "a clean buffer must report a reload");
     assert_eq!(fsw_lines(&app, app.focused_slot_idx()), vec!["fresh"]);
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
     assert_eq!(app.active().disk_state, DiskState::Synced);
     let _ = std::fs::remove_file(&path);
 }
@@ -1291,7 +1287,7 @@ fn fs_event_rescan_reloads_clean_buffer() {
         "Rescan must re-check open slots and reload the changed file"
     );
     assert_eq!(fsw_lines(&app, app.focused_slot_idx()), vec!["fresh"]);
-    assert!(!app.active().dirty);
+    assert!(!app.active_is_dirty());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -1303,7 +1299,7 @@ fn fs_event_dirty_buffer_raises_prompt_no_reload() {
     let path = std::env::temp_dir().join("hjkl_fsw_dirty.txt");
     std::fs::write(&path, "original\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     write_and_wait(&path, "external\n");
     let needs_repaint = app.apply_fs_events(vec![hjkl_fs_watch::FsEvent::Modified(path.clone())]);
@@ -1313,7 +1309,7 @@ fn fs_event_dirty_buffer_raises_prompt_no_reload() {
         app.pending_disk_change.is_some(),
         "focused dirty buffer must raise the keep/reload/diff prompt"
     );
-    assert_eq!(fsw_lines(&app, app.focused_slot_idx()), vec!["original"]);
+    assert_eq!(fsw_lines(&app, app.focused_slot_idx()), vec!["+original"]);
     assert_eq!(app.active().disk_state, DiskState::ChangedOnDisk);
     let _ = std::fs::remove_file(&path);
 }
@@ -1866,7 +1862,7 @@ fn colon_bd_via_hjkl_ex_clears_sole_buffer() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "some content");
     // Mark clean so buffer_delete doesn't refuse.
-    app.active_mut().dirty = false;
+    app.active_mut().snapshot_saved();
     app.dispatch_ex("bd");
     let lines = rope_to_lines_vec(&app.active_editor().buffer().rope());
     // After :bd on the last slot the buffer is reset to empty unnamed scratch.
@@ -2492,7 +2488,7 @@ fn colon_write_removes_swap_file() {
 
     // Seed some dirty content so dirty_gen advances.
     seed_buffer(&mut app, "changed content");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     // Force-write swap.
     let idx = app.focused_slot_idx();
@@ -2522,7 +2518,7 @@ fn colon_preserve_writes_swap() {
     app.active_mut().swap_path = Some(swap_path.clone());
 
     seed_buffer(&mut app, "modified content");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     // `:preserve` should write the swap.
     app.dispatch_ex("preserve");
@@ -3314,7 +3310,10 @@ fn recover_orphan_scratch_loads_buffer() {
         new_slot.filename.is_none(),
         "recovered slot must be unnamed"
     );
-    assert!(new_slot.dirty, "recovered slot must be dirty");
+    assert!(
+        app.is_dirty(app.slots.len() - 1),
+        "recovered slot must be dirty"
+    );
 
     // Check content contains the recovered text.
     let content = new_slot.buffer().rope().to_string();
@@ -3350,7 +3349,7 @@ fn idle_swap_sweep_writes_all_dirty_slots_not_just_focused() {
     let swap_path_a = td.path().join("sweep_a.swp");
     app.active_mut().swap_path = Some(swap_path_a.clone());
     seed_buffer(&mut app, "changed alpha");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     assert_eq!(app.active_index(), 0);
 
     app.dispatch_ex(&format!("e {}", path_b.display()));
@@ -3361,7 +3360,7 @@ fn idle_swap_sweep_writes_all_dirty_slots_not_just_focused() {
     let swap_path_b = td.path().join("sweep_b.swp");
     app.active_mut().swap_path = Some(swap_path_b.clone());
     seed_buffer(&mut app, "changed beta");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     assert!(!swap_path_a.exists(), "setup: no swap files written yet");
     assert!(!swap_path_b.exists(), "setup: no swap files written yet");
@@ -3725,7 +3724,6 @@ fn save_round_trips_trailing_newline_exactly_once() {
     let path = td.path().join("eol_rt.txt");
     std::fs::write(&path, "a\nb\nc\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_mut().dirty = true; // force the write
     app.dispatch_ex("w");
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
@@ -3743,7 +3741,6 @@ fn save_adds_trailing_newline_when_missing() {
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
     // Still 3 lines (load strips nothing here — there's no trailing newline).
     assert_eq!(app.active_editor().buffer().line_count(), 3);
-    app.active_mut().dirty = true;
     app.dispatch_ex("w");
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
@@ -3776,9 +3773,7 @@ fn eol_write_round_trip(input: &str, setup: &[&str]) -> Vec<u8> {
     for cmd in setup {
         app.dispatch_ex(cmd);
     }
-    // `:w` on a clean buffer is a no-op write in some paths; force it so the
-    // bytes on disk are the ones this save produced.
-    app.active_mut().dirty = true;
+    // `:w` writes a clean buffer too, so these are the bytes of this save.
     app.dispatch_ex("w");
     std::fs::read(&path).unwrap()
 }
@@ -4047,7 +4042,7 @@ fn edit_percent_still_expands_to_filename() {
     // `%` path. Dirty the buffer first so the reload is observable, then
     // force-edit to discard.
     seed_buffer(&mut app, "changed\n");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     app.dispatch_ex("e! %");
     let content = app.active_editor().buffer().content_joined();
     assert_eq!(
@@ -4072,7 +4067,7 @@ fn diff_orig_opens_readonly_diff_split_with_hunks() {
 
     // Edit the buffer in memory only (do not save).
     seed_buffer(&mut app, "alpha\nBETA\ngamma\n");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     app.dispatch_ex("DiffOrig");
 
@@ -4163,7 +4158,7 @@ fn diff_orig_file_deleted_on_disk_shows_all_additions() {
 
     // View has content, but the file vanishes from disk (old side empty).
     seed_buffer(&mut app, "line one\nline two\n");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     std::fs::remove_file(&path).unwrap();
 
     app.dispatch_ex("DiffOrig");
@@ -4194,7 +4189,7 @@ fn diff_orig_leaves_original_buffer_untouched() {
     let original_slot = app.windows[original_win].as_ref().unwrap().slot;
 
     seed_buffer(&mut app, "edited\n");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     app.dispatch_ex("DiffOrig");
 
@@ -4225,7 +4220,7 @@ fn raise_disk_change_prompt(tag: &str) -> (App, std::path::PathBuf) {
     std::fs::write(&path, "disk one\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
     seed_buffer(&mut app, "buffer edit\n");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
 
     write_and_wait(&path, "disk changed\n");
     let repaint = app.apply_fs_events(vec![hjkl_fs_watch::FsEvent::Modified(path.clone())]);
@@ -4285,7 +4280,7 @@ fn disk_change_prompt_reload_discards_changes() {
         !content.contains("buffer edit"),
         "reload must discard buffer edits: {content}"
     );
-    assert!(!app.active().dirty, "reloaded buffer must be clean");
+    assert!(!app.active_is_dirty(), "reloaded buffer must be clean");
     assert_eq!(app.active().disk_state, DiskState::Synced);
     let _ = std::fs::remove_file(&path);
 }
@@ -4342,7 +4337,7 @@ fn disk_change_no_prompt_for_background_dirty_slot() {
     std::fs::write(&b, "b one\n").unwrap();
     let mut app = App::new(Some(a.clone()), false, None, None).unwrap();
     seed_buffer(&mut app, "a edited\n");
-    app.active_mut().dirty = true;
+    edit_focused(&mut app);
     // Open + focus b.
     app.dispatch_ex(&format!("e {}", b.display()));
     assert_ne!(

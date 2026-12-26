@@ -46,6 +46,19 @@ fn seed_buffer(app: &mut App, content: &str) {
     BufferEdit::replace_all(app.active_editor_mut().buffer_mut(), content);
 }
 
+/// Make slot `idx` modified by a real edit, a `+` at its start. No-op when it
+/// already is.
+fn edit_slot(app: &mut App, idx: usize) {
+    if !app.is_dirty(idx) {
+        BufferEdit::insert_at(app.slots[idx].buffer_mut(), hjkl_engine::Pos::ORIGIN, "+");
+    }
+}
+
+/// [`edit_slot`] on the focused buffer.
+fn edit_focused(app: &mut App) {
+    edit_slot(app, app.focused_slot_idx());
+}
+
 /// Helper: bump mtime by writing a file then sleeping briefly so the
 /// filesystem timestamp advances past the stored baseline.
 fn write_and_wait(path: &std::path::Path, content: &str) {
@@ -597,3 +610,4 @@ pub mod splits_windows;
 pub mod syntax;
 pub mod visual;
 pub mod which_key;
+pub mod write_all;

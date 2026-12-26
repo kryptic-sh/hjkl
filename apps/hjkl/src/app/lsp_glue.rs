@@ -2282,10 +2282,6 @@ impl App {
                 );
             }
 
-            // Mark dirty.
-            let _ = self.slots[slot_idx].take_dirty();
-            self.slots[slot_idx].dirty = true;
-
             // Drain this slot's engine-emitted edits into syntax + LSP
             // immediately — for every touched slot, not just the focused
             // one. Without this, a slot the workspace edit reached but the
@@ -2540,8 +2536,6 @@ impl App {
             BufferEdit::replace_range(self.slots[slot_idx].buffer_mut(), start..end, &te.new_text);
         }
 
-        let _ = self.slots[slot_idx].take_dirty();
-        self.slots[slot_idx].dirty = true;
         self.bus.info("formatted");
     }
 

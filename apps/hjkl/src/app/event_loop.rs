@@ -236,11 +236,7 @@ impl App {
 
         self.sync_viewport_from_editor();
         if self.active_editor_mut().take_dirty() {
-            let elapsed = self.active_mut().refresh_dirty_against_saved();
-            self.last_signature_us = elapsed;
-            if self.active().dirty {
-                self.active_mut().is_new_file = false;
-            }
+            self.note_edit();
         }
         let buffer_id = self.active().buffer_id;
         if self.active_editor_mut().take_content_reset() {
@@ -1172,11 +1168,7 @@ impl App {
                         self.active_editor_mut().insert_char(c);
                         self.sync_viewport_from_editor();
                         if self.active_editor_mut().take_dirty() {
-                            let elapsed = self.active_mut().refresh_dirty_against_saved();
-                            self.last_signature_us = elapsed;
-                            if self.active().dirty {
-                                self.active_mut().is_new_file = false;
-                            }
+                            self.note_edit();
                         }
                         let buffer_id = self.active().buffer_id;
                         if self.active_editor_mut().take_content_reset() {
@@ -1248,11 +1240,7 @@ impl App {
                         self.active_editor_mut().insert_backspace();
                         self.sync_viewport_from_editor();
                         if self.active_editor_mut().take_dirty() {
-                            let elapsed = self.active_mut().refresh_dirty_against_saved();
-                            self.last_signature_us = elapsed;
-                            if self.active().dirty {
-                                self.active_mut().is_new_file = false;
-                            }
+                            self.note_edit();
                         }
                         let buffer_id = self.active().buffer_id;
                         if self.active_editor_mut().take_content_reset() {
@@ -1330,11 +1318,7 @@ impl App {
                     self.active_editor_mut().insert_char(c);
                     self.sync_viewport_from_editor();
                     if self.active_editor_mut().take_dirty() {
-                        let elapsed = self.active_mut().refresh_dirty_against_saved();
-                        self.last_signature_us = elapsed;
-                        if self.active().dirty {
-                            self.active_mut().is_new_file = false;
-                        }
+                        self.note_edit();
                     }
                     let buffer_id = self.active().buffer_id;
                     if self.active_editor_mut().take_content_reset() {

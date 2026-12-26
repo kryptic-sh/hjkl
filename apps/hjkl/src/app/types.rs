@@ -1,7 +1,8 @@
 //! Shared types: per-mode mouse flags, disk state, LSP structs, and buffer slot.
 
-use std::hash::Hasher;
-use std::path::PathBuf;
+use super::disk_baseline::{DiskBaseline, OnDisk};
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use hjkl_buffer::View;
@@ -251,28 +252,13 @@ pub enum LspPendingRequest {
     },
 }
 
-/// Hash + byte-length of the buffer's canonical line content (lines
-/// joined by `\n` — same shape as what `:w` writes, modulo the trailing
-/// newline). Used to detect "buffer matches the saved snapshot" so undo
-/// back to the saved state clears the dirty flag.
-///
-/// Uses `ahash` rather than `std::DefaultHasher` (SipHash-1-3) — SipHash
-/// is overkill for collision detection on local content and ~5–10× slower
-/// than `ahash` on multi-MB inputs. Profile on a busy edit run showed
-/// ~10 % of per-keystroke self time inside `SipHasher::write`; ahash
-/// brings that to ~1–2 %.
-fn buffer_signature(view: &View) -> (u64, usize) {
-    // Stream the rope chunks straight into ahash — no full-document
-    // `Arc<String>` materialization. `View::rope()` is an O(1) Arc-clone.
-    let rope = view.rope();
-    let mut hasher = ahash::AHasher::default();
-    let mut len = 0usize;
-    for chunk in rope.chunks() {
-        let bytes = chunk.as_bytes();
-        hasher.write(bytes);
-        len += bytes.len();
-    }
-    (hasher.finish(), len)
+/// What a buffer is compared with to tell it is modified.
+#[derive(Debug, Clone)]
+pub(super) struct SavedState {
+    /// The content. The clone shares the buffer's nodes until an edit.
+    text: ropey::Rope,
+    /// Vim `'endofline'`.
+    endofline: bool,
 }
 
 /// Per-buffer feature switches. Lets special buffers (e.g. the file explorer
@@ -400,9 +386,6 @@ pub struct BufferSlot {
     pub eol: crate::save::EolState,
     /// File path shown in status line and used for `:w` saves.
     pub filename: Option<PathBuf>,
-    /// Persistent dirty flag. Set when `editor.take_dirty()` returns `true`;
-    /// cleared after a successful `:w` save.
-    pub dirty: bool,
     /// True when a file was requested but not found on disk — shows
     /// "[New File]" annotation in the status line until the first edit
     /// or successful `:w`.
@@ -437,20 +420,17 @@ pub struct BufferSlot {
     /// to throttle the libgit2 diff to ~4 Hz during active typing on
     /// large files.
     pub(super) last_git_refresh_at: Instant,
-    /// Hash + byte-length of the buffer content as it was at the most
-    /// recent save (or load).
-    pub(super) saved_hash: u64,
-    pub(super) saved_len: usize,
-    /// Cached `(hash, len)` of the buffer at a specific `dirty_gen`.
-    /// Hashing the full document on every keystroke is O(N) in buffer size
-    /// (~3 MB on a 100 K-line file = ~9 % of per-keystroke CPU); cache by
-    /// `dirty_gen` so the hash runs at most once per content change.
-    pub(super) signature_cache: Option<(u64, (u64, usize))>,
-    /// mtime of the file on disk at the most recent load or save.
-    pub disk_mtime: Option<SystemTime>,
-    /// Byte length of the file on disk at the most recent load or save.
-    pub disk_len: Option<u64>,
-    /// Whether the on-disk file is in sync, changed, or deleted.
+    /// The buffer as last saved or loaded. `None` for content no file holds:
+    /// see [`App::is_dirty`](super::App::is_dirty).
+    pub(super) saved: Option<SavedState>,
+    /// Whether the text at a `dirty_gen` differs from the saved one. Comparing
+    /// equal lengths reads the whole document, so it runs once per content
+    /// change. Cleared when `saved` takes a new text.
+    pub(super) differs_cache: Cell<Option<(u64, bool)>>,
+    /// The file as last read or written. `None` when it never was.
+    pub(crate) disk: Option<DiskBaseline>,
+    /// What the UI shows of the file and what decides one-shot warnings. No
+    /// save goes by it: see [`Self::on_disk`].
     pub disk_state: DiskState,
     /// Path to the swap file for this slot, if one has been computed.
     /// `None` for scratch buffers (no filename) or before first write.
@@ -522,6 +502,8 @@ impl BufferSlot {
     /// dirty-gens (= stale) means the first refresh happens on the next
     /// render tick rather than immediately.
     pub(super) fn new(buffer_id: BufferId, view: View, settings: Settings) -> Self {
+        // A new slot starts unmodified, whatever content it was handed.
+        let text = view.rope();
         Self {
             buffer_id,
             kind: BufKind::Normal,
@@ -530,7 +512,6 @@ impl BufferSlot {
             settings,
             eol: crate::save::EolState::default(),
             filename: None,
-            dirty: false,
             is_new_file: false,
             is_untracked: false,
             diag_signs: Vec::new(),
@@ -543,11 +524,12 @@ impl BufferSlot {
             blame: Vec::new(),
             last_blame_dirty_gen: None,
             last_blame_refresh_at: Instant::now(),
-            saved_hash: 0,
-            saved_len: 0,
-            signature_cache: None,
-            disk_mtime: None,
-            disk_len: None,
+            saved: Some(SavedState {
+                text,
+                endofline: crate::save::EolState::default().endofline,
+            }),
+            differs_cache: Cell::new(None),
+            disk: None,
             disk_state: DiskState::Synced,
             swap_path: None,
             last_swap_dirty_gen: None,
@@ -569,55 +551,48 @@ impl BufferSlot {
         self.kind != BufKind::Normal
     }
 
-    /// Snapshot the loaded content so undo-to-saved clears dirty.
+    /// Record the content as the saved state, the one that is not modified.
     pub(super) fn snapshot_saved(&mut self) {
-        let (h, l) = self.cached_signature();
-        self.saved_hash = h;
-        self.saved_len = l;
-        self.dirty = false;
+        self.saved = Some(SavedState {
+            text: self.view.rope(),
+            endofline: self.eol.endofline,
+        });
+        self.differs_cache.set(None);
     }
 
-    /// Sync `self.dirty` against a fresh content comparison.
+    /// Count the buffer as modified whatever it holds, until it is next saved:
+    /// for content recovered from a swap file.
+    pub(super) fn mark_unsaved(&mut self) {
+        self.saved = None;
+    }
+
+    /// `true` when a save would not write what was last saved or loaded:
+    /// the text differs, or `'fixendofline'` is off and `'endofline'` differs.
     ///
-    /// Fast path: when the current buffer length differs from the saved
-    /// length, the buffer is definitely dirty — skip the hash. Only when
-    /// lengths match do we compute (and cache) the hash to disambiguate
-    /// "user undid back to saved state" from "user typed different
-    /// content of the same length". On a sustained edit session this
-    /// short-circuit fires on every keystroke, dropping ~10 % of
-    /// per-keystroke main-thread CPU.
-    pub(super) fn refresh_dirty_against_saved(&mut self) -> u128 {
-        let t = std::time::Instant::now();
-        // `View::byte_len()` is cached against dirty_gen and computes
-        // the length by summing per-row `.len()` under one lock — no
-        // join, no allocation. `content_joined().len()` was forcing the
-        // full ~3 MB joined `String` build on huge files just to read
-        // a single integer.
-        let current_len = self.view.byte_len();
-        if current_len != self.saved_len {
-            self.dirty = true;
-            return t.elapsed().as_micros();
-        }
-        let (h, _) = self.cached_signature();
-        self.dirty = h != self.saved_hash;
-        t.elapsed().as_micros()
+    /// `fixendofline` is the value in force for this buffer, which only
+    /// [`App`](super::App) knows: ask [`App::is_dirty`](super::App::is_dirty).
+    ///
+    /// Read on every frame: see `differs_cache`.
+    pub(super) fn is_dirty_given(&self, fixendofline: bool) -> bool {
+        let Some(saved) = &self.saved else {
+            return true;
+        };
+        (!fixendofline && self.eol.endofline != saved.endofline) || self.text_differs(&saved.text)
     }
 
-    /// Return `(hash, len)` of the current buffer content. Memoized by
-    /// `dirty_gen`: while the buffer is unchanged subsequent calls return
-    /// the cached value without re-hashing. Without this, every keystroke
-    /// re-hashes the full `content_joined()` Arc (~3 MB on a 100 K-line
-    /// file, ~9 % of per-keystroke CPU in profiling).
-    fn cached_signature(&mut self) -> (u64, usize) {
+    /// `true` when the content is not `saved`, memoized by `dirty_gen`.
+    fn text_differs(&self, saved: &ropey::Rope) -> bool {
         let dg = self.view.dirty_gen();
-        if let Some((cached_dg, sig)) = self.signature_cache
+        if let Some((cached_dg, differs)) = self.differs_cache.get()
             && cached_dg == dg
         {
-            return sig;
+            return differs;
         }
-        let sig = buffer_signature(&self.view);
-        self.signature_cache = Some((dg, sig));
-        sig
+        // Ropey compares the lengths first, then the bytes, however either
+        // rope is split into chunks.
+        let differs = self.view.rope() != *saved;
+        self.differs_cache.set(Some((dg, differs)));
+        differs
     }
 
     // ── Document-handle accessors (#151 Stage 2b) ────────────────────────
@@ -703,6 +678,13 @@ impl BufferSlot {
         &mut self.settings
     }
 
+    /// Compare the slot's file, reached through `at`, with what was recorded.
+    /// A slot with no name has no file to compare.
+    pub(crate) fn on_disk(&self, at: &Path) -> std::io::Result<OnDisk> {
+        let name = self.filename.as_deref().unwrap_or(at);
+        DiskBaseline::compare(self.disk.as_ref(), name, at)
+    }
+
     /// `true` when the slot's settings template has `readonly` set.
     pub(crate) fn is_readonly(&self) -> bool {
         self.settings.readonly
@@ -763,7 +745,7 @@ mod tests {
         assert_eq!(slot.settings.modifiable, defaults.modifiable);
         assert_eq!(slot.settings.readonly, defaults.readonly);
         assert_eq!(slot.filename, None);
-        assert!(!slot.dirty);
+        assert!(!slot.is_dirty_given(true));
         assert!(!slot.is_new_file);
         assert!(!slot.is_untracked);
         assert!(slot.diag_signs.is_empty());
@@ -776,11 +758,8 @@ mod tests {
         assert!(slot.blame.is_empty());
         assert_eq!(slot.last_blame_dirty_gen, None);
         assert!(slot.last_blame_refresh_at >= before && slot.last_blame_refresh_at <= after);
-        assert_eq!(slot.saved_hash, 0);
-        assert_eq!(slot.saved_len, 0);
-        assert_eq!(slot.signature_cache, None);
-        assert_eq!(slot.disk_mtime, None);
-        assert_eq!(slot.disk_len, None);
+        assert_eq!(slot.saved.map(|saved| saved.text), Some(View::new().rope()));
+        assert_eq!(slot.disk, None);
         assert_eq!(slot.disk_state, DiskState::Synced);
         assert_eq!(slot.swap_path, None);
         assert_eq!(slot.last_swap_dirty_gen, None);
@@ -795,12 +774,12 @@ mod tests {
     fn struct_update_overrides_only_named_fields() {
         let slot = BufferSlot {
             kind: BufKind::Explorer,
-            dirty: true,
+            is_untracked: true,
             filename: Some(PathBuf::from("/tmp/x.rs")),
             ..BufferSlot::new(1, View::new(), Settings::default())
         };
         assert!(slot.is_explorer());
-        assert!(slot.dirty);
+        assert!(slot.is_untracked);
         assert_eq!(slot.filename, Some(PathBuf::from("/tmp/x.rs")));
         assert!(!slot.is_new_file);
         assert_eq!(slot.disk_state, DiskState::Synced);

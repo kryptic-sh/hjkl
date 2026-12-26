@@ -1020,6 +1020,7 @@ impl super::App {
         // Write new content directly (bypasses readonly guard intentionally).
         // set_content clears undo/redo — correct for structural nav (toggle/root).
         self.slots[slot_idx].set_content(&text);
+        self.slots[slot_idx].snapshot_saved();
         let _ = self.slots[slot_idx].take_content_edits();
         let _ = self.slots[slot_idx].take_content_reset();
 
@@ -1363,9 +1364,9 @@ impl super::App {
     /// - LSP: `didClose` the old URI before the identity changes, `didOpen`
     ///   the new one after (the detach/attach pair `restart_lsp` uses).
     /// - swap: remove the old path's swap file, derive + re-arm the new one.
-    /// - `"%` register, git re-probe, disk mtime/len baseline.
+    /// - `"%` register, git re-probe, the name of the disk baseline.
     /// - syntax: re-detect the language (the extension may have changed).
-    fn retarget_slot_file(&mut self, idx: usize, new_path: PathBuf) {
+    pub(super) fn retarget_slot_file(&mut self, idx: usize, new_path: PathBuf) {
         self.lsp_detach_buffer(idx);
 
         if let Some(old_swap) = self.slots[idx].swap_path.take() {
@@ -1384,11 +1385,8 @@ impl super::App {
             .lock()
             .unwrap()
             .set_filename(Some(new_path.to_string_lossy().into_owned()));
-        // The disk baseline follows the file to its new path (content is
-        // unchanged by a rename; the metadata identity is what moved).
-        if let Ok(meta) = std::fs::metadata(&new_path) {
-            self.slots[idx].disk_mtime = meta.modified().ok();
-            self.slots[idx].disk_len = Some(meta.len());
+        if let Some(disk) = self.slots[idx].disk.as_mut() {
+            disk.renamed_to(&new_path);
         }
 
         // Language may change with the extension (`notes.txt` → `notes.rs`).

@@ -1419,9 +1419,9 @@ pub trait Query: Send {
 
     /// Return the canonical `lines().join("\n")` rendering of the
     /// document as an `Arc<String>`. Multiple per-tick consumers (syntax
-    /// pipeline, LSP notify, git signature, dirty hash) need this; the
-    /// `View` impl caches against `dirty_gen` so they share one
-    /// allocation per generation.
+    /// pipeline, LSP notify, git signature) need this; the `View` impl
+    /// caches against `dirty_gen` so they share one allocation per
+    /// generation.
     ///
     /// Default impl walks `line(r)` for every row — slow but correct.
     /// Backends with cheaper paths (rope contiguous view) should override.

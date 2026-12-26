@@ -8,10 +8,41 @@ patch bumps.
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- `hjkl-ex`: `ExEffect::Save` is now `Save { force }`, and
+  `ExEffect::SaveAs(path)` is now `SaveAs { path, force }`.
+
 ### Fixed
 
 - In `--nvim-api`, `:w`, `:wa`, `:wq`, `:x` and `:wqa` save a buffer opened with
   `:e` instead of refusing its stored absolute path.
+- After an ex command that edits, such as `:d`, `:normal` or `:r`, `:x`, `:wqa`,
+  `:q` and `:qa` see the buffer as modified; `hjkl -c 2d -c wqa` exited without
+  writing.
+- A change of `'endofline'` while `'fixendofline'` is off counts as a
+  modification, as in vim.
+- In the editor and `--nvim-api`, `:wqa!` and `:xa!` no longer quit, losing the
+  changes, when a changed buffer has no name or could not be written. They write
+  readonly buffers, and name each buffer they could not write.
+- In the editor and `--nvim-api`, `:xa` and `:xall` write every changed buffer
+  and quit; they wrote only the focused one.
+- In the editor and `--nvim-api`, `:wa`, `:wq`, `:x`, `:wqa` and `:xa` refuse
+  with E13 to write over a file that changed on disk, as `:w` does; `!`
+  overrides. `:w {other path}` is no longer refused because the buffer's own
+  file changed.
+- In the editor and `--nvim-api`, the E13 check looks at the file before
+  writing, not only at what the watcher has noticed; writing over a file that
+  appeared under a new buffer is refused too.
+- In the editor and `--nvim-api`, `:x` writes only a modified buffer, as in vim.
+- `:xi` and `:xit` exist, as `:x`.
+- In the editor and `--nvim-api`, `:w!{path}` and `:%w!` keep the `!`.
+- `:w!` writes; it answered E492.
+- `:wa!` and `:wall!` exist. In the editor and `--nvim-api` they write readonly
+  buffers, and `:wa` reports each changed buffer that has no name and counts
+  what it did not write.
+- A file the explorer moves to another filesystem, on its own or inside a moved
+  folder, keeps its modification time. Folders themselves do not.
 
 ### Security
 

@@ -810,7 +810,7 @@ pub fn tabs_total_width(app: &App) -> usize {
         let tab_dirty = tab.layout.leaves().iter().any(|&wid| {
             app.windows[wid]
                 .as_ref()
-                .is_some_and(|w| app.slots()[w.slot].dirty)
+                .is_some_and(|w| app.is_dirty(w.slot))
         });
         // Replicate the crate's rendered text exactly:
         // ` ● {n}: {name} ✕ ` (dirty) or ` {n}: {name} ✕ ` (clean).
@@ -858,7 +858,7 @@ pub fn tab_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
         let tab_dirty = tab.layout.leaves().iter().any(|&wid| {
             app.windows[wid]
                 .as_ref()
-                .is_some_and(|w| app.slots()[w.slot].dirty)
+                .is_some_and(|w| app.is_dirty(w.slot))
         });
         // Replicate the crate's rendered text exactly (same as tabs_total_width).
         let label = if tab_dirty {
@@ -912,7 +912,7 @@ pub fn buffer_line_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
             .unwrap_or("[No Name]");
-        let label = if slot.dirty {
+        let label = if app.is_dirty(idx) {
             format!(" {}+ {} ", base_name, super::TAB_CLOSE_GLYPH)
         } else {
             format!(" {} {} ", base_name, super::TAB_CLOSE_GLYPH)

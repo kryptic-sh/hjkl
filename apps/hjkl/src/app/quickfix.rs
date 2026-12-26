@@ -263,6 +263,7 @@ impl crate::app::App {
         );
 
         self.slots[slot_idx].set_content(&text);
+        self.slots[slot_idx].snapshot_saved();
         let _ = self.slots[slot_idx].take_content_edits();
         let _ = self.slots[slot_idx].take_content_reset();
 

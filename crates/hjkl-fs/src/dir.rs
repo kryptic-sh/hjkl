@@ -139,8 +139,9 @@ fn copy_symlink(src: &Path, dst: &Path) -> io::Result<()> {
 /// directory that is read-only or non-writable (`0500`) does not stop its own
 /// contents from being written first.
 ///
-/// Timestamps and ownership are not reproduced; nothing in hjkl depends on them,
-/// and preserving ownership needs privileges this crate never assumes.
+/// Timestamps and ownership are not reproduced here: [`move_atomic`] restores
+/// files' modification times after the copy, and preserving ownership needs
+/// privileges this crate never assumes.
 fn copy_tree(from: &Path, into: &Path, opts: &WriteOptions) -> io::Result<()> {
     // (source, destination) pairs for every directory, in discovery order.
     let mut dirs: Vec<(PathBuf, PathBuf)> = vec![(from.to_path_buf(), into.to_path_buf())];
@@ -383,6 +384,38 @@ pub fn remove_path_all(path: &Path) -> io::Result<()> {
     std::fs::remove_file(path)
 }
 
+/// Give each file copied to `to` the modification time it has under `from`, as
+/// `rename` would have kept it: whoever recorded it must not see a change.
+///
+/// Best-effort. A time that cannot be set is no reason to fail a move whose
+/// contents arrived.
+fn keep_modified_times(from: &Path, to: &Path) {
+    let mut pending = vec![(from.to_path_buf(), to.to_path_buf())];
+    while let Some((src, dst)) = pending.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&src) else {
+            continue;
+        };
+        if meta.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(&src) {
+                pending.extend(
+                    entries
+                        .flatten()
+                        .map(|e| (e.path(), dst.join(e.file_name()))),
+                );
+            }
+        } else if meta.is_file()
+            && let Ok(time) = meta.modified()
+        {
+            // Windows sets times only through a handle opened for writing.
+            let _ = File::options()
+                .read(true)
+                .write(cfg!(windows))
+                .open(&dst)
+                .and_then(|file| file.set_modified(time));
+        }
+    }
+}
+
 /// Copy `from` to `to` and only then remove `from` — the cross-device half of
 /// [`move_atomic`].
 ///
@@ -433,6 +466,8 @@ fn copy_then_delete(from: &Path, to: &Path, opts: &WriteOptions) -> io::Result<(
         ));
     }
 
+    keep_modified_times(from, to);
+
     if std::fs::symlink_metadata(to).is_err() {
         return Err(io::Error::other(format!(
             "copy of {from:?} did not produce {to:?} — refusing to delete the source"
@@ -453,7 +488,9 @@ fn copy_then_delete(from: &Path, to: &Path, opts: &WriteOptions) -> io::Result<(
 /// ordering wrong there loses the file the user asked to keep.
 ///
 /// Works on a file, a directory tree or a symlink. On the fallback path a
-/// symlink's target string is moved, not the data it points at.
+/// symlink's target string is moved, not the data it points at. The fallback
+/// also restores each file's modification time, as far as the destination
+/// allows; directories get new ones.
 ///
 /// `opts.fsync_dir` syncs both parents on the `rename` path: a move changes two
 /// directory entries (the new name and the old one's disappearance), and only
@@ -479,6 +516,35 @@ pub fn move_atomic(from: &Path, to: &Path, opts: &WriteOptions) -> io::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_move_by_copy_keeps_each_files_modification_time() {
+        let td = tempfile::tempdir().unwrap();
+        let then = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let age = |path: &Path| {
+            File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(then)
+                .unwrap();
+        };
+        let modified = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
+        let file = td.path().join("file");
+        let tree = td.path().join("tree");
+        std::fs::write(&file, "x").unwrap();
+        std::fs::create_dir_all(tree.join("sub")).unwrap();
+        std::fs::write(tree.join("sub/deep"), "x").unwrap();
+        age(&file);
+        age(&tree.join("sub/deep"));
+
+        for (from, to) in [(&file, "file2"), (&tree, "tree2")] {
+            copy_then_delete(from, &td.path().join(to), &WriteOptions::default()).unwrap();
+        }
+
+        assert_eq!(modified(&td.path().join("file2")), then);
+        assert_eq!(modified(&td.path().join("tree2/sub/deep")), then);
+    }
 
     /// Build a small nested tree with a file at every level.
     fn make_tree(root: &Path) {

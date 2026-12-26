@@ -171,7 +171,7 @@ pub fn run(files: Vec<PathBuf>, commands: Vec<String>) -> Result<i32> {
                     exit_code = 1;
                 }
 
-                ExEffect::Save => {
+                ExEffect::Save { .. } => {
                     if let Err(e) = write_buffer(&editor, &current_filename, &display_name, eol) {
                         eprintln!("{e}");
                         exit_code = 1;
@@ -180,7 +180,7 @@ pub fn run(files: Vec<PathBuf>, commands: Vec<String>) -> Result<i32> {
                     }
                 }
 
-                ExEffect::SaveAs(path_str) => {
+                ExEffect::SaveAs { path: path_str, .. } => {
                     let new_path = PathBuf::from(&path_str);
                     if let Err(e) =
                         write_buffer(&editor, &Some(new_path.clone()), &display_name, eol)

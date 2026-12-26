@@ -8,6 +8,17 @@ patch bumps.
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- `ExEffect::Save` is now `Save { force }`, and `ExEffect::SaveAs(path)` is now
+  `SaveAs { path, force }`: `!` was lost in `:w!path` and `:%w!`.
+
+### Fixed
+
+- `:wall!`, `:wa!`, `:write!` and `:w!` are registered; `:w!` answered E492.
+- `:xi` and `:xit` resolve, as `:x`.
+- `:wqal` and `:xal` resolve, as `:wqall` and `:xall`.
+
 ### Security
 
 - `:r` caps the size of the file it reads while the confined filesystem policy

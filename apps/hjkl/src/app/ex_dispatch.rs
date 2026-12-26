@@ -11,6 +11,8 @@ use crate::host::TuiHost;
 use crate::save::{confine_save_path, save_file_durable};
 use crate::set_tokens::SetLine;
 
+use super::disk_baseline::{DiskBaseline, OnDisk};
+use super::explorer_reconcile::is_same_file;
 use super::{App, DiskState, ex_host_cmds};
 
 /// Strip trailing `[ \t]` from every line of `slot`'s buffer, returning the
@@ -400,6 +402,14 @@ impl App {
         // Multi-buffer commands — canonical names from COMMAND_NAMES table.
         // NOTE: bnext, bprevious/bNext, bfirst, blast, buffers/ls/files, clipboard,
         // bpicker, b <arg> are handled by HostCmd impls in ex_host_cmds.rs (Phase 4c/4d2).
+        // `:x` is `:wq`, except that it writes only a modified buffer.
+        if matches!(cmd.split(' ').next(), Some("x" | "x!")) {
+            self.handle_ex_effect(ExEffect::Quit {
+                force: cmd.starts_with("x!"),
+                save: self.active_is_dirty(),
+            });
+            return;
+        }
         // NOTE: wall/qall/qall!/wqall/wqall! are KEPT here — hjkl-ex returns
         // single-buffer Save/Quit effects which diverge from the app's write_all /
         // quit_all semantics that iterate all slots or set exit_requested directly.
@@ -412,8 +422,8 @@ impl App {
                 self.buffer_alt();
                 return;
             }
-            "wall" => {
-                self.write_all();
+            "wall" | "wall!" => {
+                self.write_all(cmd.ends_with('!'));
                 return;
             }
             "qall" => {
@@ -424,11 +434,11 @@ impl App {
                 self.quit_all(true);
                 return;
             }
-            "wqall" => {
+            "wqall" | "xall" => {
                 self.write_quit_all(false);
                 return;
             }
-            "wqall!" => {
+            "wqall!" | "xall!" => {
                 self.write_quit_all(true);
                 return;
             }
@@ -458,7 +468,7 @@ impl App {
 
         // `:checktime` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
 
-        // `:write[!]` — intercept before the engine to enforce disk-state guard.
+        // `:write[!]` — intercept before the engine to carry `!` to the save.
         if cmd == "write"
             || cmd == "write!"
             || cmd.starts_with("write ")
@@ -477,14 +487,7 @@ impl App {
             } else {
                 Some(PathBuf::from(path_arg))
             };
-            if !force && self.active().disk_state == DiskState::ChangedOnDisk {
-                self.bus
-                    .error("E13: file has changed on disk (add ! to override)");
-                return;
-            }
-            if self.do_save_force(target, force) {
-                self.active_mut().disk_state = DiskState::Synced;
-            }
+            self.do_save(target, force);
             return;
         }
 
@@ -655,15 +658,15 @@ impl App {
         match effect {
             ExEffect::None => {}
             ExEffect::Ok => {}
-            ExEffect::Save => {
-                self.do_save(None);
+            ExEffect::Save { force } => {
+                self.do_save(None, force);
             }
-            ExEffect::SaveAs(path) => {
-                self.do_save(Some(PathBuf::from(path)));
+            ExEffect::SaveAs { path, force } => {
+                self.do_save(Some(PathBuf::from(path)), force);
             }
             ExEffect::Quit { force, save } => {
-                if save && !self.do_save_force(None, force) {
-                    // Save failed (E32 / E45 / IO error). Status_message
+                if save && !self.do_save(None, force) {
+                    // Save failed (E13 / E32 / E45 / IO error). Status_message
                     // already set by do_save; refuse to exit so the user
                     // doesn't lose unsaved content.
                     return;
@@ -699,7 +702,7 @@ impl App {
                 // Last slot, last window: original quit semantics.
                 if force || save {
                     self.exit_requested = true;
-                } else if self.active().dirty {
+                } else if self.active_is_dirty() {
                     self.bus
                         .error("E37: No write since last change (add ! to override)");
                 } else {
@@ -710,12 +713,10 @@ impl App {
                 count,
                 lines_changed,
             } => {
-                // Engine applied the substitution in-place; propagate dirty
-                // and fan ContentEdits into the syntax tree.
+                // Engine applied the substitution in-place; drain the change
+                // flag and fan ContentEdits into the syntax tree.
                 let aslot = self.focused_slot_idx();
                 if self.slots[aslot].take_dirty() {
-                    let elapsed = self.slots[aslot].refresh_dirty_against_saved();
-                    self.last_signature_us = elapsed;
                     let buffer_id = self.slots[aslot].buffer_id;
                     if self.slots[aslot].take_content_reset() {
                         self.syntax.reset(buffer_id);
@@ -771,7 +772,8 @@ impl App {
             ExEffect::SaveAndRename { path } => {
                 // `:saveas {path}`: write to path AND update the buffer's identity.
                 // save_slot already updates slot.filename when saving to a new path.
-                // Not writing own file → readonly check won't fire; force=false fine.
+                // `{path}` can be the buffer's own file, which the checks of
+                // `save_slot` then guard.
                 let p = PathBuf::from(&path);
                 let idx = self.focused_slot_idx();
                 self.save_slot(idx, Some(p), false);
@@ -861,7 +863,6 @@ impl App {
     /// (verified against real nvim).
     fn do_put_register(&mut self, reg: char, above: bool, target_line: Option<usize>) {
         use hjkl_buffer::{Edit, Position};
-        let idx = self.focused_slot_idx();
         // Register bank is a session-shared Arc, same one the active editor
         // is wired to — read it directly (#151 Stage 2b, rule 4).
         let slot_text = self
@@ -879,9 +880,9 @@ impl App {
         // introduce a blank line at the end.
         let text = slot_text.trim_end_matches('\n').to_string();
         let pasted_lines = text.matches('\n').count() + 1;
-        // `idx` is always the focused slot, so the focused window's own
-        // editor is the right (and only meaningfully cursor-visible) target
-        // for the paste (#151 Stage 2b — was the slot bridge editor).
+        // The focused window's own editor is the right (and only meaningfully
+        // cursor-visible) target for the paste (#151 Stage 2b — was the slot
+        // bridge editor).
         let editor = self.active_editor_mut();
         let (cursor_row, _) = editor.cursor();
         // Resolve the 1-based target line: an explicit range wins, else the
@@ -925,11 +926,6 @@ impl App {
             line.chars().position(|c| !c.is_whitespace()).unwrap_or(0)
         };
         editor.jump_cursor(last_pasted_row, last_line_col);
-        // Sync dirty state and propagate to syntax engine.
-        let slot = &mut self.slots[idx];
-        if slot.take_dirty() {
-            slot.refresh_dirty_against_saved();
-        }
     }
 
     /// `:sp [file]` / `:split [file]` — open a horizontal split.
@@ -1069,9 +1065,8 @@ impl App {
         let new_slot_idx = {
             let buffer_id = self.next_buffer_id;
             self.next_buffer_id += 1;
-            let mut slot =
+            let slot =
                 super::BufferSlot::new(buffer_id, View::new(), hjkl_engine::Settings::default());
-            slot.snapshot_saved();
             self.slots.push(slot);
             self.slots.len() - 1
         };
@@ -1113,9 +1108,8 @@ impl App {
         let new_slot_idx = {
             let buffer_id = self.next_buffer_id;
             self.next_buffer_id += 1;
-            let mut slot =
+            let slot =
                 super::BufferSlot::new(buffer_id, View::new(), hjkl_engine::Settings::default());
-            slot.snapshot_saved();
             self.slots.push(slot);
             self.slots.len() - 1
         };
@@ -1172,27 +1166,24 @@ impl App {
     }
 
     /// Write buffer content to `path` (or `self.active().filename` if `path` is `None`).
-    /// `force` corresponds to `:w!` — overrides the readonly E45 guard when writing
-    /// the buffer's own file.
-    /// Returns `true` on success, `false` on any failure (E32 / E45 / IO error).
-    pub(crate) fn do_save(&mut self, path: Option<PathBuf>) -> bool {
-        self.do_save_force(path, false)
-    }
-
-    /// Like [`do_save`] but with an explicit `force` flag (`:w!`).
-    pub(crate) fn do_save_force(&mut self, path: Option<PathBuf>, force: bool) -> bool {
+    /// `force` corresponds to `:w!` — overrides the guards on writing the
+    /// buffer's own file.
+    /// Returns `true` on success, `false` on any failure (E13 / E32 / E45 / IO
+    /// error).
+    pub(crate) fn do_save(&mut self, path: Option<PathBuf>, force: bool) -> bool {
         let idx = self.focused_slot_idx();
         self.save_slot(idx, path, force)
     }
 
     /// Write slot `idx`'s buffer to `path` (or the slot's own filename if
     /// `path` is `None`). Pushes a notification on success or failure.
-    /// `force` overrides the readonly E45 guard when writing the buffer's own file.
+    /// Writing the buffer's own file is refused when the buffer is readonly
+    /// (E45) or the file changed on disk (E13), unless `force`.
     /// Does NOT change `self.active`. Returns `true` on success.
     fn save_slot(&mut self, idx: usize, path: Option<PathBuf>, force: bool) -> bool {
-        // Vim semantics: `readonly` only blocks writing the buffer's OWN file,
-        // and only when not forced (`:w!` overrides). Writing to a different path
-        // (`:w other` / `:saveas`) is always allowed regardless of readonly.
+        // Vim semantics: `readonly` and a change on disk only block writing the
+        // buffer's OWN file, and only when not forced (`:w!` overrides). Writing
+        // to a different path (`:w other` / `:saveas`) is always allowed.
         // `readonly` is per-window (#151): read the focused window editor when
         // saving the focused slot, else the slot's settings template
         // (background save — #151 Stage 2b: no slot-level editor anymore).
@@ -1201,15 +1192,6 @@ impl App {
         } else {
             self.slots[idx].is_readonly()
         };
-        if readonly {
-            let writing_own =
-                path.is_none() || path.as_deref() == self.slots[idx].filename.as_deref();
-            if writing_own && !force {
-                self.bus
-                    .error("E45: 'readonly' option is set (add ! to override)");
-                return false;
-            }
-        }
         let typed = path.is_some();
         let target = path.or_else(|| self.slots[idx].filename.clone());
         match target {
@@ -1227,6 +1209,36 @@ impl App {
                         return false;
                     }
                 };
+                // Only now is `dest` a path the policy lets us look at.
+                let own = self.slots[idx].filename.as_deref();
+                let writing_own =
+                    !typed || own.is_some_and(|own| p == own || is_same_file(&dest, own));
+                if writing_own && !force {
+                    if readonly {
+                        self.bus.error(format!(
+                            "E45: \"{}\": 'readonly' option is set (add ! to override)",
+                            p.display()
+                        ));
+                        return false;
+                    }
+                    // Asks the disk itself: the watcher and `:checktime` may not
+                    // have noticed a change. A deleted file is written anew, and
+                    // the write itself reports a directory in the way.
+                    let why = match self.slots[idx].on_disk(&dest) {
+                        Ok(OnDisk::Changed(_)) => Some("file has changed on disk"),
+                        Ok(OnDisk::Appeared(_)) => Some("file exists"),
+                        Ok(OnDisk::Unchanged | OnDisk::Deleted) | Err(_) => None,
+                    };
+                    if let Some(why) = why
+                        && !dest.is_dir()
+                    {
+                        self.bus.error(format!(
+                            "E13: \"{}\": {why} (add ! to override)",
+                            p.display()
+                        ));
+                        return false;
+                    }
+                }
                 // ── Pre-save hooks ──────────────────────────────────────────
                 //
                 // trim_trailing_whitespace runs first so that if format_on_save
@@ -1285,7 +1297,10 @@ impl App {
                                     self.set_content_undoable_for_slot(idx, formatted);
                                 }
                                 Err(e) => {
-                                    self.bus.error(format!("format-on-save error: {e}"));
+                                    self.bus.error(format!(
+                                        "format-on-save error: {}: {e}",
+                                        p.display()
+                                    ));
                                     return false;
                                 }
                             }
@@ -1319,9 +1334,9 @@ impl App {
                 }
 
                 // Reuse the per-dirty_gen Arc<String> from content_joined() so
-                // saves share the same allocation that LSP / git / syntax / dirty
-                // signature paths already paid for. Was View::lines().join()
-                // which re-cloned every line (162k allocs on a 162k-row buffer).
+                // saves share the same allocation that LSP / git / syntax paths
+                // already paid for. Was View::lines().join() which re-cloned
+                // every line (162k allocs on a 162k-row buffer).
                 // Write in two pieces so the trailing newline doesn't force a
                 // full-buffer clone just to push a byte.
                 use hjkl_engine::Query;
@@ -1330,14 +1345,7 @@ impl App {
                 // vim `'endofline'`/`'fixendofline'` — see
                 // `save::EolState::trailing_newline` for the full rule (and
                 // the one documented divergence from nvim).
-                // `fixendofline` is read the same way the pre-save hooks read
-                // their flags above: the focused window's editor when saving
-                // the focused slot, else the slot's own settings template.
-                let fixendofline = if idx == self.focused_slot_idx() {
-                    self.active_editor().settings().fixendofline
-                } else {
-                    self.slots[idx].settings().fixendofline
-                };
+                let fixendofline = self.slot_fixendofline(idx);
                 let needs_trailing_nl = self.slots[idx].eol.trailing_newline(&joined, fixendofline);
                 let line_count = self.slots[idx].buffer().line_count() as usize;
                 let byte_count = body.len() + usize::from(needs_trailing_nl);
@@ -1362,10 +1370,7 @@ impl App {
                             byte_count,
                         ));
                         // Record disk metadata so checktime knows the new baseline.
-                        if let Ok(meta) = std::fs::metadata(&dest) {
-                            self.slots[idx].disk_mtime = meta.modified().ok();
-                            self.slots[idx].disk_len = Some(meta.len());
-                        }
+                        self.slots[idx].disk = DiskBaseline::record(&p, &dest);
                         self.slots[idx].disk_state = DiskState::Synced;
                         self.slots[idx].filename = Some(p.clone());
                         self.slots[idx].git_repo_present = None; // re-probe for new path
@@ -1407,26 +1412,29 @@ impl App {
         }
     }
 
-    /// `:wa` / `:wall` — write all named dirty slots.
-    fn write_all(&mut self) {
+    /// `:wa[!]` — write every changed buffer; `force` writes past the guards of
+    /// [`Self::save_slot`]. Returns `false` when a changed buffer was not
+    /// written, each one reported.
+    fn write_all(&mut self, force: bool) -> bool {
         let mut written = 0usize;
-        let mut skipped = 0usize;
+        let mut failed = 0usize;
         for i in 0..self.slots.len() {
+            if !self.is_dirty(i) || self.slots[i].is_special() {
+                continue;
+            }
             if self.slots[i].filename.is_none() {
-                skipped += 1;
-                continue;
-            }
-            if !self.slots[i].dirty {
-                continue;
-            }
-            // Only count saves that actually succeeded — an IO/E45 failure
-            // must not be reported as "written".
-            if self.save_slot(i, None, false) {
+                self.bus
+                    .error(format!("E141: No file name for buffer {}", i + 1));
+                failed += 1;
+            } else if self.save_slot(i, None, force) {
                 written += 1;
+            } else {
+                failed += 1;
             }
         }
         self.bus
-            .info(format!("{written} buffer(s) written, {skipped} skipped"));
+            .info(format!("{written} buffer(s) written, {failed} failed"));
+        failed == 0
     }
 
     // ── Swap file helpers (issue #185) ────────────────────────────────────────
@@ -1511,7 +1519,9 @@ impl App {
                 .expect("!is_scratch implies filename is Some")
                 .clone();
             let mtime = self.slots[idx]
-                .disk_mtime
+                .disk
+                .as_ref()
+                .and_then(DiskBaseline::mtime)
                 .and_then(|t| {
                     t.duration_since(std::time::SystemTime::UNIX_EPOCH)
                         .ok()
@@ -1726,13 +1736,10 @@ impl App {
             // `swap_path` stays at its `None` default: the idle writer will
             // assign a fresh scratch path for this session on the next edit
             // if needed.
-            let mut slot = super::BufferSlot {
-                dirty: true, // nudge user to :w as <name>
-                ..super::BufferSlot::new(buffer_id, view, hjkl_engine::Settings::default())
-            };
-            slot.snapshot_saved();
-            // Re-mark dirty after snapshot (snapshot_saved clears dirty).
-            slot.dirty = true;
+            let mut slot =
+                super::BufferSlot::new(buffer_id, view, hjkl_engine::Settings::default());
+            // Nudges the user to `:w <name>`.
+            slot.mark_unsaved();
             self.slots.push(slot);
         }
 
@@ -2046,7 +2053,7 @@ impl App {
                 .buffer()
                 .install_recovered_undo_tree(&u.tree, u.current_seq);
         }
-        self.slots[slot_idx].dirty = true;
+        self.slots[slot_idx].mark_unsaved();
     }
 
     /// Handle a keypress while the recovery prompt is active.
@@ -2174,7 +2181,10 @@ impl App {
         // Special scratch buffers (explorer, quickfix, cmdline) are programmatic
         // (no file, never user-saved) — they must never block quit, like they're
         // skipped by :bnext/pickers.
-        if !force && let Some(idx) = self.slots.iter().position(|s| s.dirty && !s.is_special()) {
+        if !force
+            && let Some(idx) =
+                (0..self.slots.len()).find(|&i| !self.slots[i].is_special() && self.is_dirty(i))
+        {
             let name = self.slots[idx]
                 .filename
                 .as_ref()
@@ -2187,10 +2197,12 @@ impl App {
         self.exit_requested = true;
     }
 
-    /// `:wqa[!]` — write all named dirty slots then quit.
+    /// `:wqa[!]` / `:xa[!]` — write every changed buffer, then quit unless one
+    /// was not written.
     fn write_quit_all(&mut self, force: bool) {
-        self.write_all();
-        self.quit_all(force);
+        if self.write_all(force) {
+            self.quit_all(false);
+        }
     }
 
     /// Open or reload a file via `:e [path]` / `:e!`.
@@ -2287,7 +2299,7 @@ impl App {
             // throwaway default one (audit A8 follow-up; widened from
             // `is_explorer` in #63 Phase 5, which is when quickfix and cmdline
             // slots started satisfying it too).
-            s.filename.is_none() && !s.dirty && !s.is_special()
+            s.filename.is_none() && !self.is_dirty(prev_idx) && !s.is_special()
         };
         match self.open_new_slot(path) {
             Ok(new_slot_idx) => {
@@ -2433,7 +2445,7 @@ impl App {
                 return;
             }
         };
-        if !force && self.active().dirty {
+        if !force && self.active_is_dirty() {
             self.bus
                 .error("E37: No write since last change (add ! to override)");
             return;
@@ -2474,10 +2486,8 @@ impl App {
         self.active_editor_mut().ensure_cursor_in_scrolloff();
         self.active_mut().is_new_file = false;
         // Record fresh disk metadata and clear the disk-change flag.
-        if let Ok(meta) = std::fs::metadata(&path) {
-            self.active_mut().disk_mtime = meta.modified().ok();
-            self.active_mut().disk_len = Some(meta.len());
-        }
+        let name = self.active().filename.clone();
+        self.active_mut().disk = name.and_then(|name| DiskBaseline::record(&name, &path));
         self.active_mut().disk_state = DiskState::Synced;
         let buffer_id = self.active().buffer_id;
         // Non-blocking: Loading case activates via poll_grammar_loads each tick.
@@ -2536,8 +2546,8 @@ impl App {
                 return false;
             }
         };
-        match std::fs::metadata(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        match self.slots[idx].on_disk(&path) {
+            Ok(OnDisk::Deleted) => {
                 let prev = self.slots[idx].disk_state;
                 self.slots[idx].disk_state = DiskState::DeletedOnDisk;
                 if prev != DiskState::DeletedOnDisk {
@@ -2545,26 +2555,19 @@ impl App {
                 }
                 false
             }
-            Err(_) => {
-                // Non-NotFound I/O error — skip silently.
+            // Another I/O error — skip silently.
+            Err(_) => false,
+            Ok(OnDisk::Unchanged) => {
+                if self.slots[idx].disk_state == DiskState::DeletedOnDisk {
+                    // File reappeared. If we were in Deleted state,
+                    // reset to Synced so a follow-up checktime can pick
+                    // it up properly (the next block below handles
+                    // the actual reload when dirty==false).
+                    self.slots[idx].disk_state = DiskState::Synced;
+                }
                 false
             }
-            Ok(meta) => {
-                let new_mtime = meta.modified().ok();
-                let new_len = meta.len();
-                // Compare against stored baseline.
-                let changed = self.slots[idx].disk_mtime != new_mtime
-                    || self.slots[idx].disk_len != Some(new_len);
-                if !changed {
-                    if self.slots[idx].disk_state == DiskState::DeletedOnDisk {
-                        // File reappeared. If we were in Deleted state,
-                        // reset to Synced so a follow-up checktime can pick
-                        // it up properly (the next block below handles
-                        // the actual reload when dirty==false).
-                        self.slots[idx].disk_state = DiskState::Synced;
-                    }
-                    return false;
-                }
+            Ok(OnDisk::Changed(seen) | OnDisk::Appeared(seen)) => {
                 // File changed. Warn (don't reload) when the buffer is dirty
                 // OR `:set noautoreload` is active; otherwise auto-reload.
                 // `autoreload` is a per-window setting (#151 Phase D): read the
@@ -2574,7 +2577,7 @@ impl App {
                 } else {
                     self.slots[idx].settings().autoreload
                 };
-                if self.slots[idx].dirty || !autoreload {
+                if self.is_dirty(idx) || !autoreload {
                     let prev = self.slots[idx].disk_state;
                     self.slots[idx].disk_state = DiskState::ChangedOnDisk;
                     if prev != DiskState::ChangedOnDisk {
@@ -2582,7 +2585,7 @@ impl App {
                         // keep/reload/diff prompt (#241) instead of just a
                         // warning. Background or clean-but-noautoreload slots
                         // still get the one-shot status warning.
-                        if self.slots[idx].dirty
+                        if self.is_dirty(idx)
                             && idx == self.focused_slot_idx()
                             && self.pending_disk_change.is_none()
                             && self.pending_recovery.is_none()
@@ -2592,7 +2595,7 @@ impl App {
                                 path: path.clone(),
                             });
                         } else {
-                            let why = if self.slots[idx].dirty {
+                            let why = if self.is_dirty(idx) {
                                 "buffer is dirty, use :e! to reload"
                             } else {
                                 "autoreload off, use :e to reload"
@@ -2651,8 +2654,7 @@ impl App {
                     }
                     self.slots[idx].is_new_file = false;
                     // Update disk metadata baseline.
-                    self.slots[idx].disk_mtime = new_mtime;
-                    self.slots[idx].disk_len = Some(new_len);
+                    self.slots[idx].disk = Some(seen);
                     self.slots[idx].disk_state = DiskState::Synced;
                     self.slots[idx].snapshot_saved();
                     // Refresh syntax + git for the reloaded slot.
@@ -2872,9 +2874,8 @@ impl App {
             // see `do_vnew` / `build_slot`'s doc).
             let buffer_id = self.next_buffer_id;
             self.next_buffer_id += 1;
-            let mut slot =
+            let slot =
                 super::BufferSlot::new(buffer_id, View::new(), hjkl_engine::Settings::default());
-            slot.snapshot_saved();
             self.slots.push(slot);
             self.slots.len() - 1
         } else {

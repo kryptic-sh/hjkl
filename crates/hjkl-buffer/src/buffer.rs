@@ -396,9 +396,9 @@ impl View {
 
     /// Return an `Arc<String>` of the full document, cached against
     /// `dirty_gen`. Multiple per-tick consumers (syntax pipeline, LSP
-    /// notify, git signature, dirty hash) share the same `Arc` for the
-    /// same generation — first caller pays the `rope.to_string()` cost
-    /// (one alloc + one lock), the rest are O(1).
+    /// notify, git signature) share the same `Arc` for the same
+    /// generation — first caller pays the `rope.to_string()` cost (one
+    /// alloc + one lock), the rest are O(1).
     ///
     /// Cache invalidates automatically on every `dirty_gen_bump` and on
     /// `replace_all`, so callers never need to manage invalidation.

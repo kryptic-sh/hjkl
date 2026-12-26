@@ -218,8 +218,8 @@ existing `nvim-rs` clients can target hjkl unchanged. Phase 3 of
 - **Multi-buffer**: open many files; tab line at top when more than one buffer
   is open; switch with `:bn` / `:bp` / `:bd[!]` / `:bfirst` / `:blast` / `:b N`
   / `:b name` / `:ls` / `:buffers`; alt buffer (`Ctrl-^` / `:b#`); cycle with
-  `Shift-H` / `Shift-L` and `gt` / `gT` / `]b` / `[b`; bulk save/quit with `:wa`
-  / `:qa[!]` / `:wqa[!]`
+  `Shift-H` / `Shift-L` and `gt` / `gT` / `]b` / `[b`; bulk save/quit with
+  `:wa[!]` / `:qa[!]` / `:wqa[!]` / `:xa[!]`
 - **Window splits** — `:sp` / `:vsp`, `Ctrl-w j/k/h/l/w/W` navigation, resize
   (`Ctrl-w +/-/>/<`/`=`/`_`/`|`), `:resize` / `:vertical resize`, `:only` /
   `Ctrl-w o`, `:new` / `:vnew`; per-window cursor + viewport state; 1-cell

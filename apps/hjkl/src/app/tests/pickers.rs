@@ -21,7 +21,7 @@ fn buffer_source_new_produces_n_entries() {
                 .unwrap_or("[No Name]")
                 .to_owned()
         },
-        |s| s.dirty,
+        |s| s.is_dirty_given(true),
         |s| s.buffer().as_string(),
         |s| s.filename.clone(),
         |s| s.buffer().cursor().row,
@@ -52,7 +52,7 @@ fn buffer_source_select_returns_switch_buffer() {
                 .unwrap_or("[No Name]")
                 .to_owned()
         },
-        |s| s.dirty,
+        |s| s.is_dirty_given(true),
         |s| s.buffer().as_string(),
         |s| s.filename.clone(),
         |s| s.buffer().cursor().row,
@@ -99,7 +99,7 @@ fn edit_keeps_dirty_default_buffer_when_opening_real_file() {
     std::fs::write(&path, "hello\n").unwrap();
     let mut app = App::new(None, false, None, None).unwrap();
     // Mark default as dirty without giving it a name.
-    app.slots[0].dirty = true;
+    edit_slot(&mut app, 0);
     app.dispatch_ex(&format!("e {}", path.display()));
     assert_eq!(
         app.slots.len(),

@@ -114,10 +114,8 @@ impl App {
             rows.len()
         };
 
-        // Propagate dirty state through the usual pipeline.
+        // Propagate the change through the usual pipeline.
         if self.slots[idx].take_dirty() {
-            let elapsed = self.slots[idx].refresh_dirty_against_saved();
-            self.last_signature_us = elapsed;
             let buffer_id = self.slots[idx].buffer_id;
             if self.slots[idx].take_content_reset() {
                 self.syntax.reset(buffer_id);
