@@ -243,7 +243,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hjkl-bonsai"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "ahash",
  "anyhow",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-fs"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "hjkl-xdg",
  "ignore",
@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-theme"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-xdg"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "dirs",
  "thiserror",

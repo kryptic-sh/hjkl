@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-27
+
 ### Changed
 
 - Typed text does not wrap where `Settings::auto_wrap` is `false`.
@@ -1195,7 +1197,8 @@ hjkl_vim::feed_input(&mut editor, planned);
 - Initial release: `Mode` enum extracted from `apps/hjkl::keymap::HjklMode`.
   Future phases will land the vim FSM here.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.46.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.1...v0.46.0
 [0.45.1]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.45.1
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.41.0...v0.45.0

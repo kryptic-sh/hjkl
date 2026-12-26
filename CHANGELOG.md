@@ -8,6 +8,13 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-27
+
+### Added
+
+- `hjkl-engine`: `policy::rpc_read_cap`, the size cap for file reads under the
+  confined filesystem policy.
+
 ### Changed (BREAKING)
 
 - `hjkl-ex`: `ExEffect::Save` is now `Save { force }`, and
@@ -80,9 +87,10 @@ patch bumps.
   writing, not only at what the watcher has noticed; writing over a file that
   appeared under a new buffer is refused too.
 - In the editor and `--nvim-api`, `:x` writes only a modified buffer, as in vim.
-- `:xi` and `:xit` exist, as `:x`.
-- In the editor and `--nvim-api`, `:w!{path}` and `:%w!` keep the `!`.
-- `:w!` writes; it answered E492.
+- `:xi` and `:xit` exist, as `:x`, and `:wqal` and `:xal` resolve, as `:wqall`
+  and `:xall`.
+- `:w!`, `:w!{path}` and `:%w!` write; they answered E492. In the editor and
+  `--nvim-api` the `!` overrides `'readonly'` and E13.
 - `:wa!` and `:wall!` exist. In the editor and `--nvim-api` they write readonly
   buffers, and `:wa` reports each changed buffer that has no name and counts
   what it did not write.
@@ -93,14 +101,13 @@ patch bumps.
   its spelling and spacing, turned CRLF line endings into LF and dropped a
   byte-order mark. Only the value's bytes change now, though comments inside a
   rewritten array still go with it, and saving the value already there leaves
-  the file untouched.
+  the file untouched. A key inside an inline table can now be set.
 - A long run of `ESC` bytes from the terminal no longer crashes the editor, and
   three or more `ESC` in a row are no longer read as a single Alt+Esc: each but
   the last two is an Escape of its own (ttyr 0.3.2).
 - Some terminal string answers, such as a late reply meant for the shell, could
   be read as typed keys: overlong ones, OSC numbers of four digits, some DCS and
-  APC. They are now ignored when they arrive whole; one split across reads can
-  still be typed (ttyr 0.3.2).
+  APC. They are now ignored when they arrive whole (ttyr 0.3.2).
 
 ### Security
 
@@ -7071,7 +7078,8 @@ the editor side.
   `hjkl-editor`, and `hjkl-ratatui` names on crates.io. No public API.
 - `MIGRATION.md` — extraction plan and design rationale.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/kryptic-sh/hjkl/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.1...v0.46.0

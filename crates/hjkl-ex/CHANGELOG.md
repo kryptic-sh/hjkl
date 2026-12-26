@@ -8,14 +8,17 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-27
+
 ### Changed (BREAKING)
 
 - `ExEffect::Save` is now `Save { force }`, and `ExEffect::SaveAs(path)` is now
-  `SaveAs { path, force }`: `!` was lost in `:w!path` and `:%w!`.
+  `SaveAs { path, force }`: `force` carries the `!` to the host.
 
 ### Fixed
 
-- `:wall!`, `:wa!`, `:write!` and `:w!` are registered; `:w!` answered E492.
+- `:wall!`, `:wa!`, `:write!` and `:w!` are registered; `:w!`, `:w!path` and
+  `:%w!` answered E492.
 - `:xi` and `:xit` resolve, as `:x`.
 - `:wqal` and `:xal` resolve, as `:wqall` and `:xall`.
 
@@ -122,7 +125,8 @@ patch bumps.
   `:delm[arks]`, `:cd`, `:pwd`, `:fold*`, `:%`, `:#`, `:<cword>` expansion +
   filename modifiers.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.40.0...v0.45.0
 [0.40.0]: https://github.com/kryptic-sh/hjkl/compare/v0.5.1...v0.40.0
 [0.5.1]: https://github.com/kryptic-sh/hjkl-ex/compare/v0.5.0...v0.5.1
