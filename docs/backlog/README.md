@@ -27,6 +27,11 @@ deletes its file and its line.
 - [A Windows paste keeps CRLF](windows-clipboard-crlf.md)
 - [YAML `run:` blocks are not folded or highlighted](yaml-injections.md)
 
+## Next
+
+- [`<C-w>q` in the last window quits with unsaved changes](quit-key-loses-changes.md)
+- [Window-side options are lost when a buffer leaves its window](window-options-lost.md)
+
 ## Editor and vim behaviour
 
 - [Colour depth for the editor, on `capr`](colour-depth-capr.md)
@@ -39,6 +44,8 @@ deletes its file and its line.
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
+- [Paths in the RPC modes: small gaps](rpc-path-gaps.md)
+- [Save commands: gaps against vim](save-command-gaps.md)
 - [Search patterns do not support `\zs` and `\ze`](search-zs-ze.md)
 - [Host `:set` options are not in the registry](set-host-options.md)
 - [Tab-bar clicks ignore the filetype icon](tab-bar-click-ranges.md)
