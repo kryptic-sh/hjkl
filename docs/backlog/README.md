@@ -6,6 +6,7 @@ deletes its file and its line.
 
 ## Waiting on the owner
 
+- [Sync the shared rules in `AGENTS.md`](agents-template-sync.md)
 - [`:Anvil uninstall` keeps the checksum and can report a false success](anvil-uninstall.md)
 - [CI compares the corpus with neovim only weekly](ci-compare-with-neovim.md)
 - [`=` without a filetype is not vim's C-indenting](equals-without-filetype.md)
@@ -45,12 +46,14 @@ deletes its file and its line.
 - [Code-block background: edges of the full-row fill](indented-fence-tint.md)
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
+- [A few keys still break a prompt's line and lose the rest](prompt-line-breaks.md)
 - [Quit, tab and command-line window: gaps against vim](quit-and-tab-gaps.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
 - [Paths in the RPC modes: small gaps](rpc-path-gaps.md)
 - [Save commands: gaps against vim](save-command-gaps.md)
 - [Search patterns do not support `\zs` and `\ze`](search-zs-ze.md)
 - [Host `:set` options are not in the registry](set-host-options.md)
+- [The explorer and `q:` ignore the config's options](special-window-options.md)
 - [Tab-bar clicks ignore the filetype icon](tab-bar-click-ranges.md)
 - [Text objects and sentence motions: gaps against vim](text-object-gaps.md)
 - [`home_dir()` in `hjkl-xdg`, then its own repository](xdg-home-dir.md)
@@ -71,6 +74,7 @@ deletes its file and its line.
 
 ## CI and releases
 
+- [Which CI runs may be cancelled](ci-run-cancelling.md)
 - [Toolchain settings and checks left behind](ci-tooling-leftovers.md)
 - [The `.deb` declares the wrong glibc](deb-glibc.md)
 - [Dependency advisories, and no `cargo audit` in CI](dependency-advisories.md)
@@ -83,6 +87,7 @@ deletes its file and its line.
 - [Tests that have failed once for no found reason](flaky-tests.md)
 - [Oracle and fuzzer: open divergences and uncovered behaviour](oracle-and-fuzzer-gaps.md)
 - [Code no review or audit has read closely](review-coverage-gaps.md)
+- [Tests that depend on, or leave files in, the user's directories](tests-leave-files.md)
 - [Tests and settings that check nothing](tests-that-check-nothing.md)
 
 ## Platforms
