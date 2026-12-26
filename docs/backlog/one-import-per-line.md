@@ -16,7 +16,6 @@ directory.
 Ready to start: `kryptic-sh/actions` v0.11.0
 (`b4fe760810d1fc982e8ca6da192e37d725064587`) gives `rust-checks` the input
 `fmt-alias: fmtv`, used with `fmt: 'true'`; only its fmt input changed since the
-pin hjkl uses. Sync the organisation rules in `AGENTS.md` with
-kryptic-sh/template 1d0aff6 in the same push, and add `.cargo` and
-`.git-blame-ignore-revs` to any crate's `exclude` list. Do it while no other
-branch is open, before [the refactor](../plan/refactor.md) starts.
+pin hjkl uses. In the same push, add `.cargo` and `.git-blame-ignore-revs` to
+any crate's `exclude` list. Do it while no other branch is open, before
+[the refactor](../plan/refactor.md) starts.

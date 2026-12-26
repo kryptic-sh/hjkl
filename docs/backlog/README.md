@@ -6,7 +6,6 @@ deletes its file and its line.
 
 ## Waiting on the owner
 
-- [Sync the shared rules in `AGENTS.md`](agents-template-sync.md)
 - [`:Anvil uninstall` keeps the checksum and can report a false success](anvil-uninstall.md)
 - [CI compares the corpus with neovim only weekly](ci-compare-with-neovim.md)
 - [`=` without a filetype is not vim's C-indenting](equals-without-filetype.md)
@@ -85,6 +84,7 @@ deletes its file and its line.
 
 - [The clipboard's manual checks have no recorded run](clipboard-manual-matrix.md)
 - [Tests that have failed once for no found reason](flaky-tests.md)
+- [Start `docs/known-issues.md`](known-issues-doc.md)
 - [Oracle and fuzzer: open divergences and uncovered behaviour](oracle-and-fuzzer-gaps.md)
 - [Code no review or audit has read closely](review-coverage-gaps.md)
 - [Tests that depend on, or leave files in, the user's directories](tests-leave-files.md)
