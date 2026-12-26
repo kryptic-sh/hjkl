@@ -158,6 +158,8 @@ mod tests {
     use super::*;
     use crate::Clipboard;
     use crate::backend::mock::MockBackend;
+    use crate::backend::osc52::test_sink;
+    use crate::osc52::{is_in_tmux, write_osc52};
 
     #[test]
     fn falls_back_to_osc52_on_unsupported_mime() {
@@ -196,8 +198,12 @@ mod tests {
 
         let ssh = SshAwareBackend::new(Box::new(FailingInner));
         let cb = Clipboard::with_backend(Box::new(ssh));
-        // Set should fall back to OSC 52, which writes to stdout and returns Ok.
+        // Set should fall back to OSC 52, which sends its sequence and returns Ok.
         assert!(cb.set(Selection::Clipboard, MimeType::Text, b"hi").is_ok());
+
+        let mut expected = Vec::new();
+        write_osc52(&mut expected, "hi", is_in_tmux()).expect("write");
+        assert_eq!(test_sink::take(), expected, "not the OSC 52 fallback");
     }
 
     #[test]

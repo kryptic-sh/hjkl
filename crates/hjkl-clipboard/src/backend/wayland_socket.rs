@@ -137,6 +137,16 @@ impl Drop for WaylandSocket {
 // Socket path resolution
 // ---------------------------------------------------------------------------
 
+/// Unit tests reach only the mock compositor bound for them, never the user's.
+#[cfg(test)]
+fn wayland_socket_path() -> Result<String, ClipboardError> {
+    super::wayland_thread::tests::CLIENT_SOCKET
+        .get()
+        .cloned()
+        .ok_or(ClipboardError::NoDisplay)
+}
+
+#[cfg(not(test))]
 fn wayland_socket_path() -> Result<String, ClipboardError> {
     let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".to_owned());
 
@@ -159,7 +169,7 @@ fn wayland_socket_path() -> Result<String, ClipboardError> {
 // connect_to_path
 // ---------------------------------------------------------------------------
 
-fn connect_to_path(path: &str) -> Result<WaylandSocket, ClipboardError> {
+pub(super) fn connect_to_path(path: &str) -> Result<WaylandSocket, ClipboardError> {
     if path.len() >= 108 {
         // UNIX_PATH_MAX is 108 bytes including NUL on Linux.
         return Err(ClipboardError::io_other("Wayland socket path too long"));

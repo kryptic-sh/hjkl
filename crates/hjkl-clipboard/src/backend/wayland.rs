@@ -80,8 +80,11 @@ impl WaylandConnection {
     /// 4. Receive messages until `wl_callback.done` on object 3.
     ///    Collect `wl_registry.global` events on object 2.
     pub(crate) fn open() -> Result<Self, ClipboardError> {
-        let mut socket = WaylandSocket::connect()?;
+        Self::over(WaylandSocket::connect()?)
+    }
 
+    /// Steps 2 to 4 of [`open`][Self::open], on a connected socket.
+    fn over(mut socket: WaylandSocket) -> Result<Self, ClipboardError> {
         // wl_display.get_registry(new_id = WL_REGISTRY_ID)
         {
             let mut args = Vec::new();
@@ -231,29 +234,22 @@ fn parse_display_error(args: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::wayland_socket::connect_to_path;
+    use super::super::wayland_thread::tests::spawn_mock_compositor;
     use super::*;
 
-    /// Probe the compositor globals if a Wayland session is available.
-    ///
-    /// Skips gracefully when `WAYLAND_DISPLAY` is unset or the socket is absent
-    /// (e.g. CI without a Wayland compositor).
     #[test]
-    fn probe_globals_if_compositor_available() {
-        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-            eprintln!("SKIP probe_globals: no WAYLAND_DISPLAY");
-            return;
-        }
-        match WaylandConnection::open() {
-            Ok(conn) => {
-                for g in conn.globals() {
-                    eprintln!("global: {} v{} (id={})", g.interface, g.version, g.name);
-                }
-                assert!(!conn.globals().is_empty(), "no globals returned");
-            }
-            Err(ClipboardError::NoDisplay) | Err(ClipboardError::Io(_)) => {
-                eprintln!("SKIP probe_globals: connection failed");
-            }
-            Err(e) => panic!("unexpected error: {e}"),
+    fn the_probe_lists_the_globals_the_compositor_advertises() {
+        let mock = spawn_mock_compositor(true);
+        let path = mock.socket_path().to_str().expect("a UTF-8 path");
+        let socket = connect_to_path(path).expect("connect to the mock");
+        // Connected, so the file has done its work.
+        std::fs::remove_file(path).expect("remove the mock socket");
+
+        let conn = WaylandConnection::over(socket).expect("probe");
+
+        for interface in ["wl_seat", "ext_data_control_manager_v1"] {
+            assert!(conn.find_global(interface).is_some(), "no {interface}");
         }
     }
 }

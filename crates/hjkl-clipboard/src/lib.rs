@@ -306,6 +306,11 @@ mod tests {
 
     #[test]
     fn backend_name_returns_valid_string() {
+        // Bind the Wayland singleton to the mock before probing: under `cargo
+        // test` it is shared, and a probe with no mock named would cache
+        // `NoDisplay` for the Wayland tests too.
+        #[cfg(target_os = "linux")]
+        backend::wayland_thread::tests::ensure_mock();
         let valid = ["wayland", "x11", "macos", "windows", "osc52"];
         if let Ok(cb) = Clipboard::new() {
             assert!(

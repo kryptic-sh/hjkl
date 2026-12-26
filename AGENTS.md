@@ -349,8 +349,7 @@ cargo build -p hjkl-buffer --no-default-features   # CI: also for wasm32
   `cargo test -p hjkl-compat-oracle --all-targets` with that neovim on `PATH`.
   Never edit the corpus to make a change pass.
 - `hjkl-fs`, `hjkl-clipboard` and `hjkl-lsp` can be cross-linted for Windows and
-  macOS. X11 clipboard tests can fail on a desktop
-  ([backlog](docs/backlog/x11-clipboard-tests.md)).
+  macOS.
 - Vim's commands, options and keys and the `nvim_*` RPC methods keep their
   spelling. `[options]` config keys are the exact `:set` names; defaults live in
   `crates/hjkl-app/src/config.toml`, and paths are XDG on every OS.

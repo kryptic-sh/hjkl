@@ -81,7 +81,6 @@ deletes its file and its line.
 - [Code no review or audit has read closely](review-coverage-gaps.md)
 - [Tests and settings that check nothing](tests-that-check-nothing.md)
 - [Four fuzz failures with no known cause](unexplained-fuzz-failures.md)
-- [X11 clipboard tests fail on desktops and leak processes](x11-clipboard-tests.md)
 
 ## Platforms
 

@@ -1,6 +1,6 @@
 //! Real-compositor integration test against sway in headless wlroots mode.
 //!
-//! Spawns `sway -c /dev/null` with `WLR_BACKENDS=headless`, scrapes the
+//! Spawns `sway` with `WLR_BACKENDS=headless` and Xwayland off, scrapes the
 //! socket name out of `$XDG_RUNTIME_DIR`, points hjkl-clipboard at it, and
 //! exercises the bind handshake + roundtrip set/get.
 //!
@@ -21,51 +21,95 @@ use std::time::{Duration, Instant};
 
 use hjkl_clipboard::Clipboard;
 
+#[path = "../src/backend/test_process.rs"]
+mod test_process;
+use test_process::tie_to_this_thread;
+
+/// Directories removed on drop.
+struct Dirs([PathBuf; 2]);
+
+impl Drop for Dirs {
+    fn drop(&mut self) {
+        for dir in &self.0 {
+            // One that was never created is not there to remove.
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 struct Sway {
-    child: Child,
-    runtime_dir: PathBuf,
+    /// `None` until the compositor is spawned.
+    child: Option<Child>,
+    /// A field, so removed after `drop` has stopped the compositor.
+    _dirs: Dirs,
     socket: String,
 }
 
 impl Drop for Sway {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.runtime_dir);
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
 fn spawn_sway() -> Option<Sway> {
-    if Command::new("sway").arg("--version").output().is_err() {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let Some(installed) = std::env::split_paths(&path)
+        .map(|dir| dir.join("sway"))
+        .find(|file| file.is_file())
+    else {
         eprintln!("SKIP: sway not in PATH");
         return None;
-    }
+    };
 
-    let runtime_dir = std::env::temp_dir().join(format!("hjkl-sway-{}", std::process::id()));
+    let name = format!("hjkl-sway-{}", std::process::id());
+    // The runtime dir holds sockets, whose paths must be short. The copy of the
+    // binary must be on a file system that allows exec, which the temp dir may
+    // not be.
+    let runtime_dir = std::env::temp_dir().join(&name);
+    let copy_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(&name);
     let _ = std::fs::remove_dir_all(&runtime_dir);
+    let _ = std::fs::remove_dir_all(&copy_dir);
+    // Made before anything is created, so that a failure below leaves nothing.
+    let mut sway = Sway {
+        child: None,
+        _dirs: Dirs([runtime_dir.clone(), copy_dir.clone()]),
+        socket: String::new(),
+    };
     std::fs::create_dir(&runtime_dir).expect("create runtime dir");
+    std::fs::create_dir_all(&copy_dir).expect("create copy dir");
     std::fs::set_permissions(&runtime_dir, std::fs::Permissions::from_mode(0o700))
         .expect("chmod 700");
+    // With Xwayland on, sway claims an X display, and the kill in `Drop` would
+    // leave its socket and lock file behind in /tmp.
+    let config = runtime_dir.join("config");
+    std::fs::write(&config, "xwayland disable\n").expect("write sway config");
 
-    let child = Command::new("sway")
+    // Distributions give sway a file capability, and exec of such a file clears
+    // the parent-death signal. A copy carries none. This does not help where the
+    // `sway` on PATH is a wrapper script (NixOS): the script execs the real
+    // binary.
+    let sway_copy = copy_dir.join("sway");
+    std::fs::copy(&installed, &sway_copy).expect("copy sway");
+
+    let mut command = Command::new(&sway_copy);
+    command
         .arg("-c")
-        .arg("/dev/null")
+        .arg(&config)
         .env("WLR_BACKENDS", "headless")
         .env("WLR_LIBINPUT_NO_DEVICES", "1")
         .env("XDG_RUNTIME_DIR", &runtime_dir)
         .env_remove("WAYLAND_DISPLAY")
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn sway");
-
-    // Wrap in Sway immediately so Drop handles cleanup even if the socket
-    // never appears (and we panic) — otherwise the spawned process leaks.
-    let mut sway = Sway {
-        child,
-        runtime_dir: runtime_dir.clone(),
-        socket: String::new(),
-    };
+        .stderr(Stdio::null());
+    // Tied to the test's thread, which outlasts every use of the compositor.
+    sway.child = Some(
+        tie_to_this_thread(&mut command)
+            .spawn()
+            .expect("spawn sway"),
+    );
 
     // wlroots picks the next free wayland-N name. Poll the runtime dir for
     // any non-lock socket file matching wayland-*.
@@ -81,6 +125,10 @@ fn spawn_sway() -> Option<Sway> {
                     // any hjkl-clipboard call. No other thread is reading
                     // env at this point.
                     unsafe {
+                        // Were wayland not selected, the probe would go on to
+                        // X11: leave it no display of the user's.
+                        std::env::remove_var("DISPLAY");
+                        std::env::remove_var("HJKL_CLIPBOARD");
                         std::env::set_var("XDG_RUNTIME_DIR", &runtime_dir);
                         std::env::set_var("WAYLAND_DISPLAY", &sway.socket);
                         // Simulate a genuine local desktop: clear any ambient

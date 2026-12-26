@@ -7,7 +7,7 @@
 //! write-only from the application side). `available` returns an empty list
 //! because we cannot query the terminal's clipboard contents.
 
-use std::io::{self, Write};
+use std::io::Write;
 
 use crate::{ClipboardError, MimeType, Selection};
 
@@ -23,6 +23,47 @@ use crate::osc52::{OSC52_MAX, is_in_tmux, write_osc52};
 #[inline]
 fn base64_encoded_len(n: usize) -> usize {
     n.div_ceil(3) * 4
+}
+
+/// Where the sequences go: the terminal on stdout.
+#[cfg(not(test))]
+fn terminal() -> std::io::StdoutLock<'static> {
+    std::io::stdout().lock()
+}
+
+/// Unit tests keep them instead. libtest does not capture a write to stdout
+/// that bypasses `print!`, so the user's terminal would set their clipboard.
+#[cfg(test)]
+fn terminal() -> test_sink::Sink {
+    test_sink::Sink
+}
+
+#[cfg(test)]
+pub(super) mod test_sink {
+    use std::cell::RefCell;
+    use std::io::{self, Write};
+
+    thread_local! {
+        static SENT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Everything sent to the terminal by this thread since the last call.
+    pub fn take() -> Vec<u8> {
+        SENT.take()
+    }
+
+    pub struct Sink;
+
+    impl Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            SENT.with_borrow_mut(|sent| sent.extend_from_slice(bytes));
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
 }
 
 /// OSC 52 backend. Unit struct — no state, everything is stateless I/O.
@@ -86,7 +127,7 @@ impl Backend for Osc52Backend {
     }
 
     fn set(&self, sel: Selection, mime: MimeType, bytes: &[u8]) -> Result<(), ClipboardError> {
-        self.set_inner(sel, mime, bytes, &mut io::stdout().lock())
+        self.set_inner(sel, mime, bytes, &mut terminal())
     }
 
     /// OSC 52 is write-only. Reading is not possible.
@@ -95,7 +136,7 @@ impl Backend for Osc52Backend {
     }
 
     fn clear(&self, sel: Selection) -> Result<(), ClipboardError> {
-        self.clear_inner(sel, &mut io::stdout().lock())
+        self.clear_inner(sel, &mut terminal())
     }
 
     /// Cannot query what's in the terminal clipboard. Returns empty list.
@@ -273,6 +314,24 @@ mod tests {
         let b = backend();
         let err = b.get(Selection::Primary, MimeType::Html).unwrap_err();
         assert!(matches!(err, ClipboardError::UnsupportedMime));
+    }
+
+    // -------------------------------------------------------------------------
+    // set / clear — the sequences reach the sink, not the terminal.
+    // -------------------------------------------------------------------------
+
+    #[test]
+    fn set_and_clear_send_their_sequences_to_the_terminal_sink() {
+        let b = backend();
+        b.set(Selection::Clipboard, MimeType::Text, b"hi")
+            .expect("set");
+        b.clear(Selection::Clipboard).expect("clear");
+
+        let mut expected = Vec::new();
+        for text in ["hi", ""] {
+            write_osc52(&mut expected, text, is_in_tmux()).expect("write");
+        }
+        assert_eq!(test_sink::take(), expected);
     }
 
     // -------------------------------------------------------------------------

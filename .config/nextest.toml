@@ -1,17 +1,7 @@
 # cargo-nextest config.
 #
-# nextest runs each test in its own process, in parallel. Two groups of tests
-# in this workspace require serialization for different reasons.
-#
-# ── clipboard-display ────────────────────────────────────────────────────────
-# `hjkl-clipboard`'s X11/Wayland backend tests serialize themselves with an
-# in-process `static TEST_LOCK: Mutex<()>` and bind a mock display at a fixed
-# name (`DISPLAY=:98` for X11, a fixed socket for Wayland). The Mutex only
-# serializes threads *within one test binary* — under nextest each test is its
-# own process, so the lock is per-process and useless, and parallel processes
-# collide on the same mock display (symptom: "MockManager received wrong
-# payload bytes", spurious unwrap panics). `cargo test`'s single-binary thread
-# pool happened to honour the Mutex.
+# nextest runs each test in its own process, in parallel. A group here
+# serializes the tests that share something outside their process.
 #
 # ── anvil-env (REMOVED, audit-r2 fix 4) ───────────────────────────────────────
 # `hjkl-anvil`'s install-pipeline tests used to mutate `XDG_DATA_HOME` /
@@ -40,7 +30,6 @@
 # this override has zero effect there.
 
 [test-groups]
-clipboard-display = { max-threads = 1 }
 grammar-cache = { max-threads = 1 }
 pty-e2e = { max-threads = 1 }
 oracle-serial = { max-threads = 1 }
@@ -66,10 +55,6 @@ slow-timeout = { period = "120s", terminate-after = 4 }
 # subprocess tests, which were already the bottleneck.
 filter = 'package(hjkl-compat-oracle)'
 test-group = 'oracle-serial'
-
-[[profile.default.overrides]]
-filter = 'package(hjkl-clipboard)'
-test-group = 'clipboard-display'
 
 [[profile.default.overrides]]
 # All grammar-cloning bonsai fold tests share the on-disk grammar cache; run

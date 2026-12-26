@@ -1676,78 +1676,21 @@ pub fn sel_to_atom(atoms: &Atoms, sel: Selection) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_process::{Reaped, tie_to_this_thread};
+    use super::super::x11_test_server;
     use super::*;
-    use std::io::{self, Write};
-    use std::os::unix::net::UnixStream;
+    use std::io::Write;
     use std::path::Path;
-    use std::process::{Child, Command, Stdio};
+    use std::process::{Command, Stdio};
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
-
-    // One Xvfb session for all X11 thread tests (approach b from the spec).
-    // Spawned once; leaks for process lifetime.
-    static XVFB_SESSION: OnceLock<Option<XvfbSession>> = OnceLock::new();
 
     // Serializes all X11 thread tests — they share a singleton connection.
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    struct XvfbSession {
-        _child: Child,
-        display: String,
-    }
-
-    fn ensure_xvfb() -> Option<&'static XvfbSession> {
-        XVFB_SESSION
-            .get_or_init(|| {
-                let xvfb_path = Path::new("/usr/bin/Xvfb");
-                if !xvfb_path.exists() {
-                    eprintln!("SKIP: Xvfb not found");
-                    return None;
-                }
-
-                // Use display :98 to avoid conflicting with x11.rs tests (:99).
-                let child = match Command::new(xvfb_path)
-                    .args([":98", "-screen", "0", "800x600x24", "-ac"])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                {
-                    Ok(c) => c,
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        eprintln!("SKIP: Xvfb not found: {e}");
-                        return None;
-                    }
-                    Err(e) => {
-                        eprintln!("SKIP: failed to spawn Xvfb: {e}");
-                        return None;
-                    }
-                };
-
-                let socket = "/tmp/.X11-unix/X98";
-                let deadline = Instant::now() + Duration::from_secs(5);
-                while Instant::now() < deadline {
-                    if UnixStream::connect(socket).is_ok() {
-                        // Set DISPLAY then eagerly initialize X11_THREAD while
-                        // still inside this OnceLock callback so no other test
-                        // thread can race between "DISPLAY is set" and "X11_THREAD
-                        // is initialized".
-                        // SAFETY: test-only; we are the only writer at this point
-                        // (XVFB_SESSION OnceLock ensures single-threaded init).
-                        unsafe { std::env::set_var("DISPLAY", ":98") };
-                        // Warm up X11_THREAD now — if it fails we skip.
-                        let _ = x11_thread();
-                        return Some(XvfbSession {
-                            _child: child,
-                            display: ":98".into(),
-                        });
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-
-                eprintln!("SKIP: Xvfb socket did not become connectable within 5 s");
-                None
-            })
-            .as_ref()
+    /// This process's test display, or `None` where there is no Xvfb.
+    fn ensure_xvfb() -> Option<&'static str> {
+        x11_test_server::display()
     }
 
     /// Run xclip against the test display. Returns stdout on success.
@@ -1755,14 +1698,14 @@ mod tests {
         if !Path::new("/usr/bin/xclip").exists() {
             return None;
         }
-        let session = ensure_xvfb()?;
-        let output = Command::new("/usr/bin/xclip")
+        let display = ensure_xvfb()?;
+        let mut command = Command::new("/usr/bin/xclip");
+        command
             .args(args)
-            .env("DISPLAY", &session.display)
+            .env("DISPLAY", display)
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
+            .stderr(Stdio::null());
+        let output = tie_to_this_thread(&mut command).output().ok()?;
         Some(output.stdout)
     }
 
@@ -1778,22 +1721,23 @@ mod tests {
         xclip(&["-selection", sel, "-t", mime, "-o"])
     }
 
-    /// Write data into xclip's clipboard (xclip owns it; stays alive until we
-    /// read it).  Returns a Child that must be waited on after reading.
-    fn xclip_write(sel: &str, data: &[u8]) -> Option<Child> {
+    /// Write data into xclip's clipboard. The returned xclip owns the selection
+    /// until it is dropped; `-quiet` keeps it from forking a copy of itself
+    /// that nothing could reap.
+    fn xclip_write(sel: &str, data: &[u8]) -> Option<Reaped> {
         if !Path::new("/usr/bin/xclip").exists() {
             return None;
         }
-        let session = ensure_xvfb()?;
-        let mut child = Command::new("/usr/bin/xclip")
-            .args(["-selection", sel, "-i"])
-            .env("DISPLAY", &session.display)
+        let display = ensure_xvfb()?;
+        let mut command = Command::new("/usr/bin/xclip");
+        command
+            .args(["-selection", sel, "-i", "-quiet"])
+            .env("DISPLAY", display)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        if let Some(mut stdin) = child.stdin.take() {
+            .stderr(Stdio::null());
+        let mut child = Reaped(tie_to_this_thread(&mut command).spawn().ok()?);
+        if let Some(mut stdin) = child.0.stdin.take() {
             stdin.write_all(data).ok()?;
         }
         Some(child)
@@ -1806,14 +1750,17 @@ mod tests {
     /// it reports a non-empty mime list; if ownership never lands within the
     /// deadline, returns the child anyway so the caller's assertion fails
     /// loudly rather than silently skipping a real regression.
-    fn xclip_write_owned(sel: &str, data: &[u8]) -> Option<Child> {
-        let child = xclip_write(sel, data)?;
+    fn xclip_write_owned(sel: &str, data: &[u8]) -> Option<Reaped> {
         let selection = match sel {
             "clipboard" => Selection::Clipboard,
             "primary" => Selection::Primary,
             other => panic!("xclip_write_owned: unknown selection {other:?}"),
         };
         let thread = get_thread()?;
+        // Drop whatever an earlier test left, so that a non-empty list below
+        // can only be xclip's.
+        clear_clipboard(thread, selection).expect("clear failed");
+        let child = xclip_write(sel, data)?;
         let deadline = Instant::now() + Duration::from_secs(5);
         while available_clipboard(thread, selection).map_or(true, |m| m.is_empty()) {
             if Instant::now() >= deadline {
@@ -1837,11 +1784,10 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // Connection-plumbing test (moved from x11.rs to share XVFB_SESSION and
-    // avoid env-mutation races with parallel tests).
+    // Connection-plumbing test (moved from x11.rs).
     // -----------------------------------------------------------------------
 
-    /// Open a fresh X11Connection against the shared xvfb session and verify
+    /// Open a fresh X11Connection against the test server and verify
     /// screen info + atom interning produced sane values.
     #[test]
     fn xvfb_connection_and_atoms() {
@@ -2031,15 +1977,13 @@ mod tests {
 
         let data = b"hello-get-5c\n";
 
-        // Write via xclip; it stays alive as a selection owner.
-        let Some(mut child) = xclip_write_owned("clipboard", data) else {
+        // Write via xclip; it owns the selection until the test ends.
+        let Some(_owner) = xclip_write_owned("clipboard", data) else {
             eprintln!("SKIP get_clipboard_text: xclip not available");
             return;
         };
 
         let result = get_clipboard(thread, Selection::Clipboard, &MimeType::Text);
-        // Let xclip exit before asserting (avoid zombie).
-        let _ = child.wait();
 
         let bytes = result.expect("get_clipboard failed");
         assert_eq!(bytes, data, "get_clipboard text mismatch");
@@ -2052,13 +1996,12 @@ mod tests {
 
         let data = b"primary-get-5c\n";
 
-        let Some(mut child) = xclip_write_owned("primary", data) else {
+        let Some(_owner) = xclip_write_owned("primary", data) else {
             eprintln!("SKIP get_primary_text: xclip not available");
             return;
         };
 
         let result = get_clipboard(thread, Selection::Primary, &MimeType::Text);
-        let _ = child.wait();
 
         let bytes = result.expect("get_clipboard (primary) failed");
         assert_eq!(bytes, data, "get_clipboard primary text mismatch");
@@ -2085,13 +2028,12 @@ mod tests {
         let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let Some(thread) = get_thread() else { return };
 
-        let Some(mut child) = xclip_write_owned("clipboard", b"available-test\n") else {
+        let Some(_owner) = xclip_write_owned("clipboard", b"available-test\n") else {
             eprintln!("SKIP available_lists_text: xclip not available");
             return;
         };
 
         let result = available_clipboard(thread, Selection::Clipboard);
-        let _ = child.wait();
 
         let mimes = result.expect("available_clipboard failed");
         assert!(
@@ -2204,8 +2146,8 @@ mod tests {
     }
 
     impl MockManager {
-        /// Spawn the mock clipboard manager on the given display.
-        fn spawn(display: &str) -> Option<Self> {
+        /// Spawn the mock clipboard manager on the test display.
+        fn spawn() -> Option<Self> {
             let saw_save_targets = Arc::new(AtomicBool::new(false));
             let received_payloads = Arc::new(Mutex::new(TestHashMap::new()));
             let stop = Arc::new(AtomicBool::new(false));
@@ -2213,26 +2155,11 @@ mod tests {
             let saw2 = Arc::clone(&saw_save_targets);
             let payloads2 = Arc::clone(&received_payloads);
             let stop2 = Arc::clone(&stop);
-            let display_str = display.to_string();
-
-            // Open a test connection using the same X11Connection::open path,
-            // but we need our own connection — so set DISPLAY temporarily.
-            // We capture the current DISPLAY, set ours, open, restore.
-            // This is safe here because the mock thread is spawned while the
-            // TEST_LOCK is held and DISPLAY is already set to our display.
-
-            // Build the connection *before* spawning the thread so we can
-            // return None if the connection fails.
-            // SAFETY: DISPLAY is already set to our test display (ensured by
-            // the TEST_LOCK + ensure_xvfb() call chain). This is purely
-            // test-only env access.
-            let _ = display_str; // consumed into the closure below
 
             let handle = std::thread::Builder::new()
                 .name("mock-clipboard-manager".into())
                 .spawn(move || {
-                    // Open our own connection (uses DISPLAY env which is set
-                    // to our xvfb display for the duration of this test).
+                    // A connection of its own, apart from the singleton's.
                     let conn = match super::super::x11::X11Connection::open() {
                         Ok(c) => c,
                         Err(e) => {
@@ -2579,9 +2506,8 @@ mod tests {
     fn save_targets_invokes_manager() {
         let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let Some(thread) = get_thread() else { return };
-        let Some(session) = ensure_xvfb() else { return };
 
-        let Some(mgr) = MockManager::spawn(&session.display) else {
+        let Some(mgr) = MockManager::spawn() else {
             eprintln!("SKIP save_targets_invokes_manager: MockManager spawn failed");
             return;
         };
@@ -2708,10 +2634,9 @@ mod tests {
     /// and assert both results are the same variant.
     #[test]
     fn error_type_preserved_across_calls() {
-        // This test deliberately does NOT acquire TEST_LOCK or require xvfb
-        // — we are reading from X11_THREAD which is already initialised by
-        // get_thread() above, or uninitialised (LibNotFound/NoDisplay).
-        // Either way both calls must return the same error variant.
+        // This test deliberately does NOT acquire TEST_LOCK or require xvfb:
+        // whether or not X11_THREAD is already initialised, and whether that
+        // succeeded, both calls must return the same result.
         let r1 = x11_thread();
         let r2 = x11_thread();
         match (r1, r2) {

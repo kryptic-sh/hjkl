@@ -418,8 +418,7 @@ to pass.
 
 Only CI proves: the Windows and macOS code (`hjkl-fs`, `hjkl-clipboard` and
 `hjkl-lsp` can be cross-linted first), the wasm build, the ignored grammar tests
-and `nix flake check`. The X11 clipboard tests can fail on a desktop
-([backlog](../backlog/x11-clipboard-tests.md)).
+and `nix flake check`.
 
 ## Other plans and branches
 

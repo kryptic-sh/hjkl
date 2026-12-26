@@ -99,7 +99,8 @@ pub struct X11Connection {
 unsafe impl Send for X11Connection {}
 
 impl X11Connection {
-    /// Open a connection to the X server specified by `$DISPLAY`.
+    /// Open a connection to the X server specified by `$DISPLAY`. Unit tests
+    /// connect to their own server instead, never to the user's.
     ///
     /// `xcb_connect` handles both `$DISPLAY` parsing and MIT-MAGIC-COOKIE-1
     /// authentication by reading `~/.Xauthority` internally — we do not need
@@ -107,17 +108,29 @@ impl X11Connection {
     pub(crate) fn open() -> Result<Self, ClipboardError> {
         // Bail early if there is no DISPLAY — avoids the ~50 ms timeout XCB
         // would spend trying a default display that doesn't exist.
-        if std::env::var_os("DISPLAY").is_none() {
-            return Err(ClipboardError::NoDisplay);
-        }
+        #[cfg(not(test))]
+        let display = {
+            if std::env::var_os("DISPLAY").is_none() {
+                return Err(ClipboardError::NoDisplay);
+            }
+            std::ptr::null()
+        };
+        #[cfg(test)]
+        let test_display = std::ffi::CString::new(
+            super::x11_test_server::display().ok_or(ClipboardError::NoDisplay)?,
+        )
+        .expect("a display name holds no NUL");
+        #[cfg(test)]
+        let display = test_display.as_ptr();
 
         let fns = xcb_fns()?;
 
-        // SAFETY: passing NULL for both arguments tells xcb_connect to use
-        // $DISPLAY and ignore the screen-number out-param. The returned
+        // SAFETY: `display` is NULL, which tells xcb_connect to use $DISPLAY,
+        // or a NUL-terminated name that outlives the call. A NULL
+        // screen-number out-param is ignored. The returned
         // pointer is always non-null (xcb_connect may return an error
         // connection, detected by xcb_connection_has_error).
-        let conn = unsafe { (fns.xcb_connect)(std::ptr::null(), std::ptr::null_mut()) };
+        let conn = unsafe { (fns.xcb_connect)(display, std::ptr::null_mut()) };
         if conn.is_null() {
             return Err(ClipboardError::io_other("xcb_connect returned null"));
         }
@@ -329,9 +342,7 @@ mod tests {
     /// Verify that libxcb loads and all symbols resolve.
     ///
     /// Connection + atom-interning + screen-info coverage lives in
-    /// `x11_thread::tests::xvfb_connection_and_atoms` so it can share the
-    /// process-wide `XVFB_SESSION` and avoid env-mutation races with parallel
-    /// tests.
+    /// `x11_thread::tests::xvfb_connection_and_atoms`.
     #[test]
     fn dlopen_smoke() {
         match xcb_fns() {

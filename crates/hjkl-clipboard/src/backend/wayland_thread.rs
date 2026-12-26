@@ -1795,14 +1795,14 @@ pub fn available_clipboard(
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     use std::collections::HashMap;
     use std::ffi::c_int;
     use std::os::unix::net::UnixListener;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
 
     use super::super::wayland_socket::WaylandSocket;
@@ -1810,8 +1810,7 @@ mod tests {
         encode_message, encode_string, encode_u32, parse_string, parse_u32,
     };
 
-    // One mock compositor for all Wayland thread tests (approach a — shared
-    // singleton matching XVFB_SESSION pattern in x11_thread tests).
+    // One mock compositor for all Wayland thread tests in this process.
     static MOCK_SESSION: OnceLock<Option<Arc<MockCompositor>>> = OnceLock::new();
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -2074,10 +2073,14 @@ mod tests {
         advertise_data_control: bool,
         advertise_primary: bool,
     ) -> Arc<MockCompositor> {
-        // Use a unique socket path in /tmp.
-        let socket_path = PathBuf::from(format!("/tmp/hjkl-clipboard-mock-{}.sock", unsafe {
-            libc::getpid()
-        }));
+        // A path for each mock: tests in one process must not replace each
+        // other's socket.
+        static SPAWNED: AtomicU32 = AtomicU32::new(0);
+        let socket_path = PathBuf::from(format!(
+            "/tmp/hjkl-clipboard-mock-{}-{}.sock",
+            std::process::id(),
+            SPAWNED.fetch_add(1, Ordering::Relaxed)
+        ));
 
         // Remove stale socket if any.
         let _ = std::fs::remove_file(&socket_path);
@@ -2817,21 +2820,22 @@ mod tests {
     // the mock has already drained and lost, which is the failure it was
     // introduced for and did not fully close.
 
+    /// The socket that `WaylandSocket::connect` uses in unit tests.
+    pub static CLIENT_SOCKET: OnceLock<String> = OnceLock::new();
+
     /// Ensure the shared mock compositor is running and return it.
     ///
     /// The mock is started once for the whole test process. Tests reset the
     /// MockState between runs via reset() inside TEST_LOCK.
-    fn ensure_mock() -> Option<Arc<MockCompositor>> {
+    pub fn ensure_mock() -> Option<Arc<MockCompositor>> {
         MOCK_SESSION
             .get_or_init(|| {
                 let mock = spawn_mock_compositor(true);
 
-                // Set WAYLAND_DISPLAY to the mock socket path before initialising
-                // WAYLAND_THREAD so it connects to our mock, not a real compositor.
-                //
-                // SAFETY: test-only; single-threaded at this point (OnceLock callback).
+                // Name the mock's socket before initialising WAYLAND_THREAD, the
+                // only client it accepts.
                 let path = mock.socket_path().to_str().unwrap().to_owned();
-                unsafe { std::env::set_var("WAYLAND_DISPLAY", &path) };
+                CLIENT_SOCKET.set(path).expect("set only here");
 
                 // The socket file is created by UnixListener::bind BEFORE the
                 // mock thread is spawned, so we only need to verify the file
@@ -2851,7 +2855,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(20));
 
                 // Eagerly initialise WAYLAND_THREAD inside the OnceLock callback to
-                // avoid races between "WAYLAND_DISPLAY is set" and "thread is init".
+                // avoid races between "the socket is named" and "thread is init".
                 let _ = wayland_thread();
 
                 // `wayland_thread()` returning does NOT mean the client has
@@ -2867,6 +2871,10 @@ mod tests {
                          offer-based tests will see an empty clipboard"
                     );
                 }
+
+                // The client is connected, and this static is never dropped, so
+                // the socket file is removed now or left in /tmp for good.
+                let _ = std::fs::remove_file(mock.socket_path());
 
                 Some(mock)
             })

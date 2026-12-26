@@ -6,11 +6,15 @@
 
 #[cfg(target_os = "linux")]
 pub(crate) mod dlopen;
+#[cfg(all(test, target_os = "linux"))]
+mod isolation_tests;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 pub mod mock;
 pub(crate) mod osc52;
 pub mod ssh_aware;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod test_process;
 #[cfg(target_os = "linux")]
 pub(crate) mod wake;
 #[cfg(target_os = "linux")]
@@ -29,6 +33,8 @@ pub(crate) mod windows;
 pub(crate) mod x11;
 #[cfg(target_os = "linux")]
 pub mod x11_backend;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod x11_test_server;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_thread;
 

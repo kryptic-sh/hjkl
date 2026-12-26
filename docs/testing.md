@@ -26,6 +26,36 @@ A Linux lint does not cover platform-gated code. `hjkl-fs`, `hjkl-clipboard` and
 `hjkl-lsp` can be cross-linted for macOS and Windows; crates that pull in
 tree-sitter, mimalloc or aws-lc-sys need CI's runners.
 
+## Display servers in tests
+
+- `hjkl-clipboard`'s unit tests reach no display of the user's: in test builds
+  X11 goes to an `Xvfb` of the test process's own (`x11_test_server`), Wayland
+  to a mock, whatever `DISPLAY` and `WAYLAND_DISPLAY` say, and OSC 52 to a sink.
+- The terminal is a route to the clipboard too: libtest does not capture a
+  direct write to stdout, so an OSC 52 escape sent there sets the user's
+  clipboard.
+- Integration tests link the library as shipped, so they set or remove the
+  display variables themselves and must not write through the OSC 52 backend.
+- `Xvfb -displayfd` does not find a safe free display: it turns off the lock
+  file and takes over the socket of a live display that has no abstract socket
+  (a compositor's Xwayland), then removes it on exit. New X clients of that
+  display cannot connect afterwards. Pass an explicit display number.
+- Pass `-noreset` too. Without it the server resets when its last client leaves,
+  and drops a connection that is being made meanwhile. A server on a fixed
+  display shared by every test process did this, the likely (unproven) cause of
+  a one-off failure in `xvfb_connection_and_atoms`.
+- A static is never dropped, so a helper process held in one outlives the run,
+  along with every descriptor it inherited (a `gatr job`'s lock among them).
+  Spawn helpers through `tie_to_this_thread`, from a thread that lasts as long
+  as they are wanted.
+- The kernel drops that tie across the exec of a program with file capabilities,
+  which `sway` often has, so `wayland_sway` runs a copy. That does not help
+  where `sway` on `PATH` is a wrapper script, as on NixOS.
+- A SIGKILLed `wayland_sway` leaves its `hjkl-sway-<pid>` directories in the
+  temp directory and in cargo's `target/tmp`.
+- `cargo test` shares the backend singletons between tests: a test that probes
+  for a backend binds the Wayland mock first.
+
 ## Assertions
 
 - A `content()` helper that appends a missing final newline hides a buffer that
