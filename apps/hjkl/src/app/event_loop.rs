@@ -627,11 +627,8 @@ impl App {
             }
             // Bare <C-c> exits like `:qa` — reuse its all-slots dirty check
             // (skips explorer scratch buffers, same as `:qa`) instead of
-            // exiting unconditionally. An accidental Ctrl-C used to exit
-            // even with dirty buffers, and the graceful-exit path
-            // (`cleanup_swaps_on_exit`) then deletes every slot's swap
-            // file — destroying the only recovery copy of unsaved work a
-            // crash (which skips that cleanup) would have preserved.
+            // exiting unconditionally, so an accidental Ctrl-C never drops
+            // unsaved work.
             // `quit_all(false)` shows the same E37 message `:qa` does and
             // leaves `exit_requested` false when any buffer is dirty;
             // `:qa!` / `:wqa` remain available to force the exit.
@@ -660,46 +657,12 @@ impl App {
             return KeyOutcome::Continue;
         }
 
-        // ── Quickfix / location-list dock (#63 Phase B) ────────────
-        // The dock is a real window/buffer now (replaces the old `:copen`/
-        // `:lopen` Clear+List overlay that owned every key while up) — j/k,
-        // /, ?, yy, 5G, etc. all reach the engine normally. The ONLY key
-        // still intercepted here is `<CR>`: jump to the entry under the
-        // dock's cursor. `q` intentionally does NOT close it (vim's real
-        // quickfix window doesn't close on `q` either) — `:cclose`/`:lclose`/
-        // `<C-w>c` do, via `dispatch_window_action`/`handle_qf_command`.
-        if self.is_bottom_dock(self.focused_window())
-            && self.active_editor().vim_mode() == VimMode::Normal
-            && self.pending_state.is_none()
-            && key.key == KeyCode::Enter
-            && key.modifiers == KeyModifiers::NONE
-        {
-            self.qf_dock_jump_at_cursor();
-            self.sync_after_engine_mutation();
-            return KeyOutcome::Continue;
-        }
-
         // ── BLAME mode ────────────────────────────────────────────
         // BLAME is now an FSM-owned read-only view (`Editor::view_mode`). The
         // engine handles every transition out of it natively: `Esc` (hjkl-vim
         // normal dispatch), mode-entering keys (i/v/… via the mode funnels),
         // and mouse-drag-into-Visual (the visual bridge) all auto-exit BLAME.
         // No host-side key interception or per-tick invariant is needed.
-
-        // ── Cmdline window <CR> intercept (issue #37) ─────────────
-        // Must run BEFORE normal-mode routing so `<Enter>` in the
-        // cmdline window commits the line rather than opening a new line
-        // below (o) or doing nothing in Normal mode.
-        if self.is_cmdline_win_focused()
-            && key.key == KeyCode::Enter
-            && key.modifiers == KeyModifiers::NONE
-        {
-            self.commit_cmdline_window();
-            if self.exit_requested {
-                return KeyOutcome::Break;
-            }
-            return KeyOutcome::Continue;
-        }
 
         // Dismiss the start screen on any non-Ctrl-C keypress and
         // let the key fall through to normal handling so `:`,
@@ -780,6 +743,43 @@ impl App {
         // ── Picker overlay ────────────────────────────────────────
         if self.picker.is_some() {
             self.handle_picker_key(key);
+            if self.exit_requested {
+                return KeyOutcome::Break;
+            }
+            return KeyOutcome::Continue;
+        }
+
+        // The two `<CR>` intercepts below come after every overlay and prompt
+        // that takes keys, which is where their `<CR>` belongs while open.
+
+        // ── Quickfix / location-list dock (#63 Phase B) ────────────
+        // The dock is a real window/buffer now (replaces the old `:copen`/
+        // `:lopen` Clear+List overlay that owned every key while up) — j/k,
+        // /, ?, yy, 5G, etc. all reach the engine normally. The ONLY key
+        // still intercepted here is `<CR>`: jump to the entry under the
+        // dock's cursor. `q` intentionally does NOT close it (vim's real
+        // quickfix window doesn't close on `q` either) — `:cclose`/`:lclose`/
+        // `<C-w>c` do, via `dispatch_window_action`/`handle_qf_command`.
+        if self.is_bottom_dock(self.focused_window())
+            && self.active_editor().vim_mode() == VimMode::Normal
+            && self.pending_state.is_none()
+            && key.key == KeyCode::Enter
+            && key.modifiers == KeyModifiers::NONE
+        {
+            self.qf_dock_jump_at_cursor();
+            self.sync_after_engine_mutation();
+            return KeyOutcome::Continue;
+        }
+
+        // ── Cmdline window <CR> intercept (issue #37) ─────────────
+        // Must run BEFORE normal-mode routing so `<Enter>` in the
+        // cmdline window commits the line rather than opening a new line
+        // below (o) or doing nothing in Normal mode.
+        if self.is_cmdline_win_focused()
+            && key.key == KeyCode::Enter
+            && key.modifiers == KeyModifiers::NONE
+        {
+            self.commit_cmdline_window();
             if self.exit_requested {
                 return KeyOutcome::Break;
             }

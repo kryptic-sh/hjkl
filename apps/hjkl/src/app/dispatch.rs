@@ -1,6 +1,7 @@
 //! App-level chord and action dispatch — `dispatch_action`, `dispatch_keymap`, and chord timeout.
 
 use super::App;
+use hjkl_ex::ExEffect;
 
 impl App {
     /// Dispatch an [`crate::keymap_actions::AppAction`] with an optional repeat count.
@@ -108,16 +109,13 @@ impl App {
 
             // ── App lifecycle ──────────────────────────────────────────────
             AppAction::QuitOrClose => {
-                // Close the window if there is another one to fall back on,
-                // else quit. Which of those it is belongs to
-                // `close_focused_window_checked` — docks are leaves now, so a
-                // local `leaves().len() > 1` would make `<C-w>q` in the last
-                // editor close it and strand the user in a dock instead of
-                // quitting. A dock is never a refusal: `<C-w>q` in one closes
-                // that dock and never the editor.
-                if self.close_focused_window_checked().is_err() {
-                    self.exit_requested = true;
-                }
+                // Vim's `<C-w>q` is `:quit`, so it takes the same path, with
+                // the same unsaved-changes checks.
+                self.sync_viewport_from_editor();
+                self.handle_ex_effect(ExEffect::Quit {
+                    force: false,
+                    save: false,
+                });
             }
 
             // ── Command-line window (issue #37) ────────────────────────────

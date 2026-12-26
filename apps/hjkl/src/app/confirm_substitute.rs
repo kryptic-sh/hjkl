@@ -32,6 +32,14 @@ impl App {
             }
         };
 
+        // A session whose buffer is gone ends quietly.
+        let gone = self
+            .confirming_substitute
+            .as_ref()
+            .is_some_and(|cs| self.slot_of(cs.buffer_id).is_none());
+        if gone {
+            self.confirming_substitute = None;
+        }
         // Borrow the session state.
         let Some(cs) = self.confirming_substitute.as_mut() else {
             return true;
@@ -88,7 +96,9 @@ impl App {
             return;
         }
 
-        let idx = self.focused_slot_idx();
+        let Some(idx) = self.slot_of(cs.buffer_id) else {
+            return;
+        };
         // Apply through a throwaway editor onto the slot's shared Buffer
         // (#151 Stage 2b): `apply_collected_matches` needs a real `Editor`
         // (it funnels through `mark_content_dirty` / sets a post-apply
@@ -134,7 +144,7 @@ impl App {
     /// Move the cursor to the current confirm match and sync the viewport.
     pub(crate) fn jump_to_current_confirm_match(&mut self) {
         let (row, col) = match self.confirming_substitute.as_ref() {
-            Some(cs) if cs.idx < cs.matches.len() => {
+            Some(cs) if cs.idx < cs.matches.len() && cs.buffer_id == self.active().buffer_id => {
                 let m = &cs.matches[cs.idx];
                 // `row` / `byte_start` were recorded when the match set was
                 // collected, and nothing structurally prevents the buffer from

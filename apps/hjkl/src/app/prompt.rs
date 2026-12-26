@@ -1112,6 +1112,11 @@ impl App {
             (history.len().saturating_sub(1), 0)
         };
         self.windows.push(Some(Window::new(slot_idx)));
+        // Registered before anything looks at the window's kind.
+        self.cmdline_win = Some(CmdLineWindow {
+            win_id: new_win_id,
+            kind,
+        });
         self.reconcile_window_editors();
         self.seed_window_editor(new_win_id, win_cursor_row, win_cursor_col, 0, 0);
 
@@ -1136,43 +1141,47 @@ impl App {
         // Focus the new cmdline window and restore its snapshot.
         self.set_focused_window(new_win_id);
         self.sync_viewport_to_editor();
-
-        self.cmdline_win = Some(CmdLineWindow {
-            win_id: new_win_id,
-            kind,
-        });
     }
 
-    /// Close the command-line window (without executing the current line).
+    /// Close the command-line window (without executing the current line),
+    /// whichever tab it is in.
     pub(crate) fn close_cmdline_window(&mut self) {
-        let Some(cw) = self.cmdline_win.take() else {
+        let Some(win_id) = self.cmdline_win.as_ref().map(|cw| cw.win_id) else {
             return;
         };
-        let Ok(new_focus) = self.layout_mut().remove_leaf(cw.win_id) else {
-            return;
-        };
-        // Remove the slot this window ACTUALLY points at. The old code
-        // removed the creation-time index, which is positional: close the
-        // explorer while `q:` is open and every later slot shifts down one,
-        // so the recorded index names a different buffer (removing the wrong
-        // one) or runs off the end (leaking the history scratch slot for the
-        // rest of the session). `dispose_dock_window` already reads the
-        // window's own `slot` for exactly this reason; the recorded index is
-        // gone from `CmdLineWindow` entirely so it can't drift again.
-        let slot_idx = self.windows[cw.win_id].as_ref().map(|w| w.slot);
-        self.windows[cw.win_id] = None;
-        if let Some(slot_idx) = slot_idx
-            && slot_idx < self.slots.len()
-        {
-            self.slots.remove(slot_idx);
-            // Shared with the dock teardown: fixes up every window's `slot`
-            // AND `prev_active`, which the hand-rolled loop here used to
-            // leave pointing one slot too far right after the removal.
-            self.reindex_after_slot_removal(slot_idx);
+        let tab = (0..self.tabs.len()).find(|&i| self.tabs[i].layout.contains(win_id));
+        let mut new_focus = None;
+        if let Some(i) = tab {
+            // Refused only for a tab's sole leaf, which this window never is:
+            // it is split off an editor window that cannot close before it.
+            // Should it be, leave everything as it is.
+            let Ok(sibling) = self.tabs[i].layout.remove_leaf(win_id) else {
+                return;
+            };
+            if self.tabs[i].focused_window == win_id {
+                new_focus = Some((i, sibling));
+            }
         }
-        // The closed cmdline window is already gone; just restore the new focus.
-        self.set_focused_window(new_focus);
-        self.sync_viewport_to_editor();
+        // Remove the slot this window ACTUALLY points at, and only if it is a
+        // history slot: indices shift under it.
+        let slot_idx = self.windows[win_id].as_ref().map(|w| w.slot);
+        self.cmdline_win = None;
+        self.windows[win_id] = None;
+        self.window_folds.remove(&win_id);
+        self.window_editors.remove(&win_id);
+        if let Some(slot_idx) = slot_idx
+            && self.slots[slot_idx].kind == super::BufKind::CmdLine
+        {
+            self.remove_slot(slot_idx);
+        }
+        if let Some((i, sibling)) = new_focus {
+            if i == self.active_tab {
+                self.set_focused_window(sibling);
+                self.sync_viewport_to_editor();
+            } else {
+                self.tabs[i].focused_window = sibling;
+            }
+        }
     }
 
     /// Execute the line at the cursor in the command-line window, then close it.

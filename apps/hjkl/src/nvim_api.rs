@@ -726,19 +726,24 @@ fn dispatch(
                 Ok(p) => p,
                 Err(e) => return err(stdout, msgid, &e),
             };
-            let id = match param_buf(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.nvim_current_buffer_id(),
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_slot_index_for_buffer(id) {
-                Some(i) => {
-                    app.switch_to(i);
-                    app.sync_after_engine_mutation();
-                    settle(app);
-                    ok(stdout, msgid, Value::Nil)
-                }
-                None => err(stdout, msgid, "invalid buffer id"),
+            match param_buf(p, 0) {
+                // The current buffer is current already, a dock's included.
+                Ok(None) => ok(stdout, msgid, Value::Nil),
+                // A dock's or the command-line window's buffer is shown nowhere
+                // else.
+                Ok(Some(id)) => match app
+                    .nvim_slot_index_for_buffer(id)
+                    .filter(|&i| !app.slot_is_special(i))
+                {
+                    Some(i) => {
+                        app.switch_to(i);
+                        app.sync_after_engine_mutation();
+                        settle(app);
+                        ok(stdout, msgid, Value::Nil)
+                    }
+                    None => err(stdout, msgid, "invalid buffer id"),
+                },
+                Err(e) => err(stdout, msgid, &e),
             }
         }
 
@@ -2789,6 +2794,53 @@ mod tests {
             buf_from_win, cur_buf,
             "nvim_win_get_buf for focused win should equal nvim_get_current_buf"
         );
+    }
+
+    #[test]
+    fn setting_buffer_zero_current_from_a_dock_changes_nothing() {
+        let mut app = build_app(None).unwrap();
+        for cmd in ["cgetexpr \"x:1:y\"", "copen"] {
+            assert_ok(call(&mut app, "nvim_command", vec![Value::from(cmd)]));
+        }
+        let win = app.nvim_current_window_id();
+        let buf = app.nvim_current_buffer_id();
+        assert!(!app.nvim_buffer_ids().contains(&buf), "the dock is focused");
+
+        for zero in [buf_handle(0), Value::from(0)] {
+            assert_ok(call(&mut app, "nvim_set_current_buf", vec![zero]));
+            assert_eq!(app.nvim_current_window_id(), win);
+            assert_eq!(app.nvim_current_buffer_id(), buf);
+        }
+    }
+
+    #[test]
+    fn a_dock_buffer_is_refused_in_every_request_that_shows_a_buffer() {
+        let mut app = build_app(None).unwrap();
+        let editor = app.nvim_current_window_id();
+        for cmd in ["cgetexpr \"x:1:y\"", "copen"] {
+            assert_ok(call(&mut app, "nvim_command", vec![Value::from(cmd)]));
+        }
+        let listed = app.nvim_buffer_ids();
+        let dock_buf = app
+            .nvim_window_ids()
+            .into_iter()
+            .filter_map(|win| app.nvim_window_buffer_id(win))
+            .find(|buf| !listed.contains(buf))
+            .expect("the dock shows a buffer that is not listed");
+
+        let set_win = call(
+            &mut app,
+            "nvim_win_set_buf",
+            vec![make_win_param(editor), buf_handle(dock_buf)],
+        );
+        assert_ne!(set_win[2], Value::Nil, "nvim_win_set_buf must refuse");
+        assert_ok(call(
+            &mut app,
+            "nvim_set_current_win",
+            vec![make_win_param(editor)],
+        ));
+        let set_cur = call(&mut app, "nvim_set_current_buf", vec![buf_handle(dock_buf)]);
+        assert_ne!(set_cur[2], Value::Nil, "nvim_set_current_buf must refuse");
     }
 
     #[test]

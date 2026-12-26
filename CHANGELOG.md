@@ -15,6 +15,39 @@ patch bumps.
 
 ### Fixed
 
+- `:bd` with the file explorer focused, followed by any key, moved the files of
+  the working directory to the trash and replaced a buffer's text with the file
+  tree. `:bd` and `:bw` in the explorer, a list dock or the command-line window
+  now close that window.
+- With the explorer open, `:q`, `<C-w>q`, `:bd` and `:bw` could leave the editor
+  window on the explorer and then quit, losing a modified buffer. `<Space>e`,
+  `<C-w>l`, `:bd`, `<Space>e` crashed.
+- `<C-w>q` now does what `:q` does. It quit, losing unsaved changes, from the
+  last window of a tab.
+- `:q` on a modified buffer with other buffers open reports E37, not E89.
+- `<CR>` for a `:` command or a picker opened over a list dock or the
+  command-line window now runs it, instead of acting on the window underneath.
+- The command-line window counted as an editor window: `:q`, `<C-w>o` or
+  `<C-w>T` could leave it as a tab's only window, and closing it could drop a
+  buffer. `<C-w>o`, `<C-w>T` and `<C-w>x` in it are now refused with E11, and
+  `:tabclose` and `:only` no longer leave `q:` dead for the session.
+- `--nvim-api`: `nvim_win_set_buf` and `nvim_set_current_buf` refuse a list
+  dock's or the command-line window's buffer.
+- `hjkl -c recover` asked about the same swap twice.
+- Keeping a modified buffer at the recovery prompt (`q`) no longer overwrites
+  the swap; the buffer gets a swap of its own.
+- A recovery, changed-on-disk or `:s///c` prompt stays with its own buffer when
+  the mouse switches or closes buffers; it could overwrite, reload, edit or
+  close another one, or crash.
+- Swap files holding the only copy of unsaved text are no longer deleted on
+  exit: on `<C-c>` at the recovery prompt, after `q` at it, and when several
+  files had swaps. Each of those files is now offered in turn. Exiting with a
+  modified buffer keeps its swap unless the quit was forced with `!`.
+- After `:w {name}` on an unnamed buffer, a crash could make the next start
+  recover a modified `[No Name]` with nothing unsaved in it; so could an unnamed
+  buffer undone to unchanged. An unchanged buffer now gets no such swap.
+- A write made past the recovery prompt, by `-c` or `--nvim-api`, or a file
+  renamed in the explorer, deleted the swap still to be asked about.
 - In `--nvim-api`, `:w`, `:wa`, `:wq`, `:x` and `:wqa` save a buffer opened with
   `:e` instead of refusing its stored absolute path.
 - After an ex command that edits, such as `:d`, `:normal` or `:r`, `:x`, `:wqa`,

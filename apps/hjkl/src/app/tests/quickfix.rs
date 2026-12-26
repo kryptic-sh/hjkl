@@ -881,7 +881,7 @@ fn edit_from_the_quickfix_dock_never_loads_the_file_into_it() {
     // And the file really opened, in a regular window.
     let focused = app.focused_window();
     assert!(
-        !app.is_dock_window(focused),
+        !app.window_is_pane(focused),
         ":e must leave focus in a regular window"
     );
     assert_eq!(
@@ -1289,7 +1289,7 @@ fn no_close_path_leaves_a_dock_as_the_last_window() {
             .layout()
             .leaves()
             .into_iter()
-            .find(|&id| !app.is_dock_window(id))
+            .find(|&id| !app.window_is_pane(id))
             .expect("one regular window");
         app.set_focused_window(editor);
         assert_eq!(app.regular_leaf_count(), 1, "{name}: setup");
@@ -1300,7 +1300,7 @@ fn no_close_path_leaves_a_dock_as_the_last_window() {
             continue; // quitting is a valid outcome
         }
         assert!(
-            !app.is_dock_window(app.focused_window()),
+            !app.window_is_pane(app.focused_window()),
             "{name}: left the user focused in a dock with no editor window"
         );
         assert!(

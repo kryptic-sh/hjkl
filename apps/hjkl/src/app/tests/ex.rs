@@ -573,12 +573,12 @@ fn buffer_alt_swaps_with_prev_active() {
     app.dispatch_ex(&format!("e {}", path_b.display())); // active=1, prev=0
     app.dispatch_ex(&format!("e {}", path_c.display())); // active=2, prev=1
     assert_eq!(app.active_index(), 2);
-    assert_eq!(app.prev_active, Some(1));
+    assert_eq!(app.prev_active, Some(app.slots[1].buffer_id));
 
     // First alt: go back to 1, prev becomes 2.
     app.buffer_alt();
     assert_eq!(app.active_index(), 1);
-    assert_eq!(app.prev_active, Some(2));
+    assert_eq!(app.prev_active, Some(app.slots[2].buffer_id));
 
     // Second alt: go back to 2.
     app.buffer_alt();
@@ -610,7 +610,7 @@ fn bd_clears_prev_active() {
     std::fs::write(&path_b, "b\n").unwrap();
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display())); // active=1, prev=0
-    assert_eq!(app.prev_active, Some(0));
+    assert_eq!(app.prev_active, Some(app.slots[0].buffer_id));
     // Force-close the active slot (b.txt).
     app.dispatch_ex("bd!");
     // prev_active must be reset so the stale index is gone.
@@ -1027,11 +1027,8 @@ fn q_bang_force_quits_dirty_buffer_via_hjkl_ex() {
 
 // ── Bare <C-c> exit vs dirty buffers (audit R2 fix 4) ────────────────────
 //
-// A bare Ctrl-C used to break the event loop unconditionally, and the
-// graceful-exit path (`cleanup_swaps_on_exit`) then deletes every slot's
-// swap file. An accidental Ctrl-C with unsaved changes silently destroyed
-// the only recovery copy of that work — a crash (which skips the cleanup)
-// would have preserved it. Fixed by routing bare <C-c> through the same
+// A bare Ctrl-C used to break the event loop unconditionally, so an
+// accidental one dropped unsaved changes. It goes through the same
 // `quit_all` dirty check `:qa` uses.
 
 /// Ctrl-C with a dirty buffer must NOT exit, and must show the same E37
@@ -3021,6 +3018,9 @@ fn graceful_exit_removes_swap() {
     seed_buffer(&mut app, "dirty content");
     app.write_swap_for_slot(idx);
     assert!(swap_path.exists(), "swap must exist before cleanup");
+
+    // A modified buffer keeps its swap, so save first, as before any exit.
+    app.active_mut().snapshot_saved();
 
     // Simulate graceful exit.
     app.cleanup_swaps_on_exit();

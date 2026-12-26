@@ -682,12 +682,7 @@ fn ctrl_w_q_closes_window_when_multiple() {
 
     let focused_before = app.focused_window();
 
-    // Simulate Ctrl-w q behavior.
-    if app.layout().leaves().len() > 1 {
-        app.close_focused_window();
-    } else {
-        app.exit_requested = true;
-    }
+    app.dispatch_action(crate::keymap_actions::AppAction::QuitOrClose, 1);
 
     assert!(
         !app.exit_requested,
@@ -705,12 +700,7 @@ fn ctrl_w_q_quits_when_last() {
     let mut app = App::new(None, false, None, None).unwrap();
     assert_eq!(app.layout().leaves().len(), 1);
 
-    // Simulate Ctrl-w q behavior.
-    if app.layout().leaves().len() > 1 {
-        app.close_focused_window();
-    } else {
-        app.exit_requested = true;
-    }
+    app.dispatch_action(crate::keymap_actions::AppAction::QuitOrClose, 1);
 
     assert!(app.exit_requested, "Ctrl-w q must quit when last window");
 }
@@ -1583,7 +1573,7 @@ fn move_window_to_new_tab_refuses_the_last_regular_window_with_a_dock_open() {
         .layout()
         .leaves()
         .into_iter()
-        .find(|&id| !app.is_dock_window(id))
+        .find(|&id| !app.window_is_pane(id))
         .expect("one regular window");
     app.set_focused_window(editor);
     assert_eq!(app.regular_leaf_count(), 1, "setup: one editor + one dock");

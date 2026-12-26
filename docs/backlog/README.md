@@ -29,7 +29,6 @@ deletes its file and its line.
 
 ## Next
 
-- [`<C-w>q` in the last window quits with unsaved changes](quit-key-loses-changes.md)
 - [Window-side options are lost when a buffer leaves its window](window-options-lost.md)
 
 ## Editor and vim behaviour

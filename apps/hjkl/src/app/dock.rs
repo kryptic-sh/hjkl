@@ -255,22 +255,28 @@ impl super::App {
         self.window_folds.remove(&dock.win_id);
         self.window_editors.remove(&dock.win_id);
 
-        if let Some(slot_idx) = slot_idx
-            && slot_idx < self.slots.len()
-        {
-            self.slots.remove(slot_idx);
-            self.reindex_after_slot_removal(slot_idx);
+        if let Some(slot_idx) = slot_idx {
+            self.remove_slot(slot_idx);
         }
     }
 
-    /// Dispose of tab `tab_idx`'s docks before the tab itself is dropped.
+    /// Dispose of tab `tab_idx`'s docks, and the command-line window if it is
+    /// there, before the tab itself is dropped.
     ///
     /// Tab-close paths (`:tabclose`, `:tabonly`, close-tabs-left/right) null
     /// out every window the tab owned, but a dock also owns a scratch SLOT
     /// that would otherwise outlive it: an unreachable buffer holding its
     /// `BufferId` (and so its syntax/change-bank entries) for the rest of the
     /// session, with no window left to close it from.
-    pub(crate) fn dispose_tab_docks(&mut self, tab_idx: usize) {
+    pub(crate) fn dispose_tab_panes(&mut self, tab_idx: usize) {
+        // The command-line window is a pane of its tab too.
+        if self
+            .cmdline_win
+            .as_ref()
+            .is_some_and(|cw| self.tabs[tab_idx].layout.contains(cw.win_id))
+        {
+            self.close_cmdline_window();
+        }
         let left = self.tabs[tab_idx].left_dock.take();
         let bottom = self.tabs[tab_idx].bottom_dock.take();
         self.tabs[tab_idx].explorer = None;
@@ -306,40 +312,6 @@ impl super::App {
             self.set_focused_window(target);
             self.sync_viewport_to_editor();
         }
-    }
-
-    /// Fix up window `slot` pointers AND [`super::App::prev_active`] after
-    /// `self.slots[removed_idx]` has been removed. Shared by
-    /// [`Self::teardown_left_dock`], [`Self::teardown_bottom_dock`] and
-    /// [`super::App::close_cmdline_window`] — every path that drops a
-    /// special pane's scratch slot out from under the other slots.
-    ///
-    /// `prev_active` is a raw slot index (`<C-^>` / `:b#`'s alternate-buffer
-    /// pointer) that Phase A's `teardown_left_dock` never fixed up — the
-    /// explorer opens/closes rarely enough per session that a stale
-    /// `prev_active` was unlikely to bite. The bottom dock opens/closes far
-    /// more often (every `:copen`/`:cclose`, every `:grep`/`:make`), which
-    /// makes it much more likely for `prev_active` to point at a slot that
-    /// used to sit one-past a removed dock slot — silently landing `<C-^>` on
-    /// the WRONG buffer post-removal instead of erroring or panicking
-    /// (`buffer_alt`'s `i < self.slots.len()` bounds check tolerates a
-    /// stale-but-in-range index without ever detecting the drift). Fixed here
-    /// for both dock kinds rather than left as a Phase-B-only patch.
-    pub(crate) fn reindex_after_slot_removal(&mut self, removed_idx: usize) {
-        let slot_count = self.slots.len();
-        for win in self.windows.iter_mut().flatten() {
-            if win.slot == removed_idx {
-                win.slot = 0;
-            } else if win.slot > removed_idx {
-                win.slot -= 1;
-            }
-            win.slot = win.slot.min(slot_count.saturating_sub(1));
-        }
-        self.prev_active = match self.prev_active {
-            Some(p) if p == removed_idx => None,
-            Some(p) if p > removed_idx => Some(p - 1),
-            other => other,
-        };
     }
 
     /// `<C-w>c` / `:close` / `:q` on the left dock — routes to the dock's own
@@ -386,7 +358,8 @@ impl super::App {
             .collect()
     }
 
-    /// How many leaves of the active tab's tree are NOT docks.
+    /// How many leaves of the active tab's tree are editor windows, neither a
+    /// dock nor the command-line window.
     ///
     /// This is the count every "is this the last window?" decision must use.
     /// Docks are real leaves now, so a bare `leaves().len() > 1` would report
@@ -403,7 +376,7 @@ impl super::App {
         self.layout()
             .leaves()
             .into_iter()
-            .filter(|&id| !self.is_dock_window(id))
+            .filter(|&id| !self.window_is_pane(id))
             .count()
     }
 
@@ -415,11 +388,6 @@ impl super::App {
     /// `true` when `id` is the active tab's bottom-dock window.
     pub(crate) fn is_bottom_dock(&self, id: WindowId) -> bool {
         self.bottom_dock().is_some_and(|d| d.win_id == id)
-    }
-
-    /// `true` when `id` is any dock's window.
-    pub(crate) fn is_dock_window(&self, id: WindowId) -> bool {
-        self.is_left_dock(id) || self.is_bottom_dock(id)
     }
 
     /// `true` when slot `idx` is a "special" pane slot that must never appear

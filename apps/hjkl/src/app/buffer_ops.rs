@@ -44,6 +44,13 @@ impl App {
         slot.git_repo_present = None; // re-probe on next edit
         slot.disk = None;
         slot.disk_state = DiskState::Synced;
+        slot.lsp_diags.clear();
+        slot.diag_signs_lsp.clear();
+        // Given up, not deleted: a caller that wants the file gone has removed
+        // it, and otherwise it may hold the only copy of unsaved text. The next
+        // write must not land on it.
+        slot.swap_path = None;
+        slot.last_swap_dirty_gen = None;
         slot.snapshot_saved();
     }
 
@@ -183,7 +190,7 @@ impl App {
         self.focus_editor_window_for_open();
         let current_slot = self.focused_slot_idx();
         if idx != current_slot {
-            self.prev_active = Some(current_slot);
+            self.prev_active = Some(self.slots[current_slot].buffer_id);
         }
         // Update the synthetic `%` register with the new slot's filename so
         // `"%p`, `<C-r>%`, and `:echo @%` reflect the correct path.
@@ -264,81 +271,22 @@ impl App {
         if !self.require_multi_buffer() {
             return;
         }
-        match self.prev_active {
-            Some(i) if i < self.slots.len() => {
+        match self.prev_active.and_then(|id| self.slot_of(id)) {
+            Some(i) => {
                 self.switch_to(i);
             }
-            _ => {
+            None => {
                 self.bus.warn("no alternate buffer");
             }
         }
     }
 
-    /// `:bdelete[!]` — close the active slot. With more than one slot
-    /// open the slot is removed; on the last slot the buffer is reset
-    /// to an empty unnamed scratch buffer (vim parity for `:bd` on the
-    /// only buffer leaving an empty editor instead of quitting).
+    /// `:bdelete[!]` — close the active slot. On the last buffer the slot is
+    /// reset to an empty unnamed scratch buffer (vim parity for `:bd` on the
+    /// only buffer leaving an empty editor instead of quitting). In a dock or
+    /// the command-line window it closes that window.
     pub(crate) fn buffer_delete(&mut self, force: bool) {
-        if !force && self.active_is_dirty() {
-            self.bus
-                .error("E89: No write since last change (add ! to override)");
-            return;
-        }
-        let active_slot = self.focused_slot_idx();
-        // Remember this buffer's cursor before its identity is discarded.
-        self.persist_slot_cursor(active_slot);
-        if self.slots.len() == 1 {
-            self.lsp_detach_buffer(active_slot);
-            self.reset_slot_to_scratch(0);
-            // Keep all windows pointing at slot 0 (the only one).
-            for win in self.windows.iter_mut().flatten() {
-                win.slot = 0;
-            }
-            // Rebuild window view editors onto the replacement Buffer (#151 Phase D).
-            self.reconcile_window_editors();
-            // No file open in slot 0 anymore — stop watching it (#242).
-            self.fs_watch_sync();
-            self.bus.info("buffer closed (replaced with [No Name])");
-            return;
-        }
-        self.lsp_detach_buffer(active_slot);
-        let mut removed = self.slots.remove(active_slot);
-        self.syntax.forget(removed.buffer_id);
-        // The buffer is fully closed — prune its changelist bank so it
-        // doesn't leak (audit B3), mirroring `syntax.forget` above.
-        self.change_banks.remove(&removed.buffer_id);
-        // Drop the closed buffer's swap. The owning process stays alive, so the
-        // orphan scan never reaps it, and the slot is gone so cleanup_swaps_on_exit
-        // can't either — leaving it makes a later open of the same file surface a
-        // spurious recovery prompt.
-        if let Some(p) = removed.swap_path.take() {
-            let _ = hjkl_app::swap::remove_swap(&p);
-        }
-        // Fix up all window slot pointers that reference the removed or shifted slots.
-        let slot_count = self.slots.len();
-        for win in self.windows.iter_mut().flatten() {
-            if win.slot == active_slot {
-                // Was pointing at the removed slot — redirect to slot before it (or 0).
-                win.slot = if active_slot > 0 { active_slot - 1 } else { 0 };
-            } else if win.slot > active_slot {
-                // Shift down due to the Vec::remove.
-                win.slot -= 1;
-            }
-            // Clamp to valid range just in case.
-            win.slot = win.slot.min(slot_count.saturating_sub(1));
-        }
-        let target = self.focused_slot_idx();
-        self.switch_to(target);
-        // Clear alt-buffer pointer after the switch: prev_active may refer
-        // to a removed or re-indexed slot. Reset unconditionally.
-        self.prev_active = None;
-        // The removed slot's file (if any) may no longer be open — resync (#242).
-        self.fs_watch_sync();
-        let name = removed
-            .filename
-            .as_ref()
-            .map_or_else(|| "[No Name]".into(), |p| p.display().to_string());
-        self.bus.info(format!("buffer closed: \"{name}\""));
+        self.drop_focused_buffer(force, "closed");
     }
 
     /// Close buffer slot `idx` triggered by a mouse click on the `✕` glyph.
@@ -353,82 +301,48 @@ impl App {
         self.buffer_delete(false);
     }
 
-    /// `:bwipeout[!]` — completely remove the active buffer: drop marks,
-    /// jumplist entries, and all per-buffer cached state.  With more than
-    /// one slot open the slot is removed (same mechanics as `buffer_delete`
-    /// since the slot — and its editor — vanish entirely).  On the last
-    /// slot a fresh scratch buffer is installed and the old editor's marks
-    /// and jumplists are explicitly discarded before replacement, ensuring
-    /// no state leaks into the new session.
+    /// `:bwipeout[!]` — completely remove the active buffer: marks, jumplist
+    /// entries and all per-buffer cached state go with its slot and window
+    /// editors, which `:bdelete` drops too.
     pub(crate) fn buffer_wipe(&mut self, force: bool) {
+        self.drop_focused_buffer(force, "wiped");
+    }
+
+    fn drop_focused_buffer(&mut self, force: bool, verb: &str) {
+        if self.close_focused_pane() {
+            return;
+        }
         if !force && self.active_is_dirty() {
             self.bus
                 .error("E89: No write since last change (add ! to override)");
             return;
         }
-        let active_slot = self.focused_slot_idx();
+        let idx = self.focused_slot_idx();
         // Remember this buffer's cursor before its identity is discarded.
-        self.persist_slot_cursor(active_slot);
-        if self.slots.len() == 1 {
-            // No explicit mark/jumplist wipe needed here (#151 Stage 2b
-            // removed it as dead weight): `reset_slot_to_scratch` below
-            // installs a brand-new `View` (fresh `Arc<Mutex<Buffer>>`, so
-            // the old shared marks map is simply dropped) and
-            // `reconcile_window_editors` rebuilds every window editor
-            // showing this slot from scratch (fresh `jump_back`/`jump_fwd`)
-            // since the content `Arc` changed — old state can't leak in
-            // either case.
-            //
-            // Also clear LSP diagnostics for the wiped buffer.
-            {
-                let slot = &mut self.slots[0];
-                slot.lsp_diags.clear();
-                slot.diag_signs_lsp.clear();
-            }
-            self.lsp_detach_buffer(active_slot);
-            self.reset_slot_to_scratch(0);
-            // Keep all windows pointing at slot 0 (the only one).
-            for win in self.windows.iter_mut().flatten() {
-                win.slot = 0;
-            }
-            // Rebuild window view editors onto the fresh scratch Buffer (#151 Phase D).
-            self.reconcile_window_editors();
-            // No file open in slot 0 anymore — stop watching it (#242).
-            self.fs_watch_sync();
-            self.bus.info("buffer wiped (replaced with [No Name])");
-            return;
+        self.persist_slot_cursor(idx);
+        // Drop the closed buffer's swap. The owning process stays alive, so the
+        // orphan scan never reaps it, and the slot is gone so cleanup_swaps_on_exit
+        // can't either — leaving it makes a later open of the same file surface a
+        // spurious recovery prompt. A swap still to be asked about stays.
+        if self.delete_slot_swap(idx) {
+            self.slots[idx].swap_path = None;
         }
-        // Multi-slot: removing the slot entirely discards the editor (and all
-        // its marks/jumps) — same mechanics as buffer_delete.
-        self.lsp_detach_buffer(active_slot);
-        let mut removed = self.slots.remove(active_slot);
-        self.syntax.forget(removed.buffer_id);
-        // The buffer is fully wiped — prune its changelist bank (audit B3),
-        // mirroring `syntax.forget` above.
-        self.change_banks.remove(&removed.buffer_id);
-        // Drop the closed buffer's swap (see buffer_delete for rationale).
-        if let Some(p) = removed.swap_path.take() {
-            let _ = hjkl_app::swap::remove_swap(&p);
-        }
-        let slot_count = self.slots.len();
-        for win in self.windows.iter_mut().flatten() {
-            if win.slot == active_slot {
-                win.slot = if active_slot > 0 { active_slot - 1 } else { 0 };
-            } else if win.slot > active_slot {
-                win.slot -= 1;
-            }
-            win.slot = win.slot.min(slot_count.saturating_sub(1));
-        }
-        let target = self.focused_slot_idx();
-        self.switch_to(target);
-        self.prev_active = None;
-        // The removed slot's file (if any) may no longer be open — resync (#242).
-        self.fs_watch_sync();
-        let name = removed
+        let name = self.slots[idx]
             .filename
             .as_ref()
             .map_or_else(|| "[No Name]".into(), |p| p.display().to_string());
-        self.bus.info(format!("buffer wiped: \"{name}\""));
+        let last = self.real_slot_count() == 1;
+        self.remove_slot(idx);
+        // Rebuild window view editors onto their new Buffers (#151 Phase D).
+        self.reconcile_window_editors();
+        if last {
+            self.bus
+                .info(format!("buffer {verb} (replaced with [No Name])"));
+            return;
+        }
+        self.switch_to(self.focused_slot_idx());
+        self.prev_active = None;
+        self.bus.info(format!("buffer {verb}: \"{name}\""));
     }
 
     /// Returns `true` when multiple regular (non-special-pane) slots are

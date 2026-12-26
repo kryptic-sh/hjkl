@@ -115,15 +115,18 @@ pub fn layout_to_rect(r: LayoutRect) -> ratatui::layout::Rect {
 /// (#63) exists to stamp out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseRefused {
-    /// The focused window is the last REGULAR (non-dock) leaf of its tab.
-    /// Removing it would leave a dock as the tab's last window — the user
-    /// stranded in a quickfix list or file tree with nothing to edit — or
-    /// leave the tab with no windows at all.
+    /// The focused window is the last REGULAR (editor) leaf of its tab.
+    /// Removing it would leave a dock or the command-line window as the tab's
+    /// last window — the user stranded in a quickfix list or file tree with
+    /// nothing to edit — or leave the tab with no windows at all.
     ///
     /// Callers differ on what to do about it: `<C-w>c` reports E444, `<C-w>T`
-    /// reports E1, `:q` / `<C-w>q` quit the editor instead.
+    /// reports E1, `:q` (and so `<C-w>q`) goes on to close the buffer or quit.
     LastRegularWindow,
 }
+
+/// Vim's answer to a window command the command-line window does not allow.
+const E11: &str = "E11: Invalid in command-line window; <CR> executes, CTRL-C quits";
 
 // ── App window-action dispatcher ──────────────────────────────────────────────
 
@@ -322,14 +325,28 @@ impl App {
     ///
     /// When the focused window IS a dock this is a no-op: `:only` from a
     /// special window must not collapse the regular splits behind it (vim's
-    /// behaviour), and `only(dock, pinned)` would keep only docks.
+    /// behaviour), and `only(dock, pinned)` would keep only docks. In the
+    /// command-line window it is refused with E11, and from an editor window it
+    /// closes that window.
     pub fn only_focused_window(&mut self) {
+        if self.is_cmdline_win_focused() {
+            self.bus.error(E11);
+            return;
+        }
         let focused = self.focused_window();
-        if self.is_dock_window(focused) {
+        if self.window_is_pane(focused) {
             return;
         }
         if !self.layout().contains(focused) {
             return;
+        }
+        // It goes with its own teardown, not as a bare leaf.
+        if self
+            .cmdline_win
+            .as_ref()
+            .is_some_and(|cw| self.layout().contains(cw.win_id))
+        {
+            self.close_cmdline_window();
         }
         let pinned = self.dock_pins();
         let removed = self.layout_mut().only(focused, &pinned);
@@ -345,6 +362,10 @@ impl App {
     /// when it is a dock, or when its sibling subtree holds one — a dock must
     /// not be dragged across the layout, nor another window dragged through it.
     pub fn swap_with_sibling(&mut self) {
+        if self.is_cmdline_win_focused() {
+            self.bus.error(E11);
+            return;
+        }
         let focused = self.focused_window();
         let pinned = self.dock_pins();
         if self.layout_mut().swap_with_sibling(focused, &pinned) {
@@ -364,7 +385,10 @@ impl App {
         // editing — moving one "to a new tab" would strand the explorer or a
         // quickfix list as a tab's only window. Clean no-op with its own
         // message rather than the "E1" check below.
-        if self.is_dock_window(focused) || !self.layout().contains(focused) {
+        if self.is_cmdline_win_focused() {
+            return Err(E11);
+        }
+        if self.window_is_pane(focused) || !self.layout().contains(focused) {
             return Err("dock windows can't move to a new tab");
         }
         // Save cursor/scroll of the focused window before changing focus.
@@ -409,7 +433,7 @@ impl App {
     /// removal would leak).
     fn detach_focused_leaf(&mut self) -> Result<WindowId, CloseRefused> {
         let focused = self.focused_window();
-        if !self.is_dock_window(focused) && self.regular_leaf_count() <= 1 {
+        if !self.window_is_pane(focused) && self.regular_leaf_count() <= 1 {
             return Err(CloseRefused::LastRegularWindow);
         }
         // With a dock open the tree still has two leaves after this one goes,
@@ -427,7 +451,7 @@ impl App {
     ///
     /// Thin wrapper over [`Self::close_focused_window_checked`] that turns a
     /// refusal into vim's message; callers that want to do something else on
-    /// refusal (`:q` quits, `<C-w>q` quits) call the checked form directly.
+    /// refusal (`:q`, which `<C-w>q` runs) call the checked form directly.
     pub fn close_focused_window(&mut self) {
         if self.close_focused_window_checked().is_err() {
             self.bus.error("E444: Cannot close last window");
@@ -439,8 +463,8 @@ impl App {
     /// `Err(CloseRefused::LastRegularWindow)` means nothing was touched: the
     /// focused window is the tab's last regular one, so closing it would leave
     /// the user with only docks. What that means is the caller's decision —
-    /// `<C-w>c` reports E444, `:q` and `<C-w>q` quit the editor instead — but
-    /// the decision itself is made in exactly one place
+    /// `<C-w>c` reports E444, `:q` (and so `<C-w>q`) goes on to close the buffer
+    /// or quit — but the decision itself is made in exactly one place
     /// ([`Self::detach_focused_leaf`]).
     ///
     /// When the focused window is the command-line window (issue #37) or a
@@ -717,10 +741,15 @@ impl App {
     /// Point window `win` at the slot whose `buffer_id == buffer_id`.
     /// Returns `true` on success; `false` when the window or buffer is invalid.
     pub(crate) fn nvim_set_window_buffer(&mut self, win: u64, buffer_id: u64) -> bool {
-        if !self.nvim_window_is_valid(win) {
+        // A dock or the command-line window shows only its own buffer, and no
+        // other window shows theirs.
+        if !self.nvim_window_is_valid(win) || self.window_is_pane(win as super::window::WindowId) {
             return false;
         }
-        let Some(slot) = self.nvim_slot_index_for_buffer(buffer_id) else {
+        let Some(slot) = self
+            .nvim_slot_index_for_buffer(buffer_id)
+            .filter(|&idx| !self.slot_is_special(idx))
+        else {
             return false;
         };
         if let Some(Some(w)) = self.windows.get_mut(win as usize) {

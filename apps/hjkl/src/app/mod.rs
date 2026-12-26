@@ -54,6 +54,8 @@ mod pending_actions;
 mod picker_glue;
 mod prompt;
 pub mod quickfix;
+mod recovery_queue;
+mod slot_removal;
 mod syntax_glue;
 #[cfg(test)]
 mod tests;
@@ -233,9 +235,9 @@ pub struct App {
     /// slots created via `:e <new-path>` or replacements after `:bd` on
     /// the last slot consume the next value.
     next_buffer_id: BufferId,
-    /// The slot that was active just before the most recent `switch_to`
-    /// call. Used by `<C-^>` / `:b#` to jump to the alternate buffer.
-    pub prev_active: Option<usize>,
+    /// `buffer_id` of the alternate buffer, the one shown before the most
+    /// recent `switch_to`. `<C-^>` / `:b#` jump to it.
+    pub prev_active: Option<u64>,
     /// The most recently focused REGULAR editor window (see
     /// [`Self::window_is_regular`]). Buffer-open paths triggered from a
     /// special pane (picker while the explorer is focused, explorer tree
@@ -608,6 +610,10 @@ pub struct App {
     /// While `Some`, keypresses route to [`App::handle_recovery_key`] rather
     /// than the engine.
     pub(crate) pending_recovery: Option<PendingRecovery>,
+    /// Recoveries to offer once `pending_recovery` is answered.
+    pub(crate) recovery_queue: std::collections::VecDeque<PendingRecovery>,
+    /// Set by a forced quit, which gives up unsaved text and so its swaps.
+    pub(crate) discard_unsaved: bool,
     /// Pending dirty-buffer disk-change prompt (issue #241). Set when the
     /// focused, modified buffer's file changes on disk. While `Some`, keypresses
     /// route to [`App::handle_disk_change_key`] (keep / reload / diff) rather
@@ -720,8 +726,8 @@ pub struct PendingRecovery {
     /// swap carried one. Installed on `y` so `:recover` restores undo/redo, not
     /// just the text. `None` ⇒ content-only.
     pub undo: Option<hjkl_app::swap::SwapUndo>,
-    /// Index of the slot whose content should be replaced on `y`.
-    pub slot_idx: usize,
+    /// Buffer whose content should be replaced on `y`.
+    pub buffer_id: u64,
     /// Human-readable relative time string for the prompt ("42s ago", "3m ago", …).
     pub written_ago: String,
 }
@@ -733,8 +739,8 @@ pub struct PendingRecovery {
 /// `k` keeps the buffer, `r` reloads from disk (discarding edits), `d` opens a
 /// `:DiffOrig` split of buffer vs disk.
 pub struct PendingDiskChange {
-    /// Index of the slot whose file changed (always the focused slot).
-    pub slot_idx: usize,
+    /// Buffer whose file changed (the focused one when it was raised).
+    pub buffer_id: u64,
     /// Path of the file that changed on disk.
     pub path: std::path::PathBuf,
 }
@@ -757,6 +763,8 @@ pub struct DiffCacheEntry {
 /// The event loop routes `y`/`n`/`a`/`q`/`l`/`Esc` to
 /// [`App::handle_confirm_substitute_key`] while this is `Some`.
 pub struct ConfirmingSubstitute {
+    /// Buffer the matches were found in.
+    pub buffer_id: u64,
     /// All candidate matches in document order.
     pub matches: Vec<hjkl_engine::SubstituteMatch>,
     /// Which matches the user has accepted so far. Parallel to `matches`.
@@ -1258,22 +1266,16 @@ impl App {
     /// explorer and the quickfix/location-list dock) and the cmdline window
     /// (`q:`/`q/`).
     ///
-    /// Dock-ness is read from the owning tab's `Dock` record (`is_dock_window`),
-    /// which is the single source of truth — not a window/slot pair that could
-    /// drift apart. Being a `LayoutTree` leaf says nothing either way: every
-    /// window is one, docks included (#63 Phase 3).
+    /// [`Self::window_is_pane`] is the one test of which is which: it reads the
+    /// tabs' `Dock` records and the command-line window's, not a window/slot
+    /// pair that could drift apart. Being a `LayoutTree` leaf says nothing
+    /// either way: every window is one, docks included (#63 Phase 3).
     pub(crate) fn window_is_regular(&self, id: window::WindowId) -> bool {
         let exists = self.windows.get(id).is_some_and(Option::is_some);
         if !exists {
             return false;
         }
-        if self.is_dock_window(id) {
-            return false;
-        }
-        if self.cmdline_win.as_ref().is_some_and(|cw| cw.win_id == id) {
-            return false;
-        }
-        true
+        !self.window_is_pane(id)
     }
 
     /// The window that should RECEIVE a file buffer being opened right now:
@@ -1341,23 +1343,30 @@ impl App {
         &self.slots[self.focused_slot_idx()]
     }
 
-    /// `true` when slot `idx` has buffer changes not yet written to its swap
-    /// file (`dirty_gen` advanced past the last-swapped gen) AND has a swap
-    /// path. Drives the idle swap-write sweep; gating on this rather than
-    /// bare `dirty` prevents a busy-loop: once a slot's swap is current, it
-    /// stops shortening the poll timeout.
+    /// `true` when [`App::write_swap_for_slot`] has something to do for slot
+    /// `idx`. It drives the idle sweep and the poll timeout, and the writer
+    /// asks it too: a slot the writer would skip for ever must not be pending,
+    /// or the event loop spins.
     pub(crate) fn slot_swap_pending(&self, idx: usize) -> bool {
         let s = &self.slots[idx];
-        // A swap write is due when the buffer changed since the last swap AND
-        // there is something to protect: either a named buffer with a swap path
-        // already assigned, OR an unnamed (scratch) buffer that now holds
-        // content. Scratch slots start with `swap_path = None` and have it
-        // assigned lazily by `write_swap_for_slot` on the first non-empty
-        // write — so the scratch arm must NOT require `swap_path.is_some()`,
-        // else the idle writer would never fire for a scratch buffer.
-        let has_target =
-            s.swap_path.is_some() || (s.filename.is_none() && s.buffer().byte_len() > 0);
-        has_target && s.last_swap_dirty_gen != Some(s.buffer().dirty_gen())
+        // Special buffers are never swapped, and the swap the user is deciding
+        // on stays as it is.
+        if !self.swapfile_enabled || s.is_special() || self.has_pending_recovery(s.buffer_id) {
+            return false;
+        }
+        if s.last_swap_dirty_gen == Some(s.buffer().dirty_gen()) {
+            return false;
+        }
+        if !self.holds_scratch_swap(idx) {
+            return s.swap_path.is_some();
+        }
+        if self.is_dirty(idx) {
+            // Emptied text is nothing to recover.
+            s.buffer().byte_len() > 0
+        } else {
+            // There is a swap to remove.
+            s.swap_path.is_some()
+        }
     }
 
     /// `true` when ANY slot — focused or not — has a pending swap write.
@@ -1716,6 +1725,7 @@ impl App {
     /// `:bd`) preserves the window's cursor, while a true buffer switch rebuilds
     /// the view. Drops editors for windows that are now `None`.
     pub(crate) fn reconcile_window_editors(&mut self) {
+        self.debug_assert_window_kinds();
         let targets: Vec<(window::WindowId, usize)> = self
             .windows
             .iter()
@@ -2561,6 +2571,8 @@ impl App {
             debug_mode: false,
             confirming_substitute: None,
             pending_recovery: None,
+            recovery_queue: std::collections::VecDeque::new(),
+            discard_unsaved: false,
             pending_disk_change: None,
             diff_windows: Vec::new(),
             diff_cache: None,
