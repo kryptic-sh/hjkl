@@ -94,6 +94,13 @@ patch bumps.
   byte-order mark. Only the value's bytes change now, though comments inside a
   rewritten array still go with it, and saving the value already there leaves
   the file untouched.
+- A long run of `ESC` bytes from the terminal no longer crashes the editor, and
+  three or more `ESC` in a row are no longer read as a single Alt+Esc: each but
+  the last two is an Escape of its own (ttyr 0.3.2).
+- Some terminal string answers, such as a late reply meant for the shell, could
+  be read as typed keys: overlong ones, OSC numbers of four digits, some DCS and
+  APC. They are now ignored when they arrive whole; one split across reads can
+  still be typed (ttyr 0.3.2).
 
 ### Security
 

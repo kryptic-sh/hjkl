@@ -7,6 +7,5 @@
   step of `ci.yml`'s `linux` job.
 - `git2` 0.21 has an unsoundness advisory (RUSTSEC-2026-0706), fixed in 0.22, a
   breaking release. Nothing here calls the affected function (by reading).
-- The `xtask` (bonsai) and `fuzz` (engine) lockfiles had nine and three
-  advisories on 2026-12-22. They were updated since; re-run `cargo audit` on
-  both. No CI job audits those lockfiles or builds `xtask`.
+- No CI job audits the `xtask` (bonsai) or `fuzz` (engine) lockfiles or builds
+  `xtask`.

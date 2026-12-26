@@ -18,8 +18,8 @@ Windows:
 - The clipboard backend: no test can fail an allocation or see a block freed
   after `SetClipboardData` took it; the real round trip is `#[ignore]`d. A
   holder that opens the clipboard with a real window handle was not tried.
-- `hjkl-bonsai` accepts `cc` from 1.2.1, and only the locked 1.15.0 was run for
-  MSVC grammar builds.
+- `hjkl-bonsai` accepts `cc` from 1.2.1, and only 1.15.0 was run for MSVC
+  grammar builds.
 
 Nix:
 
