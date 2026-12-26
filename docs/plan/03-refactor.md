@@ -187,14 +187,13 @@ exit with status 1. hjkl writes that key itself when the user runs
 with the old name is ignored with no message. The changelog entry has to say
 what to change.
 
-Both old keys, `autoclose-tag` (N2) and `chord_timeout_ms` (I14), also get an
-error message of their own: "renamed to …". Without it, the list of expected
-fields for `chord_timeout_ms` is that of `[editor]`, which does not hold the new
-key. This is a message, not an alias.
+Before 1.0 a rename keeps nothing of the old name: no alias, no deprecation
+notice, no "renamed to" error (the owner, 2026-12-26). An old key fails like any
+unknown one, and the changelog is what tells the user.
 
 No public rename above is used by `buffr`, `inbx`, `sqeel` or `tmxr` (searched
 2026-12-23). Each rename is its own commit with a changelog entry under
-`### Changed (BREAKING)`, with no alias.
+`### Changed (BREAKING)`.
 
 Rename slices, after all moves: **N1** environment variables. **N2**
 `autoclose_tag`. **N3** the constants, one crate per commit. **N4** `Settings`
