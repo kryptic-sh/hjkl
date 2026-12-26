@@ -211,7 +211,9 @@ made as part of that upgrade.
 - **`sqeel`**: the `BufferView` literal in `sqeel-tui/src/render.rs` (I3f), the
   only one outside this repository; here `hjkl-picker-tui`, the editor's
   `render.rs`, the bench and the tests build or use it too. The `as BufferId`
-  cast in `sqeel-core/src/lsp.rs` (I12).
+  cast in `sqeel-core/src/lsp.rs` (I12). Already changed, not by a slice here:
+  `ExEffect::Save { force }` and `SaveAs { path, force }`, which
+  `sqeel-tui/src/lib.rs` matches.
 - **`tmxr`**: `tmxr-server` does not name hjkl's `WindowId`, but it builds and
   reads `LayoutTree` leaves as plain numbers, in `layout`, `resurrect`, `model`,
   `pane_io`, `state_file`, `vars`, `cmds/window`, `server/panes` and

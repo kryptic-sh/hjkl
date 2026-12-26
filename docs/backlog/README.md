@@ -29,6 +29,9 @@ deletes its file and its line.
 
 ## Next
 
+- [The save, quit and config batch still owes a CI verdict](ci-owed-for-save-batch.md)
+- [Swap files have no single owner](swap-ownership.md)
+- [One import per line](one-import-per-line.md)
 - [Window-side options are lost when a buffer leaves its window](window-options-lost.md)
 
 ## Editor and vim behaviour
@@ -42,6 +45,7 @@ deletes its file and its line.
 - [Code-block background: edges of the full-row fill](indented-fence-tint.md)
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
+- [Quit, tab and command-line window: gaps against vim](quit-and-tab-gaps.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
 - [Paths in the RPC modes: small gaps](rpc-path-gaps.md)
 - [Save commands: gaps against vim](save-command-gaps.md)
@@ -50,6 +54,7 @@ deletes its file and its line.
 - [Tab-bar clicks ignore the filetype icon](tab-bar-click-ranges.md)
 - [Text objects and sentence motions: gaps against vim](text-object-gaps.md)
 - [`home_dir()` in `hjkl-xdg`, then its own repository](xdg-home-dir.md)
+- [A yank or delete keeps a core busy](yank-cpu-spin.md)
 
 ## Libraries and robustness
 
@@ -79,7 +84,6 @@ deletes its file and its line.
 - [Oracle and fuzzer: open divergences and uncovered behaviour](oracle-and-fuzzer-gaps.md)
 - [Code no review or audit has read closely](review-coverage-gaps.md)
 - [Tests and settings that check nothing](tests-that-check-nothing.md)
-- [Four fuzz failures with no known cause](unexplained-fuzz-failures.md)
 
 ## Platforms
 
