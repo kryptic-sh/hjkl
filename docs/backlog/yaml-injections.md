@@ -10,8 +10,7 @@ only from the grammar's own repository, on purpose.
 Options: bundle injection queries the way `folds.scm` is bundled, falling back
 to them when a grammar ships none (changes highlighting too); or keep the gap.
 
-The old entry called predicate evaluation a blocker, and that is wrong for the
-text predicates: tree-sitter 0.27's `QueryCursor::matches`, which
+Text predicates are no blocker: tree-sitter 0.27's `QueryCursor::matches`, which
 `injection_regions` uses, applies `#eq?`, `#match?` and `#any-of?` itself, so
 nvim-treesitter's `run:` gate would work. Only nvim's own predicates
 (`#lua-match?` and the like) are not applied.
