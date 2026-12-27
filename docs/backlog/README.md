@@ -29,7 +29,6 @@ deletes its file and its line.
 
 ## Next
 
-- [The save, quit and config batch still owes a CI verdict](ci-owed-for-save-batch.md)
 - [Swap files have no single owner](swap-ownership.md)
 - [One import per line](one-import-per-line.md)
 - [Window-side options are lost when a buffer leaves its window](window-options-lost.md)
