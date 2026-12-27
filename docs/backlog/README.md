@@ -6,6 +6,7 @@ deletes its file and its line.
 
 ## Waiting on the owner
 
+- [Take the next update of the shared agent rules](agents-template-sync.md)
 - [`:Anvil uninstall` keeps the checksum and can report a false success](anvil-uninstall.md)
 - [CI compares the corpus with neovim only weekly](ci-compare-with-neovim.md)
 - [`=` without a filetype is not vim's C-indenting](equals-without-filetype.md)
