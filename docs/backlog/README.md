@@ -73,6 +73,7 @@ deletes its file and its line.
 
 ## CI and releases
 
+- [Move to `kryptic-sh/actions` v0.11.1](actions-0-11-1.md)
 - [Which CI runs may be cancelled](ci-run-cancelling.md)
 - [Toolchain settings and checks left behind](ci-tooling-leftovers.md)
 - [The `.deb` declares the wrong glibc](deb-glibc.md)
