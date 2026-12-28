@@ -104,7 +104,7 @@ fn first_non_blank(line_str: &str) -> usize {
         .map_or(0, |(byte_idx, _)| line_str[..byte_idx].chars().count())
 }
 
-/// `CharKind` for the hop word-start scanner (mirrors motions.rs logic).
+/// `CharKind` for the hop word-start scanner (mirrors motions/word.rs logic).
 #[derive(PartialEq, Eq)]
 enum CharKind {
     Word,
@@ -128,7 +128,7 @@ fn char_kind(c: char, iskeyword: &str) -> CharKind {
 /// - any position where the kind transitions from Space (or from a different
 ///   non-Space kind) into a new non-Space kind.
 ///
-/// Mirrors the `next_word_start` / `char_kind` logic in motions.rs but
+/// Mirrors the `next_word_start` / `char_kind` logic in motions/word.rs but
 /// operates on a pre-decoded line string.
 fn word_starts(line_str: &str, iskeyword: &str) -> Vec<usize> {
     let mut targets = Vec::new();

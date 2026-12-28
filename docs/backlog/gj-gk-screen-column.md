@@ -5,9 +5,9 @@
 Under wrap, vim keeps curswant relative to the screen line: a step inside one
 line moves by the window width, and a step onto another line takes
 `curswant % width`. hjkl keeps a whole-line column (`move_screen_vertical` in
-`hjkl-engine` `motions.rs`, and the `MotionClass::Vertical` arm in `hjkl-vim`
-`motion.rs`). Against nvim 0.12.5 on two 100-column lines in an 80-column
-window, `gjj` from (0,10) goes to (1,90) in nvim and (1,10) in hjkl.
+`hjkl-engine` `motions/vertical.rs`, and the `MotionClass::Vertical` arm in
+`hjkl-vim` `motion.rs`). Against nvim 0.12.5 on two 100-column lines in an
+80-column window, `gjj` from (0,10) goes to (1,90) in nvim and (1,10) in hjkl.
 
 Adopting vim's model is small (shift the sticky column by the screen lines'
 starts), but `gj_through_empty_line_preserves_want_in_wrap_mode` (`hjkl-vim-tui`

@@ -119,9 +119,9 @@ fn take_last_indent_range_clears() {
 
 // ── Diagnostic: auto_indent vs cargo fmt on a real source file ────────
 //
-// Loads `motions.rs` (~1400 LOC, mixed real-world Rust patterns: method
-// chains, multi-line fn args, match arms, where clauses, closures, nested
-// types) at compile time, runs `auto_indent_range` over every row, and
+// Loads `motions/word.rs` (~1033 LOC, mixed real-world Rust patterns:
+// method chains, multi-line fn args, match arms, where clauses, closures,
+// nested types) at compile time, runs `auto_indent_range` over every row, and
 // diffs per-line leading-whitespace counts against the cargo-fmt'd source
 // (the file is in the repo, fmt'd by CI on every commit).
 //
@@ -136,7 +136,7 @@ fn take_last_indent_range_clears() {
 #[test]
 #[ignore = "diagnostic — run with --ignored --nocapture to see auto-indent vs cargo fmt diffs"]
 fn auto_indent_vs_cargo_fmt_motions_diagnostic() {
-    let original = include_str!("../../../hjkl-engine/src/motions.rs");
+    let original = include_str!("../../../hjkl-engine/src/motions/word.rs");
 
     let mut e = hjkl_vim::vim_editor(
         hjkl_buffer::View::new(),
