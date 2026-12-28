@@ -75,6 +75,7 @@ mod prompt;
 pub mod quickfix;
 mod recovery_queue;
 mod slot_removal;
+mod swap_owner;
 mod syntax_glue;
 #[cfg(test)]
 mod tests;
@@ -524,6 +525,9 @@ pub struct App {
     /// by the explorer when opening a file under the cursor — the buffer visibly
     /// changes, so the toast is just noise.
     pub(crate) suppress_open_notice: bool,
+    /// `true` in non-interactive RPC modes (`--nvim-api`) where no user can
+    /// answer a crash-recovery prompt interactively.
+    pub(crate) non_interactive: bool,
     /// Whether the which-key feature is enabled (from config).
     pub which_key_enabled: bool,
     /// Idle delay before the which-key popup appears (from config).
@@ -756,6 +760,8 @@ pub struct PendingRecovery {
     pub buffer_id: u64,
     /// Human-readable relative time string for the prompt ("42s ago", "3m ago", …).
     pub written_ago: String,
+    /// Path to the swap file on disk that triggered this prompt.
+    pub swap_path: PathBuf,
 }
 
 /// Pending dirty-buffer disk-change prompt state (issue #241).
@@ -1010,15 +1016,25 @@ pub fn build_slot(
     // before the first paint of a slot, so a pre-render here would be
     // redundant work discarded when the eventual window editor is built.
 
-    // Compute swap path for named files (best-effort; ignore errors here —
-    // the write path handles errors per-write). `swap_root` names the
-    // directory: production passes the app's `SwapRoot::Xdg`, tests inject
-    // an explicit one so no swap file lands under the real XDG cache.
-    let swap_path = if let Some(ref p) = path {
-        let canonical = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
-        hjkl_app::swap::swap_path_in(swap_root, &canonical).ok()
+    // Compute initial swap ownership for named files (best-effort; ignore
+    // errors here — the write path handles errors per-write). `swap_root`
+    // names the directory: production passes the app's `SwapRoot::Xdg`, tests
+    // inject an explicit one so no swap file lands under the real XDG cache.
+    let swap = if let Some(ref p) = path {
+        let canonical = swap_owner::canonical_swap_target(p);
+        match hjkl_app::swap::swap_path_in(swap_root, &canonical) {
+            Ok(swap_path) => types::SwapState {
+                ownership: types::SwapOwnership::Named {
+                    canonical,
+                    path: swap_path,
+                },
+                last_flushed_gen: None,
+                declined_file_swap: None,
+            },
+            Err(_) => types::SwapState::default(),
+        }
     } else {
-        None
+        types::SwapState::default()
     };
 
     // Cross-session cursor restore. Best-effort:
@@ -1073,7 +1089,7 @@ pub fn build_slot(
         filename: path,
         is_new_file,
         disk,
-        swap_path,
+        swap,
         eol,
         ..BufferSlot::new(buffer_id, buffer, settings)
     };
@@ -1367,42 +1383,6 @@ impl App {
     /// Return a shared reference to the active buffer slot.
     pub fn active(&self) -> &BufferSlot {
         &self.slots[self.focused_slot_idx()]
-    }
-
-    /// `true` when [`App::write_swap_for_slot`] has something to do for slot
-    /// `idx`. It drives the idle sweep and the poll timeout, and the writer
-    /// asks it too: a slot the writer would skip for ever must not be pending,
-    /// or the event loop spins.
-    pub(crate) fn slot_swap_pending(&self, idx: usize) -> bool {
-        let s = &self.slots[idx];
-        // Special buffers are never swapped, and the swap the user is deciding
-        // on stays as it is.
-        if !self.swapfile_enabled || s.is_special() || self.has_pending_recovery(s.buffer_id) {
-            return false;
-        }
-        if s.last_swap_dirty_gen == Some(s.buffer().dirty_gen()) {
-            return false;
-        }
-        if !self.holds_scratch_swap(idx) {
-            return s.swap_path.is_some();
-        }
-        if self.is_dirty(idx) {
-            // Emptied text is nothing to recover.
-            s.buffer().byte_len() > 0
-        } else {
-            // There is a swap to remove.
-            s.swap_path.is_some()
-        }
-    }
-
-    /// `true` when ANY slot — focused or not — has a pending swap write.
-    /// Used to gate the idle sweep and the poll-timeout deadline so a
-    /// defocused dirty buffer still gets crash protection (audit-r2 fix 3):
-    /// previously only the focused slot's `dirty_gen` was consulted, so a
-    /// buffer left dirty in the background never got its swap refreshed
-    /// (and never shortened the poll timeout to make sure it would).
-    pub(crate) fn any_swap_pending(&self) -> bool {
-        (0..self.slots.len()).any(|idx| self.slot_swap_pending(idx))
     }
 
     /// Every `WindowId` currently displaying slot `idx` (#151 Stage 2b —
@@ -2456,6 +2436,22 @@ impl App {
         goto_line: Option<usize>,
         search_pattern: Option<String>,
     ) -> Result<Self> {
+        Self::new_inner(filename, readonly, goto_line, search_pattern, false)
+    }
+
+    /// Build an [`App`] in non-interactive mode (e.g. `--nvim-api`), where no
+    /// interactive crash-recovery prompt can be answered.
+    pub fn new_non_interactive(filename: Option<PathBuf>) -> Result<Self> {
+        Self::new_inner(filename, false, None, None, true)
+    }
+
+    fn new_inner(
+        filename: Option<PathBuf>,
+        readonly: bool,
+        goto_line: Option<usize>,
+        search_pattern: Option<String>,
+        non_interactive: bool,
+    ) -> Result<Self> {
         // Load the app theme up front and build the syntax layer with the
         // override theme — so apps/hjkl renders with the website palette
         // (hjkl-bonsai's bundled DotFallbackTheme is left untouched
@@ -2646,6 +2642,7 @@ impl App {
             which_key_sticky: false,
             chord_history: Vec::new(),
             suppress_open_notice: false,
+            non_interactive,
             which_key_enabled: true,
             which_key_delay: std::time::Duration::from_millis(500),
             user_keymap_records: Vec::new(),
@@ -2898,7 +2895,7 @@ impl App {
             self.config.options.apply_to_settings(slot.settings_mut());
             // Also push it into every window ALREADY showing this slot, for
             // immediate effect (mirrors the readonly-swap-lock dual-write in
-            // `ex_dispatch::check_recovery_on_open`).
+            // `swap_owner::check_recovery_on_open`).
             for wid in self.windows_for_slot(idx) {
                 if let Some(ed) = self.window_editors.get_mut(&wid) {
                     ed.apply_options(&opts);

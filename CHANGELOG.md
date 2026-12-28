@@ -16,6 +16,15 @@ patch bumps.
 
 ### Fixed
 
+- Swap-file ownership now has a single owner (`SwapOwnership` / `SwapState`):
+  `:w`, `:saveas`, and `:file` claim and write the named swap immediately under
+  its lock without clobbering another live session's or unanswered/declined
+  crash swap; `--nvim-api` preserves recoverable swaps non-interactively for
+  `:recover`; redundant dead-PID swaps matching disk are removed silently while
+  older swaps with differing text remain recoverable; orphan scratch recovery
+  writes the new session's swap before removing the old one; emptied unsaved
+  buffers drop their scratch swap; failed swap writes no longer spin the event
+  loop; and the recovery prompt names the file.
 - Buffer-local options set via `:set` or `nvim_set_option_value` (such as
   `readonly`, `fixendofline`, `shiftwidth`, `trim_trailing_whitespace`,
   `format_on_save`, and `autoreload`) now persist on the buffer slot across

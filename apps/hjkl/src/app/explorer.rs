@@ -1281,8 +1281,8 @@ impl super::App {
                 .slots
                 .iter()
                 .any(|s| s.filename.as_deref() == Some(path.as_path()));
-            if !already {
-                let _ = self.open_new_slot(path);
+            if !already && let Ok(idx) = self.open_new_slot(path) {
+                self.check_and_arm_opened_slot(idx);
             }
         }
     }
@@ -1380,16 +1380,8 @@ impl super::App {
     pub(super) fn retarget_slot_file(&mut self, idx: usize, new_path: PathBuf) {
         self.lsp_detach_buffer(idx);
 
-        let removed = self.delete_slot_swap(idx);
-        self.slots[idx].last_swap_dirty_gen = None;
         self.slots[idx].filename = Some(new_path.clone());
-        if removed {
-            let canonical = std::fs::canonicalize(&new_path).unwrap_or_else(|_| new_path.clone());
-            self.slots[idx].swap_path =
-                hjkl_app::swap::swap_path_in(&self.swap_root, &canonical).ok();
-        } else if self.swapfile_enabled {
-            self.swap_aside(idx);
-        }
+        self.swap_on_rename(idx, &new_path);
         self.slots[idx].git_repo_present = None; // re-probe for new path
         // `%` register — session-shared Arc, same one every editor (window or
         // otherwise) is wired to, so writing it directly needs no live editor
@@ -1413,7 +1405,6 @@ impl super::App {
         }
 
         self.lsp_attach_buffer(idx);
-        self.arm_swap_on_open(idx);
     }
 
     fn rebuild_explorer_after_transaction(&mut self) {

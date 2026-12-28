@@ -795,6 +795,7 @@ impl App {
                 self.slots[idx].filename = Some(p.clone());
                 self.slots[idx].git_repo_present = None; // re-probe for new path
                 self.registers.lock().unwrap().set_filename(Some(name));
+                self.swap_on_rename(idx, &p);
                 self.bus.info(format!("\"{}\" [Not edited]", p.display()));
             }
             ExEffect::Cwd(new_cwd) => {
@@ -1003,7 +1004,18 @@ impl App {
                 last_rect: None,
             });
         self.set_focused_window(new_win_id);
-        self.bus.info("split");
+        let outcome = if !arg.is_empty() {
+            self.check_and_arm_opened_slot(new_slot)
+        } else {
+            super::swap_owner::RecoveryOutcome::None
+        };
+        if !matches!(
+            outcome,
+            super::swap_owner::RecoveryOutcome::Prompted
+                | super::swap_owner::RecoveryOutcome::LiveLocked
+        ) {
+            self.bus.info("split");
+        }
     }
 
     /// `:vsp [file]` / `:vsplit [file]` — open a vertical split.
@@ -1065,7 +1077,18 @@ impl App {
                 last_rect: None,
             });
         self.set_focused_window(new_win_id);
-        self.bus.info("vsplit");
+        let outcome = if !arg.is_empty() {
+            self.check_and_arm_opened_slot(new_slot)
+        } else {
+            super::swap_owner::RecoveryOutcome::None
+        };
+        if !matches!(
+            outcome,
+            super::swap_owner::RecoveryOutcome::Prompted
+                | super::swap_owner::RecoveryOutcome::LiveLocked
+        ) {
+            self.bus.info("vsplit");
+        }
     }
 
     /// `:vnew` — open a vertical split with a fresh empty unnamed buffer.
@@ -1406,13 +1429,8 @@ impl App {
                         // current node at save time, so the persisted `current`
                         // matches the file just written.
                         self.persist_slot_undofile(idx);
-                        // The file holds the text now, so the swap goes; one
-                        // still to be asked about holds other text.
-                        if self.delete_slot_swap(idx) {
-                            self.slots[idx].last_swap_dirty_gen = None;
-                        } else if self.swapfile_enabled {
-                            self.swap_aside(idx);
-                        }
+                        // Update swap ownership for the saved file.
+                        self.swap_on_save(idx, &p);
                         if idx == self.focused_slot_idx() {
                             self.refresh_git_signs_force();
                         }
@@ -1455,420 +1473,7 @@ impl App {
         failed == 0
     }
 
-    // ── Swap file helpers (issue #185) ────────────────────────────────────────
-
-    /// Remove slot `idx`'s swap file, leaving its path on the slot. `false`,
-    /// with the file left alone, while its recovery is unanswered. Every
-    /// removal of a slot's swap goes through here.
-    pub(super) fn delete_slot_swap(&mut self, idx: usize) -> bool {
-        if self.has_pending_recovery(self.slots[idx].buffer_id) {
-            return false;
-        }
-        if let Some(path) = &self.slots[idx].swap_path {
-            let _ = hjkl_app::swap::remove_swap(path);
-        }
-        true
-    }
-
-    /// Whether slot `idx` holds, or is to be given, a scratch swap: an unnamed
-    /// buffer, or a named one moved off its file's swap by `swap_aside`.
-    pub(super) fn holds_scratch_swap(&self, idx: usize) -> bool {
-        let slot = &self.slots[idx];
-        slot.filename.is_none()
-            || slot
-                .swap_path
-                .as_deref()
-                .and_then(std::path::Path::file_name)
-                .is_some_and(|n| n.to_string_lossy().starts_with("scratch_"))
-    }
-
-    /// Write the swap file for slot `idx`, when
-    /// [`App::slot_swap_pending`] says there is something to do.
-    ///
-    /// A file's own swap is written for an unmodified buffer too: it is the
-    /// lock a second editor looks for.
-    ///
-    /// Scratch swaps (see `holds_scratch_swap`): an unmodified buffer gets none
-    /// and loses the one it had, as the next start would recover it as unsaved
-    /// text. A path, `scratch_<pid>_<bufid>.swp`, is assigned on the first
-    /// write, so pristine empty buffers do not litter the swap directory.
-    ///
-    /// Errors during write are logged as debug (not shown to user — swap is
-    /// best-effort).
-    pub(crate) fn write_swap_for_slot(&mut self, idx: usize) {
-        use hjkl_app::swap::{
-            self,
-            SwapHeader,
-        };
-
-        if !self.slot_swap_pending(idx) {
-            return;
-        }
-        let is_scratch = self.holds_scratch_swap(idx);
-        let current_gen = self.slots[idx].buffer().dirty_gen();
-
-        if is_scratch && !self.is_dirty(idx) {
-            if self.delete_slot_swap(idx) {
-                self.slots[idx].last_swap_dirty_gen = Some(current_gen);
-            }
-            return;
-        }
-
-        // Lazily assign a scratch swap path on the first write.
-        if is_scratch && self.slots[idx].swap_path.is_none() {
-            let pid = std::process::id();
-            let buffer_id = self.slots[idx].buffer_id;
-            match swap::scratch_swap_path_in(&self.swap_root, pid, buffer_id) {
-                Ok(p) => self.slots[idx].swap_path = Some(p),
-                Err(e) => {
-                    tracing::debug!(err = %e, "scratch_swap_path failed");
-                    return;
-                }
-            }
-        }
-
-        let swap_path = self.slots[idx]
-            .swap_path
-            .as_ref()
-            .expect("a scratch path is assigned above, and a named slot is not pending without one")
-            .clone();
-
-        // Cursor lives on the window editor (#151); record the view showing it.
-        let (cursor_row, cursor_col) = self.slot_cursor(idx);
-
-        let (canonical_path, file_mtime_unix_ms) = if is_scratch {
-            // Scratch swap: empty canonical_path marks it as scratch.
-            (String::new(), 0u64)
-        } else {
-            let filename = self.slots[idx]
-                .filename
-                .as_ref()
-                .expect("!is_scratch implies filename is Some")
-                .clone();
-            let mtime = self.slots[idx]
-                .disk
-                .as_ref()
-                .and_then(DiskBaseline::mtime)
-                .and_then(|t| {
-                    t.duration_since(std::time::SystemTime::UNIX_EPOCH)
-                        .ok()
-                        .map(|d| d.as_millis() as u64)
-                })
-                .unwrap_or(0);
-            let cp = std::fs::canonicalize(&filename)
-                .unwrap_or_else(|_| filename.clone())
-                .to_string_lossy()
-                .into_owned();
-            (cp, mtime)
-        };
-
-        let header = SwapHeader {
-            magic: SwapHeader::MAGIC,
-            version: SwapHeader::VERSION,
-            canonical_path,
-            file_mtime_unix_ms,
-            write_time_unix_ms: swap::now_unix_ms(),
-            cursor: (cursor_row as u32, cursor_col as u32),
-            writer_pid: std::process::id(),
-        };
-
-        let rope = self.slots[idx].buffer().rope();
-        // Capture the undo tree + live current node alongside the body so a
-        // crash-`:recover` restores undo/redo, not just the text.
-        // `undo_to_serializable` syncs the tree's current to the live rope, so
-        // the stored tree's current materializes to exactly this body.
-        let (mut tree, current_seq) = self.slots[idx].buffer().undo_to_serializable();
-        // Single-node tree ⇒ the root base IS the body (root == current, and
-        // `sync_current` stashed the live rope into the root). Drop the base so
-        // the document is stored once, not twice; `read_swap_full`
-        // re-substitutes the body on recovery.
-        swap::dedup_single_node_base(&mut tree, &rope);
-        let swap_undo = swap::SwapUndo { tree, current_seq };
-        if let Err(e) = swap::write_swap_full(&swap_path, &header, &rope, Some(&swap_undo)) {
-            tracing::debug!(path = %swap_path.display(), err = %e, "swap write failed");
-            return;
-        }
-        self.slots[idx].last_swap_dirty_gen = Some(current_gen);
-    }
-
-    /// Write the initial swap for a freshly-opened slot so the PID lock exists
-    /// immediately (matching vim). No-op when: slot has no filename/swap_path,
-    /// its recovery is pending (`write_swap_for_slot` leaves that swap alone), or
-    /// the slot index is out of range (e.g. removed by a lock-refusal).
-    ///
-    /// `write_swap_for_slot` already skips the write when `last_swap_dirty_gen
-    /// == Some(current_gen)`; on a fresh open `last_swap_dirty_gen` is `None`,
-    /// so it always writes — even for an unmodified buffer. That is intentional:
-    /// the PID lock must exist immediately so a concurrent second open sees it.
-    pub(crate) fn arm_swap_on_open(&mut self, slot_idx: usize) {
-        // `-n`: swap disabled for the session — no-op (issue: `-n`/no-swap).
-        if !self.swapfile_enabled {
-            return;
-        }
-        if slot_idx >= self.slots.len() {
-            return;
-        }
-        if self.slots[slot_idx].filename.is_none() || self.slots[slot_idx].swap_path.is_none() {
-            return;
-        }
-        self.write_swap_for_slot(slot_idx);
-    }
-
-    /// `-n`: disable swap files for the rest of the session (issue: `-n`/
-    /// no-swap, mirrors `vim -n` / `nvim -n`). Sets [`Self::swapfile_enabled`]
-    /// to `false`, which makes [`Self::write_swap_for_slot`] and
-    /// [`Self::arm_swap_on_open`] no-op for the rest of the session, and
-    /// removes any swap file already armed on currently-open slots — at
-    /// startup that is just slot 0's PID-lock swap, written by
-    /// `App::new`'s own `arm_swap_on_open(0)` call before `main` gets a
-    /// chance to call this. Mirrors the cleanup loop in
-    /// [`Self::cleanup_swaps_on_exit`].
-    pub(crate) fn disable_swapfiles(&mut self) {
-        self.swapfile_enabled = false;
-        for idx in 0..self.slots.len() {
-            self.delete_slot_swap(idx);
-            self.slots[idx].swap_path = None;
-        }
-    }
-
-    /// Remove the swap files nothing can be lost with: those of unmodified
-    /// buffers, and of every buffer after a forced quit, but never one whose
-    /// recovery is unanswered. Called on graceful shutdown so a clean exit leaves
-    /// no swap (no false recovery next open); a crash/kill bypasses this and the
-    /// swap survives for recovery.
-    ///
-    /// Scratch buffers are covered: once their first non-empty idle write fires,
-    /// `swap_path` is `Some` and is removed here on graceful exit just like
-    /// named-file swaps. Empty scratch buffers never get a swap_path, so there
-    /// is nothing to clean up for them.
-    pub(crate) fn cleanup_swaps_on_exit(&mut self) {
-        for idx in 0..self.slots.len() {
-            // A swap goes only when nothing in it can be lost.
-            if !self.discard_unsaved && self.is_dirty(idx) {
-                continue;
-            }
-            if self.delete_slot_swap(idx) {
-                self.slots[idx].swap_path = None;
-            }
-        }
-    }
-
-    /// Load any orphan scratch swaps (unsaved buffers from a crashed session)
-    /// from `dir` into recovered unnamed buffers. Returns the count recovered.
-    ///
-    /// Each recovered buffer is dirty (nudging the user to `:w <name>`), and the
-    /// originating orphan swap file is deleted so it is not re-recovered on the
-    /// next launch.  The new buffers are appended as background slots — focus is
-    /// NOT switched (user navigates to them via `:bnext` / buffer picker).
-    ///
-    /// The `_from(dir)` variant accepts a directory for testability without real
-    /// XDG I/O.  `recover_orphan_scratch_buffers` scans the app's swap root
-    /// (`self.swap_root`).
-    ///
-    /// NOTE: auto-loads all orphans (MVP). A picker UI for many orphans is
-    /// out of scope for issue #185.
-    ///
-    /// Called once from `main` after construction + config + CLI files are
-    /// loaded — NOT from `App::new` (keeps tests and every App::new free of
-    /// real-XDG scanning).
-    pub(crate) fn recover_orphan_scratch_buffers_from(&mut self, dir: &std::path::Path) -> usize {
-        use hjkl_app::swap;
-
-        // The scan is only a CANDIDATE list: its `pid_is_alive` answers are
-        // stale the instant it returns, and a fresh process can claim a scratch
-        // slot (or rewrite one) between the scan and the removal below. So keep
-        // nothing but the paths here and re-decide per file under that file's
-        // lock.
-        let candidates: Vec<std::path::PathBuf> = swap::scan_orphan_scratch_swaps_in(dir)
-            .into_iter()
-            .map(|o| o.swap_path)
-            .collect();
-        if candidates.is_empty() {
-            return 0;
-        }
-
-        let mut n = 0usize;
-        for swap_path in candidates {
-            // One exclusive lock per orphan spanning re-check → recover →
-            // remove. Locking per file (never two at once) means there is no
-            // ordering between orphans to get wrong. `orphan_scratch_at`
-            // re-reads under the lock, so both the liveness decision and the
-            // recovered content come from the bytes this lock protects. A lock
-            // failure just skips that orphan — it stays on disk for next launch.
-            let recovered = hjkl_fs::with_lock_exclusive(&swap_path, || {
-                Ok(self.recover_one_orphan_locked(&swap_path))
-            })
-            .unwrap_or(false);
-            if recovered {
-                n += 1;
-            }
-        }
-        if n == 0 {
-            return 0;
-        }
-
-        self.bus.info(format!(
-            "Recovered {n} unsaved buffer(s) from a previous session"
-        ));
-        n
-    }
-
-    /// Recover the single orphan scratch swap at `swap_path`, with that path's
-    /// exclusive lock held by the caller. Returns whether a buffer was recovered
-    /// (`false` when the re-check under the lock says it is no longer an orphan
-    /// — a live process claimed it, or it became unreadable).
-    ///
-    /// Must not be called without the lock: it re-reads, decides, and removes.
-    fn recover_one_orphan_locked(&mut self, swap_path: &std::path::Path) -> bool {
-        use hjkl_app::swap;
-        use hjkl_buffer::View;
-
-        // Re-decide INSIDE the lock. The scan said this was a dead writer's
-        // scratch swap; that may no longer be true, and removing a live
-        // instance's swap would destroy its unsaved work.
-        let Some(orphan) = swap::orphan_scratch_at(swap_path) else {
-            return false;
-        };
-
-        {
-            // Build a fresh unnamed slot (mirrors build_slot with path=None).
-            // No editor here (#151 Stage 2b): these buffers are pushed as
-            // background slots that may never get a window this session
-            // (focus is NOT switched — see doc above), so the recovered
-            // cursor is stashed directly on the slot's own `View` — exactly
-            // what `make_view_editor` reads as the initial cursor whenever a
-            // window is eventually opened on this slot (`:bnext`, picker).
-            let buffer_id = self.next_buffer_id;
-            self.next_buffer_id += 1;
-            let mut view = View::new();
-            // Install recovered content via BufferEdit::replace_all — a full
-            // reset, matching the old `Editor::set_content`'s reset-not-
-            // incremental semantics (there's no live syntax tree yet for a
-            // slot that was never wired into `App`, so there's nothing to
-            // signal a `ContentReset` to here).
-            let stripped = orphan.body.strip_suffix('\n').unwrap_or(&orphan.body);
-            hjkl_engine::BufferEdit::replace_all(&mut view, stripped);
-
-            // Restore the undo tree if the swap carried one (v3). MUST
-            // run after the content is installed. Fail-safe: an inconsistent /
-            // absent tree leaves the fresh single-node tree — content only.
-            if let Some(u) = &orphan.undo {
-                view.install_recovered_undo_tree(&u.tree, u.current_seq);
-            }
-
-            // Restore cursor from swap header.
-            let (row, col) = orphan.header.cursor;
-            let clamped =
-                view.clamp_position(hjkl_buffer::Position::new(row as usize, col as usize));
-            view.set_cursor(clamped);
-
-            // `swap_path` stays at its `None` default: the idle writer will
-            // assign a fresh scratch path for this session on the next edit
-            // if needed.
-            let mut slot = super::BufferSlot::new(buffer_id, view, self.settings_from_config());
-            // Nudges the user to `:w <name>`.
-            slot.mark_unsaved();
-            self.slots.push(slot);
-        }
-
-        // Delete the orphan swap so it won't recover again next launch. Still
-        // under the caller's lock, so this deletes exactly the bytes recovered
-        // above — not a swap some other instance wrote in the meantime.
-        let _ = swap::remove_swap(swap_path);
-        true
-    }
-
-    /// Convenience wrapper: scan the app's swap root (`self.swap_root`).
-    ///
-    /// Called once from `main` after construction — NOT from `App::new`.
-    pub(crate) fn recover_orphan_scratch_buffers(&mut self) -> usize {
-        match self.swap_root.dir() {
-            Ok(d) => self.recover_orphan_scratch_buffers_from(&d),
-            Err(_) => 0,
-        }
-    }
-
-    /// `:recover [file]` — explicit swap-file recovery.
-    ///
-    /// Empty arg → force recovery on the current buffer's swap (bypasses the
-    /// mtime-newer gate).
-    /// Non-empty arg → open/switch to that file via `do_edit`, then force
-    /// recovery on the resulting slot.
-    /// No swap found → reports an info message to the user.
-    pub(crate) fn do_recover(&mut self, path: &str) {
-        use hjkl_app::swap;
-
-        if path.is_empty() {
-            // Recover the current buffer.
-            let slot_idx = self.focused_slot_idx();
-
-            // Guard: must have a filename and a swap path.
-            let swap_path = match self.slots[slot_idx].swap_path.as_ref() {
-                Some(p) => p.clone(),
-                None => {
-                    let name = self
-                        .active()
-                        .filename
-                        .as_ref()
-                        .map_or_else(|| "[No Name]".into(), |p| p.display().to_string());
-                    self.bus.info(format!("No swap file found for {name}"));
-                    return;
-                }
-            };
-            if !swap_path.exists() {
-                let name = self
-                    .active()
-                    .filename
-                    .as_ref()
-                    .map_or_else(|| "[No Name]".into(), |p| p.display().to_string());
-                self.bus.info(format!("No swap file found for {name}"));
-                return;
-            }
-
-            // Try to read the swap — if unreadable, treat as no-swap.
-            if let Err(e) = swap::read_swap(&swap_path) {
-                tracing::debug!(%e, ":recover failed to read swap");
-                let name = self
-                    .active()
-                    .filename
-                    .as_ref()
-                    .map_or_else(|| "[No Name]".into(), |p| p.display().to_string());
-                self.bus.info(format!("No swap file found for {name}"));
-                return;
-            }
-
-            // Force recovery (skip stale-mtime gate).
-            let pending = self.force_recovery_on_open(slot_idx);
-            if !pending {
-                // force_recovery_on_open only returns false when the swap is
-                // absent or unreadable — covered above; shouldn't reach here.
-                let name = self
-                    .active()
-                    .filename
-                    .as_ref()
-                    .map_or_else(|| "[No Name]".into(), |p| p.display().to_string());
-                self.bus.info(format!("No swap file found for {name}"));
-            }
-        } else {
-            // Open/switch to the specified file, then force recovery on it.
-            self.do_edit(path, false);
-            // After do_edit the focused slot is the newly opened (or switched-to)
-            // slot. Force recovery regardless of mtime.
-            let slot_idx = self.focused_slot_idx();
-            let swap_path_exists = self.slots[slot_idx]
-                .swap_path
-                .as_ref()
-                .is_some_and(|p| p.exists());
-            if !swap_path_exists {
-                self.bus.info(format!("No swap file found for {path}"));
-                return;
-            }
-            let pending = self.force_recovery_on_open(slot_idx);
-            if !pending {
-                self.bus.info(format!("No swap file found for {path}"));
-            }
-        }
-    }
+    // ── Swap lifecycle lives in swap_owner.rs ────────────────────────────────
 
     /// Apply a bundled colorscheme by name, swapping the WHOLE [`AppTheme`] —
     /// UI chrome (`self.theme.ui`) AND the syntax layer — then reinstalling the
@@ -1899,251 +1504,6 @@ impl App {
     /// `:set background=` and `:colorscheme`.
     pub(crate) fn apply_colorscheme(&mut self, name: &str) {
         self.apply_named_theme(name);
-    }
-
-    /// Check whether opening `slot_idx` (which has just been loaded) requires
-    /// a recovery prompt.  If a swap file newer than the on-disk content exists,
-    /// sets `self.pending_recovery` and returns `true` (caller should not show
-    /// normal "N lines" message).  Returns `false` when no recovery is needed.
-    ///
-    /// Stale swaps (older than the on-disk file) are deleted silently.
-    ///
-    /// When `force` is `true` the stale-delete branch is skipped — the user
-    /// explicitly asked for recovery (`:recover`) regardless of mtime.
-    pub(crate) fn check_recovery_on_open(&mut self, slot_idx: usize) -> bool {
-        self.check_recovery_on_open_inner(slot_idx, false)
-    }
-
-    /// Force-recovery variant of [`check_recovery_on_open`]: bypasses the
-    /// mtime-newer gate so the recovery prompt appears even when the on-disk
-    /// file looks newer than the swap (used by `:recover`).
-    pub(crate) fn force_recovery_on_open(&mut self, slot_idx: usize) -> bool {
-        self.check_recovery_on_open_inner(slot_idx, true)
-    }
-
-    fn check_recovery_on_open_inner(&mut self, slot_idx: usize, force: bool) -> bool {
-        let filename = match self.slots[slot_idx].filename.as_ref() {
-            Some(p) => p.clone(),
-            None => return false,
-        };
-        let swap_path = match self.slots[slot_idx].swap_path.as_ref() {
-            Some(p) => p.clone(),
-            None => return false,
-        };
-        if !swap_path.exists() {
-            return false;
-        }
-        // ONE exclusive lock across the whole read → decide → act. Everything
-        // below decides from bytes read at the top (writer pid, write time) and
-        // then acts on the file — `remove_swap` for a stale swap. Without a lock
-        // spanning both halves another instance can write a *fresh* swap in the
-        // gap and have it deleted here, destroying its record of unsaved work.
-        //
-        // Exclusive from the start, not shared-then-upgrade: the sequence may
-        // write and the lock has no upgrade path. The inner `read_swap_full`
-        // (shared) and `remove_swap` (exclusive) re-enter this guard on the same
-        // thread and are satisfied by it.
-        //
-        // A lock failure (I/O on the sidecar) degrades to "no recovery", the
-        // same fail-safe every other error in this function takes.
-        hjkl_fs::with_lock_exclusive(&swap_path, || {
-            Ok(self.check_recovery_locked(slot_idx, force, &filename, &swap_path))
-        })
-        .unwrap_or(false)
-    }
-
-    /// The read → decide → act body of [`check_recovery_on_open_inner`], run
-    /// with `swap_path`'s exclusive lock held by the caller. Split out only so
-    /// the lock scope is a single obvious expression; it must not be called
-    /// without that lock.
-    fn check_recovery_locked(
-        &mut self,
-        slot_idx: usize,
-        force: bool,
-        filename: &std::path::Path,
-        swap_path: &std::path::Path,
-    ) -> bool {
-        use hjkl_app::swap;
-
-        let (header, body, undo) = match swap::read_swap_full(swap_path) {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::debug!(%e, "failed to read swap on open");
-                return false;
-            }
-        };
-
-        // PID-lock check: if another LIVE process wrote this swap, open the
-        // buffer READ-ONLY (vim's "[O]pen Read-Only" for a locked swap). This
-        // is uniform across single-file, multi-file, and `:e` opens: the file
-        // the user requested stays visible but can't be `:w`-saved over the
-        // owning instance. The slot's swap_path is cleared so this process
-        // never overwrites the owner's swap. We do NOT remove the slot —
-        // dropping an explicitly-requested file (e.g. `hjkl a b c`) would be
-        // surprising, and a sole buffer can't be removed at all.
-        let our_pid = std::process::id();
-        if header.writer_pid != our_pid && swap::pid_is_alive(header.writer_pid) {
-            let name = filename.display().to_string();
-            let pid = header.writer_pid;
-            self.slots[slot_idx].settings_mut().readonly = true;
-            for wid in self.windows_for_slot(slot_idx) {
-                if let Some(ed) = self.window_editors.get_mut(&wid) {
-                    ed.settings_mut().readonly = true;
-                }
-            }
-            self.slots[slot_idx].swap_path = None;
-            self.bus.error(format!(
-                "E325: \"{name}\" is already open in another hjkl (pid {pid}) — opened read-only"
-            ));
-            return false;
-        }
-
-        // Determine file mtime.
-        let file_mtime_ms = std::fs::metadata(filename)
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| {
-                t.duration_since(std::time::SystemTime::UNIX_EPOCH)
-                    .ok()
-                    .map(|d| d.as_millis() as u64)
-            })
-            .unwrap_or(0);
-        if !force && header.write_time_unix_ms <= file_mtime_ms {
-            // Swap is stale (on-disk is newer). Delete silently — safe because
-            // the caller's lock has held since `header` was read, so no other
-            // instance has written a newer swap here in the meantime.
-            self.delete_slot_swap(slot_idx);
-            return false;
-        }
-        // Swap is newer than disk (or forced) → prompt for recovery.
-        let written_ago = format_swap_age(header.write_time_unix_ms);
-        self.offer_recovery(super::PendingRecovery {
-            header,
-            body,
-            undo,
-            buffer_id: self.slots[slot_idx].buffer_id,
-            written_ago,
-        });
-        true
-    }
-
-    /// Install the recovered swap `body` into slot `slot_idx` and restore the
-    /// cursor. Used by the recovery-prompt `y` path.
-    ///
-    /// MUST signal a full content reset (not an incremental edit): the slot's
-    /// syntax tree was parsed against the on-disk content during `build_slot`,
-    /// so swapping in the swap body wholesale requires a fresh `parse_initial`.
-    /// A raw `BufferEdit::replace_all` only emits an incremental ContentEdit,
-    /// which drifts the retained tree against the new bytes → broken
-    /// highlighting (#185). `Editor::set_content` sets `pending_content_reset`,
-    /// which `sync_after_engine_mutation` routes to `syntax.reset`.
-    pub(crate) fn recover_install_content(
-        &mut self,
-        slot_idx: usize,
-        body: &str,
-        row: usize,
-        col: usize,
-        undo: Option<&hjkl_app::swap::SwapUndo>,
-    ) {
-        // Strip trailing newline — the engine's content format omits it.
-        let stripped = body.strip_suffix('\n').unwrap_or(body);
-        self.slots[slot_idx].set_content(stripped);
-        // Persist the cursor on the slot's own `View` too (#151 Stage 2b) —
-        // the source `make_view_editor` reads from for any window opened on
-        // this slot LATER (e.g. a background CLI-arg slot not yet switched
-        // to). Windows showing it RIGHT NOW are updated explicitly below.
-        {
-            let clamped = self.slots[slot_idx]
-                .buffer()
-                .clamp_position(hjkl_buffer::Position::new(row, col));
-            self.slots[slot_idx].buffer_mut().set_cursor(clamped);
-        }
-        // Land the recovered cursor on every window editor showing the slot
-        // (#151 View) — the shared-content swap doesn't move their cursors.
-        let recover_wins: Vec<usize> = self
-            .windows
-            .iter()
-            .enumerate()
-            .filter_map(|(id, w)| w.as_ref().filter(|w| w.slot == slot_idx).map(|_| id))
-            .collect();
-        for id in recover_wins {
-            if let Some(e) = self.window_editors.get_mut(&id) {
-                e.jump_cursor(row, col);
-            }
-        }
-        // Restore the undo tree if the swap carried one (v3). MUST run
-        // after `set_content` (which resets undo to a single node). Fail-safe:
-        // `install_recovered_undo_tree` re-verifies the tree materializes to the
-        // recovered content and its current `seq` matches, leaving the fresh
-        // single-node tree — content-only recovery — on any inconsistency.
-        if let Some(u) = undo {
-            self.slots[slot_idx]
-                .buffer()
-                .install_recovered_undo_tree(&u.tree, u.current_seq);
-        }
-        self.slots[slot_idx].mark_unsaved();
-    }
-
-    /// Handle a keypress while the recovery prompt is active.
-    ///
-    /// - `y` → load the swap body into the buffer, mark dirty, keep swap.
-    /// - `N` / Esc → load the file fresh (already loaded in slot), dismiss prompt.
-    /// - `q` → clear the slot content entirely (abort open).
-    pub(crate) fn handle_recovery_key(&mut self, key: ttyr::event::KeyEvent) -> bool {
-        use ttyr::event::KeyCode;
-        let Some(pr) = self.pending_recovery.as_ref() else {
-            return false;
-        };
-        let Some(slot_idx) = self.slot_of(pr.buffer_id) else {
-            self.next_recovery();
-            return true;
-        };
-        match key.key {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let body = pr.body.clone();
-                let (row, col) = pr.header.cursor;
-                let undo = pr.undo.clone();
-                self.recover_install_content(
-                    slot_idx,
-                    &body,
-                    row as usize,
-                    col as usize,
-                    undo.as_ref(),
-                );
-                self.bus.info("Recovered from swap file. Use :w to save.");
-                self.sync_after_engine_mutation();
-                self.next_recovery();
-            }
-            KeyCode::Char('q') | KeyCode::Char('Q') => {
-                // The mouse works under the prompt, so the buffer can have
-                // been edited: never drop unsaved text.
-                if self.is_dirty(slot_idx) {
-                    self.bus
-                        .error("E37: No write since last change; buffer kept");
-                    // Unanswered no more, so its writes are allowed again, and
-                    // must not land on the declined swap.
-                    self.next_recovery();
-                    if self.swapfile_enabled {
-                        self.swap_aside(slot_idx);
-                    }
-                } else {
-                    // The swap stays for a later open.
-                    self.remove_slot(slot_idx);
-                    self.reconcile_window_editors();
-                    self.bus.info("Aborted file open.");
-                    self.next_recovery();
-                }
-            }
-            // N, n, Esc → load file fresh (slot already loaded; just dismiss).
-            KeyCode::Char('N') | KeyCode::Char('n') | KeyCode::Esc => {
-                self.bus.info("Swap ignored; loaded from disk.");
-                self.next_recovery();
-            }
-            _ => {
-                // Consume unknown keys — stay in prompt.
-            }
-        }
-        true
     }
 
     /// Handle a keypress while the dirty-buffer disk-change prompt is active (#241).
@@ -2917,7 +2277,18 @@ impl App {
 
         // Sync viewport for the new tab's editor.
         self.sync_viewport_to_editor();
-        self.bus.info("tabnew");
+        let outcome = if !arg.is_empty() {
+            self.check_and_arm_opened_slot(new_slot_idx)
+        } else {
+            super::swap_owner::RecoveryOutcome::None
+        };
+        if !matches!(
+            outcome,
+            super::swap_owner::RecoveryOutcome::Prompted
+                | super::swap_owner::RecoveryOutcome::LiveLocked
+        ) {
+            self.bus.info("tabnew");
+        }
     }
 
     /// `:tabnext` / `:tabn` — cycle to the next tab (wraps).
@@ -3451,23 +2822,4 @@ fn summarize_capabilities(caps: &serde_json::Value) -> String {
         }
     }
     out.join(", ")
-}
-
-/// Format milliseconds-since-epoch delta as a human-readable relative time.
-fn format_swap_age(write_time_unix_ms: u64) -> String {
-    use std::time::{
-        SystemTime,
-        UNIX_EPOCH,
-    };
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(write_time_unix_ms, |d| d.as_millis() as u64);
-    let delta_secs = now_ms.saturating_sub(write_time_unix_ms) / 1000;
-    if delta_secs < 60 {
-        format!("{delta_secs}s ago")
-    } else if delta_secs < 3600 {
-        format!("{}m ago", delta_secs / 60)
-    } else {
-        format!("{}h ago", delta_secs / 3600)
-    }
 }

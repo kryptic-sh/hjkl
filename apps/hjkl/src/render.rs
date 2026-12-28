@@ -2720,8 +2720,13 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
     // While pending_recovery is Some, show the recovery prompt in the status
     // line (mirrors the confirm-substitute pattern).
     if let Some(pr) = app.pending_recovery.as_ref() {
+        let name = std::path::Path::new(&pr.header.canonical_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or("[No Name]");
         let content = format!(
-            "E325: swap file found (written {} ago). Recover? [y/N/q]",
+            "E325: swap file found for {name} (written {} ago). Recover? [y/N/q]",
             pr.written_ago
         );
         let padded = format!("{content:<width$}", width = width as usize);

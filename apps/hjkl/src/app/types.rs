@@ -310,6 +310,60 @@ pub struct CommitCtx {
     pub msg_file: PathBuf,
 }
 
+/// Who owns a [`BufferSlot`]'s swap file on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SwapOwnership {
+    /// No swap file is currently claimed by this slot.
+    #[default]
+    None,
+    /// Slot owns the file's canonical swap (`<swap_root>/<hash>.swp`).
+    Named { canonical: PathBuf, path: PathBuf },
+    /// Slot owns a session-private scratch swap (`scratch_<pid>_<bufid>.swp`).
+    Scratch { path: PathBuf },
+}
+
+impl SwapOwnership {
+    /// Path to the owned swap file, if any.
+    pub fn path(&self) -> Option<&PathBuf> {
+        match self {
+            Self::None => None,
+            Self::Named { path, .. } | Self::Scratch { path } => Some(path),
+        }
+    }
+
+    /// `true` when this slot owns a scratch swap.
+    #[cfg(test)]
+    pub fn is_scratch(&self) -> bool {
+        matches!(self, Self::Scratch { .. })
+    }
+
+    /// `true` when no swap is currently owned.
+    pub fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+}
+
+/// Swap-file ownership and flush tracking for a [`BufferSlot`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SwapState {
+    /// Currently owned swap file, if any.
+    pub ownership: SwapOwnership,
+    /// `dirty_gen` of the last attempted swap flush (both `Ok` and `Err`),
+    /// so a failed write never busy-spins the event loop.
+    pub last_flushed_gen: Option<u64>,
+    /// Swap path for this buffer's file whose recovery was declined (`q`/`N`
+    /// or non-interactive open) or left intact, so `:w` / idle / exit never
+    /// overwrite or delete it.
+    pub declined_file_swap: Option<PathBuf>,
+}
+
+impl SwapState {
+    /// Path to the currently owned swap file, if any.
+    pub fn path(&self) -> Option<&PathBuf> {
+        self.ownership.path()
+    }
+}
+
 /// What a [`BufferSlot`] *is* — this editor's `buftype` (#63 Phase 4).
 ///
 /// Everything that is not [`BufKind::Normal`] is a programmatic scratch
@@ -445,13 +499,8 @@ pub struct BufferSlot {
     /// What the UI shows of the file and what decides one-shot warnings. No
     /// save goes by it: see [`Self::on_disk`].
     pub disk_state: DiskState,
-    /// Path to the swap file for this slot, if one has been computed.
-    /// `None` for scratch buffers (no filename) or before first write.
-    pub swap_path: Option<std::path::PathBuf>,
-    /// `dirty_gen` of the buffer the last time the swap file was written.
-    /// `None` = never written.  Used to skip redundant writes when the
-    /// buffer has not changed since the last swap flush.
-    pub last_swap_dirty_gen: Option<u64>,
+    /// Who owns this slot's swap file on disk, plus flush/decline state.
+    pub(crate) swap: SwapState,
     /// `dirty_gen` at which auto-folds (from `foldmethod=expr`) were last
     /// applied to the buffer. `None` = never applied.
     /// Used to skip re-extraction when the tree hasn't changed since the
@@ -544,12 +593,42 @@ impl BufferSlot {
             differs_cache: Cell::new(None),
             disk: None,
             disk_state: DiskState::Synced,
-            swap_path: None,
-            last_swap_dirty_gen: None,
+            swap: SwapState::default(),
             last_fold_dirty_gen: None,
             git_repo_present: None,
             commit_ctx: None,
         }
+    }
+
+    /// Path to the currently owned swap file, if any.
+    #[cfg(test)]
+    pub(crate) fn swap_path(&self) -> Option<&PathBuf> {
+        self.swap.path()
+    }
+
+    /// Override the slot's swap ownership in tests that inject a custom swap
+    /// path in a tempdir.
+    #[cfg(test)]
+    pub(crate) fn set_test_swap_path(&mut self, path: Option<PathBuf>) {
+        self.swap.ownership = match path {
+            None => SwapOwnership::None,
+            Some(p) => {
+                let is_scratch_name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("scratch_"));
+                if is_scratch_name || self.filename.is_none() {
+                    SwapOwnership::Scratch { path: p }
+                } else {
+                    let canonical = self
+                        .filename
+                        .as_deref()
+                        .map(super::swap_owner::canonical_swap_target)
+                        .unwrap_or_default();
+                    SwapOwnership::Named { canonical, path: p }
+                }
+            }
+        };
     }
 
     /// `true` when this slot backs an explorer window (#55).
@@ -774,8 +853,9 @@ mod tests {
         assert_eq!(slot.saved.map(|saved| saved.text), Some(View::new().rope()));
         assert_eq!(slot.disk, None);
         assert_eq!(slot.disk_state, DiskState::Synced);
-        assert_eq!(slot.swap_path, None);
-        assert_eq!(slot.last_swap_dirty_gen, None);
+        assert_eq!(slot.swap.ownership, SwapOwnership::None);
+        assert_eq!(slot.swap.last_flushed_gen, None);
+        assert_eq!(slot.swap.declined_file_swap, None);
         assert_eq!(slot.last_fold_dirty_gen, None);
         assert_eq!(slot.git_repo_present, None);
         assert!(slot.commit_ctx.is_none());
@@ -796,6 +876,6 @@ mod tests {
         assert_eq!(slot.filename, Some(PathBuf::from("/tmp/x.rs")));
         assert!(!slot.is_new_file);
         assert_eq!(slot.disk_state, DiskState::Synced);
-        assert_eq!(slot.swap_path, None);
+        assert_eq!(slot.swap_path(), None);
     }
 }

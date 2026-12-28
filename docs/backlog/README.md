@@ -30,8 +30,6 @@ deletes its file and its line.
 
 ## Next
 
-- [Swap files have no single owner](swap-ownership.md)
-
 ## Editor and vim behaviour
 
 - [Colour depth for the editor, on `capr`](colour-depth-capr.md)

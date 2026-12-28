@@ -52,8 +52,17 @@ fn window_count(app: &App) -> usize {
 fn a_failed_write_stops_wqall_bang_from_quitting_and_keeps_the_swap() {
     let (mut app, dir, a, b) = two_changed();
     let swap = dir.path().join("a.swp");
-    std::fs::write(&swap, "swap").unwrap();
-    app.slots[0].swap_path = Some(swap.clone());
+    let header = hjkl_app::swap::SwapHeader {
+        magic: hjkl_app::swap::SwapHeader::MAGIC,
+        version: hjkl_app::swap::SwapHeader::VERSION,
+        canonical_path: a.display().to_string(),
+        file_mtime_unix_ms: 0,
+        write_time_unix_ms: hjkl_app::swap::now_unix_ms(),
+        cursor: (0, 0),
+        writer_pid: std::process::id(),
+    };
+    hjkl_app::swap::write_swap(&swap, &header, &ropey::Rope::from_str("swap")).unwrap();
+    app.slots[0].set_test_swap_path(Some(swap.clone()));
     block_writes(&a);
 
     app.dispatch_ex("wqa!");

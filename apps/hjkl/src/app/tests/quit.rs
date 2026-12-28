@@ -66,7 +66,7 @@ fn plant_swap(app: &mut App, dir: &TempDir, idx: usize, body: &str) -> std::path
         writer_pid: std::process::id(),
     };
     swap::write_swap(&swap_path, &header, &ropey::Rope::from_str(body)).unwrap();
-    app.slots[idx].swap_path = Some(swap_path.clone());
+    app.slots[idx].set_test_swap_path(Some(swap_path.clone()));
     assert!(app.check_recovery_on_open(idx));
     swap_path
 }
@@ -118,8 +118,17 @@ fn ctrl_w_q_in_the_last_window_refuses_to_drop_unsaved_changes() {
     let (mut app, dir) = app_on_a();
     edit_focused(&mut app);
     let swap = dir.path().join("a.swp");
-    std::fs::write(&swap, "swap").unwrap();
-    app.slots[0].swap_path = Some(swap.clone());
+    let header = hjkl_app::swap::SwapHeader {
+        magic: hjkl_app::swap::SwapHeader::MAGIC,
+        version: hjkl_app::swap::SwapHeader::VERSION,
+        canonical_path: String::new(),
+        file_mtime_unix_ms: 0,
+        write_time_unix_ms: hjkl_app::swap::now_unix_ms(),
+        cursor: (0, 0),
+        writer_pid: std::process::id(),
+    };
+    hjkl_app::swap::write_swap(&swap, &header, &ropey::Rope::from_str("swap")).unwrap();
+    app.slots[0].set_test_swap_path(Some(swap.clone()));
 
     ctrl_w_q(&mut app);
 
@@ -405,8 +414,17 @@ fn a_forced_quit_gives_up_the_swap_and_any_other_exit_keeps_it() {
         let (mut app, dir) = app_on_a();
         edit_focused(&mut app);
         let swap = dir.path().join("a.swp");
-        std::fs::write(&swap, "swap").unwrap();
-        app.slots[0].swap_path = Some(swap.clone());
+        let header = hjkl_app::swap::SwapHeader {
+            magic: hjkl_app::swap::SwapHeader::MAGIC,
+            version: hjkl_app::swap::SwapHeader::VERSION,
+            canonical_path: String::new(),
+            file_mtime_unix_ms: 0,
+            write_time_unix_ms: hjkl_app::swap::now_unix_ms(),
+            cursor: (0, 0),
+            writer_pid: std::process::id(),
+        };
+        hjkl_app::swap::write_swap(&swap, &header, &ropey::Rope::from_str("swap")).unwrap();
+        app.slots[0].set_test_swap_path(Some(swap.clone()));
 
         keys(&mut app, command);
         app.cleanup_swaps_on_exit();
@@ -584,7 +602,7 @@ fn a_buffer_kept_at_the_recovery_prompt_leaves_the_swap_alone_and_keeps_its_own(
     app.write_swap_for_slot(0);
 
     assert_eq!(swap_body(&declined), "swapped");
-    let own = app.slots[0].swap_path.clone().unwrap();
+    let own = app.slots[0].swap_path().cloned().unwrap();
     assert_ne!(own, declined);
     assert_eq!(swap_body(&own), "+a");
     // The next start finds it among the unnamed buffers to recover.

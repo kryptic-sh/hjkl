@@ -57,8 +57,7 @@ impl App {
         // Given up, not deleted: a caller that wants the file gone has removed
         // it, and otherwise it may hold the only copy of unsaved text. The next
         // write must not land on it.
-        slot.swap_path = None;
-        slot.last_swap_dirty_gen = None;
+        slot.swap = super::types::SwapState::default();
         slot.snapshot_saved();
     }
 
@@ -332,9 +331,7 @@ impl App {
         // orphan scan never reaps it, and the slot is gone so cleanup_swaps_on_exit
         // can't either — leaving it makes a later open of the same file surface a
         // spurious recovery prompt. A swap still to be asked about stays.
-        if self.delete_slot_swap(idx) {
-            self.slots[idx].swap_path = None;
-        }
+        self.release_slot_swap_on_close(idx);
         let name = self.slots[idx]
             .filename
             .as_ref()
@@ -434,8 +431,16 @@ impl App {
 
     /// Set the filename for the slot with `buffer_id == id`.
     pub(crate) fn nvim_set_buffer_name(&mut self, id: u64, name: &str) {
-        if let Some(slot) = self.slots.iter_mut().find(|s| s.buffer_id == id) {
-            slot.filename = (!name.is_empty()).then(|| PathBuf::from(name));
+        let Some(idx) = self.slots.iter().position(|s| s.buffer_id == id) else {
+            return;
+        };
+        let new_path = (!name.is_empty()).then(|| PathBuf::from(name));
+        self.slots[idx].filename.clone_from(&new_path);
+        self.slots[idx].git_repo_present = None;
+        if let Some(p) = new_path {
+            self.swap_on_rename(idx, &p);
+        } else {
+            self.release_named_swap_on_unname(idx);
         }
     }
 

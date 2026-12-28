@@ -185,7 +185,7 @@ fn build_app(first_file: Option<PathBuf>) -> anyhow::Result<crate::app::App> {
     const HEADLESS_TERMINAL_H: u16 = 24;
     let buf_h = HEADLESS_TERMINAL_H.saturating_sub(STATUS_LINE_HEIGHT);
 
-    let mut app = crate::app::App::new(first_file, false, None, None)?;
+    let mut app = crate::app::App::new_non_interactive(first_file)?;
     {
         // Set the initial window editor's viewport (created by App::new's
         // reconcile_window_editors() call above). `make_view_editor` (#151
@@ -6135,6 +6135,60 @@ mod tests {
         assert!(
             app.lsp.is_none(),
             "run_with_io must call app.shutdown() on the should_quit exit path too"
+        );
+    }
+
+    #[test]
+    fn non_interactive_nvim_api_keeps_dead_swap_intact_and_recovers_via_ex_recover() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("api_recover.txt");
+        std::fs::write(&file_path, "on disk\n").unwrap();
+        let canonical = std::fs::canonicalize(&file_path).unwrap();
+
+        let mut app = build_app(None).unwrap();
+        assert!(app.non_interactive);
+        app.swap_root = hjkl_app::swap::SwapRoot::At(dir.path().join("swap"));
+
+        let swap_path = hjkl_app::swap::swap_path_in(&app.swap_root, &canonical).unwrap();
+        let header = hjkl_app::swap::SwapHeader {
+            magic: hjkl_app::swap::SwapHeader::MAGIC,
+            version: hjkl_app::swap::SwapHeader::VERSION,
+            canonical_path: canonical.to_string_lossy().into_owned(),
+            file_mtime_unix_ms: 0,
+            write_time_unix_ms: hjkl_app::swap::now_unix_ms() + 10_000,
+            cursor: (0, 2),
+            writer_pid: 999_999_999,
+        };
+        hjkl_app::swap::write_swap(
+            &swap_path,
+            &header,
+            &ropey::Rope::from_str("recovered via api"),
+        )
+        .unwrap();
+
+        app.dispatch_ex(&format!("e {}", file_path.display()));
+
+        assert!(
+            app.pending_recovery.is_none(),
+            "non-interactive mode must not set an unanswerable pending_recovery"
+        );
+        assert_eq!(
+            hjkl_app::swap::read_swap(&swap_path).unwrap().1,
+            "recovered via api",
+            "declined swap must remain intact on disk"
+        );
+        let msgs: Vec<&str> = app.bus.history().map(|h| h.body.as_str()).collect();
+        assert!(
+            msgs.iter().any(|m| m.contains("E325")),
+            "E325 warning must be emitted; got: {msgs:?}"
+        );
+
+        // Explicit `:recover` in `--nvim-api` applies recovery directly.
+        app.dispatch_ex("recover");
+        assert!(app.pending_recovery.is_none());
+        assert_eq!(
+            *app.active_editor().buffer().content_joined(),
+            "recovered via api"
         );
     }
 }

@@ -23,26 +23,6 @@ impl App {
         }
     }
 
-    /// Give the buffer in slot `idx` a swap of its own, leaving the one it had
-    /// for a later open of its file. The new one is a scratch swap, so the next
-    /// start after a crash recovers it as an unnamed buffer.
-    pub(crate) fn swap_aside(&mut self, idx: usize) {
-        let buffer_id = self.slots[idx].buffer_id;
-        let pid = std::process::id();
-        match hjkl_app::swap::scratch_swap_path_in(&self.swap_root, pid, buffer_id) {
-            Ok(path) => {
-                self.slots[idx].swap_path = Some(path);
-                self.slots[idx].last_swap_dirty_gen = None;
-                self.write_swap_for_slot(idx);
-            }
-            Err(e) => {
-                // No swap is better than writing over the declined one.
-                self.slots[idx].swap_path = None;
-                self.bus.warn(format!("no swap file for this buffer: {e}"));
-            }
-        }
-    }
-
     /// Whether the swap of buffer `buffer_id` still holds an unanswered
     /// recovery, which nothing may overwrite or delete.
     pub(crate) fn has_pending_recovery(&self, buffer_id: u64) -> bool {

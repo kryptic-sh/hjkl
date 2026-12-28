@@ -1398,6 +1398,7 @@ impl App {
             match self.open_new_slot(tp.clone()) {
                 Ok(idx) => {
                     self.switch_to(idx);
+                    self.check_and_arm_opened_slot(idx);
                 }
                 Err(e) => {
                     self.bus.error(format!("LSP goto: {e}"));
@@ -2251,7 +2252,11 @@ impl App {
                 });
                 match existing {
                     Some(idx) => idx,
-                    None => self.open_new_slot(tp.clone())?,
+                    None => {
+                        let idx = self.open_new_slot(tp.clone())?;
+                        self.check_and_arm_opened_slot(idx);
+                        idx
+                    }
                 }
             } else {
                 return Err(format!("non-file URI: {url}"));

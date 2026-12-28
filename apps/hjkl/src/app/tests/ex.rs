@@ -383,10 +383,19 @@ fn bdelete_removes_closed_buffers_swap() {
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display()));
 
-    // Inject a real swap file for the active (b) slot.
+    // Inject a real owned swap file for the active (b) slot.
     let swap_b = std::env::temp_dir().join("hjkl_bd_swap_b.swp");
-    std::fs::write(&swap_b, b"x").unwrap();
-    app.active_mut().swap_path = Some(swap_b.clone());
+    let header = hjkl_app::swap::SwapHeader {
+        magic: hjkl_app::swap::SwapHeader::MAGIC,
+        version: hjkl_app::swap::SwapHeader::VERSION,
+        canonical_path: path_b.display().to_string(),
+        file_mtime_unix_ms: 0,
+        write_time_unix_ms: hjkl_app::swap::now_unix_ms(),
+        cursor: (0, 0),
+        writer_pid: std::process::id(),
+    };
+    hjkl_app::swap::write_swap(&swap_b, &header, &ropey::Rope::from_str("b\n")).unwrap();
+    app.active_mut().set_test_swap_path(Some(swap_b.clone()));
     assert!(swap_b.exists(), "swap must exist before bdelete");
 
     app.dispatch_ex("bd");
@@ -500,10 +509,19 @@ fn bwipe_removes_closed_buffers_swap() {
     let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", path_b.display()));
 
-    // Inject a real swap file for the active (b) slot.
+    // Inject a real owned swap file for the active (b) slot.
     let swap_b = std::env::temp_dir().join("hjkl_bw_swap_b.swp");
-    std::fs::write(&swap_b, b"x").unwrap();
-    app.active_mut().swap_path = Some(swap_b.clone());
+    let header = hjkl_app::swap::SwapHeader {
+        magic: hjkl_app::swap::SwapHeader::MAGIC,
+        version: hjkl_app::swap::SwapHeader::VERSION,
+        canonical_path: path_b.display().to_string(),
+        file_mtime_unix_ms: 0,
+        write_time_unix_ms: hjkl_app::swap::now_unix_ms(),
+        cursor: (0, 0),
+        writer_pid: std::process::id(),
+    };
+    hjkl_app::swap::write_swap(&swap_b, &header, &ropey::Rope::from_str("b\n")).unwrap();
+    app.active_mut().set_test_swap_path(Some(swap_b.clone()));
     assert!(swap_b.exists(), "swap must exist before bwipe");
 
     app.dispatch_ex("bw");
@@ -970,7 +988,7 @@ fn write_swap_skips_special_slots() {
     hjkl_engine::BufferEdit::replace_all(&mut app.slots[qf_idx].view, "quickfix content");
     app.write_swap_for_slot(qf_idx);
     assert!(
-        app.slots[qf_idx].swap_path.is_none(),
+        app.slots[qf_idx].swap_path().is_none(),
         "special slot must not get a swap path"
     );
 }
@@ -2471,36 +2489,48 @@ fn colon_vertical_resize_via_host_registry() {
 
 // ── Swap file / crash-recovery tests (issue #185) ─────────────────────────
 
-/// `:w` must delete the swap file after a successful save.
-/// Uses an injected swap_path to avoid mutating XDG env vars in parallel tests.
+/// `:w` must update the file's named swap on disk (keeping the PID lock live)
+/// and remove any prior scratch/old swap path.
 #[test]
 fn colon_write_removes_swap_file() {
     let td = tempfile::tempdir().unwrap();
     let file_path = td.path().join("test_write_swap.txt");
     std::fs::write(&file_path, "hello\n").unwrap();
 
-    let mut app = App::new(Some(file_path), false, None, None).unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.swap_root = hjkl_app::swap::SwapRoot::At(td.path().join("swap"));
+    app.dispatch_ex(&format!("e {}", file_path.display()));
     app.pending_recovery = None;
 
-    // Inject a swap path directly into the slot.
-    let swap_path = td.path().join("test_write_swap.swp");
-    app.active_mut().swap_path = Some(swap_path.clone());
-
-    // Seed some dirty content so dirty_gen advances.
+    // Seed some dirty content and flush to an old scratch-style swap path.
+    let old_swap = td.path().join("scratch_old.swp");
+    app.active_mut().set_test_swap_path(Some(old_swap.clone()));
     seed_buffer(&mut app, "changed content");
     edit_focused(&mut app);
 
-    // Force-write swap.
     let idx = app.focused_slot_idx();
     app.write_swap_for_slot(idx);
     assert!(
-        swap_path.exists(),
-        "swap file must exist after write_swap_for_slot"
+        old_swap.exists(),
+        "old swap file must exist after write_swap_for_slot"
     );
 
-    // Now save the file — should delete the swap.
+    // Now save the file — old swap is removed and the file's named swap is written.
     app.dispatch_ex("write");
-    assert!(!swap_path.exists(), "swap file must be deleted after :w");
+    assert!(!old_swap.exists(), "old swap file must be deleted after :w");
+    let named_swap = app
+        .active()
+        .swap_path()
+        .cloned()
+        .expect("named swap must remain armed after :w");
+    assert!(
+        named_swap.exists(),
+        "named swap must stay on disk for PID lock after :w"
+    );
+    assert_eq!(
+        hjkl_app::swap::read_swap(&named_swap).unwrap().1,
+        "changed content"
+    );
 }
 
 /// `:preserve` must write the swap immediately.
@@ -2515,7 +2545,7 @@ fn colon_preserve_writes_swap() {
 
     // Inject a swap path directly into the slot.
     let swap_path = td.path().join("test_preserve_swap.swp");
-    app.active_mut().swap_path = Some(swap_path.clone());
+    app.active_mut().set_test_swap_path(Some(swap_path.clone()));
 
     seed_buffer(&mut app, "modified content");
     edit_focused(&mut app);
@@ -2569,7 +2599,7 @@ fn open_file_with_newer_swap_enters_recovery_state() {
     // Clear any pending_recovery from App::new, then inject our swap path
     // directly and re-check.
     app.pending_recovery = None;
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
     let idx = app.focused_slot_idx();
     let recovery_needed = app.check_recovery_on_open(idx);
     assert!(
@@ -2614,7 +2644,7 @@ fn recovery_y_loads_swap_body() {
 
     let mut app = App::new(Some(file_path), false, None, None).unwrap();
     app.pending_recovery = None;
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
     let idx = app.focused_slot_idx();
     app.check_recovery_on_open(idx);
     assert!(app.pending_recovery.is_some(), "must be in recovery state");
@@ -2669,7 +2699,7 @@ fn recovery_q_on_sole_slot_aborts_with_message_and_resets_to_scratch() {
 
     let mut app = App::new(Some(file_path), false, None, None).unwrap();
     app.pending_recovery = None;
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
     let idx = app.focused_slot_idx();
     app.check_recovery_on_open(idx);
     assert!(app.pending_recovery.is_some(), "must be in recovery state");
@@ -2741,7 +2771,7 @@ fn recovery_y_resets_syntax_spans() {
 
     let mut app = App::new(Some(file_path), false, None, None).unwrap();
     app.pending_recovery = None;
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
 
     let idx = app.focused_slot_idx();
 
@@ -2805,7 +2835,7 @@ fn open_locked_file_refused_when_pid_alive() {
     let mut app = App::new(Some(file_path), false, None, None).unwrap();
     app.pending_recovery = None;
     let slot_count_before = app.slots.len();
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
     let idx = app.focused_slot_idx();
     let recovery = app.check_recovery_on_open(idx);
 
@@ -2869,7 +2899,7 @@ fn open_with_dead_pid_enters_recovery() {
 
     let mut app = App::new(Some(file_path), false, None, None).unwrap();
     app.pending_recovery = None;
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
     let idx = app.focused_slot_idx();
     let recovery = app.check_recovery_on_open(idx);
 
@@ -2923,7 +2953,7 @@ fn colon_recover_forces_prompt_even_when_file_newer() {
 
     let mut app = App::new(Some(file_path), false, None, None).unwrap();
     app.pending_recovery = None;
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
 
     // :recover (no arg) → must force recovery even though swap is "stale".
     app.dispatch_ex("recover");
@@ -2942,12 +2972,19 @@ fn colon_recover_no_swap_reports_not_found() {
     let file_path = td.path().join("no_swap.txt");
     std::fs::write(&file_path, "some content\n").unwrap();
 
-    let mut app = App::new(Some(file_path), false, None, None).unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.swap_root = hjkl_app::swap::SwapRoot::At(td.path().join("swap"));
+    app.dispatch_ex(&format!("e {}", file_path.display()));
     app.pending_recovery = None;
+
+    // Remove the armed lock swap so no swap exists anywhere for this file.
+    if let Some(armed) = app.active().swap_path().cloned() {
+        let _ = hjkl_app::swap::remove_swap(&armed);
+    }
 
     // Point swap_path at a non-existent file.
     let nonexistent_swap = td.path().join("no_swap.swp");
-    app.active_mut().swap_path = Some(nonexistent_swap);
+    app.active_mut().set_test_swap_path(Some(nonexistent_swap));
 
     app.dispatch_ex("recover");
 
@@ -2982,9 +3019,9 @@ fn open_writes_swap_immediately() {
 
     // Inject a swap path in the tempdir (controlled location).
     let swap_path = td.path().join("arm_on_open.swp");
-    app.active_mut().swap_path = Some(swap_path.clone());
-    // Reset last_swap_dirty_gen so arm_swap_on_open actually writes.
-    app.active_mut().last_swap_dirty_gen = None;
+    app.active_mut().set_test_swap_path(Some(swap_path.clone()));
+    // Reset last_flushed_gen so arm_swap_on_open actually writes.
+    app.active_mut().swap.last_flushed_gen = None;
 
     // The swap must NOT exist yet (we just set the path, haven't written it).
     assert!(
@@ -3015,7 +3052,7 @@ fn graceful_exit_removes_swap() {
 
     // Inject a swap path in the tempdir and write a real swap file.
     let swap_path = td.path().join("cleanup_exit.swp");
-    app.active_mut().swap_path = Some(swap_path.clone());
+    app.active_mut().set_test_swap_path(Some(swap_path.clone()));
     let idx = app.focused_slot_idx();
     // seed a dirty gen so write_swap_for_slot writes.
     seed_buffer(&mut app, "dirty content");
@@ -3033,7 +3070,7 @@ fn graceful_exit_removes_swap() {
         "swap file must be removed after cleanup_swaps_on_exit"
     );
     assert!(
-        app.active().swap_path.is_none(),
+        app.active().swap_path().is_none(),
         "swap_path must be None after cleanup_swaps_on_exit"
     );
 }
@@ -3079,7 +3116,7 @@ fn second_instance_refused_after_first_opens_unmodified() {
     // Second instance opens the file and injects the pre-existing swap.
     let mut app = App::new(Some(file_path), false, None, None).unwrap();
     app.pending_recovery = None;
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
     let idx = app.focused_slot_idx();
     let recovery = app.check_recovery_on_open(idx);
 
@@ -3134,7 +3171,7 @@ fn open_locked_sole_buffer_is_readonly() {
     app.pending_recovery = None;
     let idx = app.focused_slot_idx();
     assert_eq!(app.slots.len(), 1, "precondition: sole buffer");
-    app.active_mut().swap_path = Some(swap_path);
+    app.active_mut().set_test_swap_path(Some(swap_path));
 
     let recovery = app.check_recovery_on_open(idx);
     assert!(!recovery, "locked sole buffer must not enter recovery");
@@ -3143,7 +3180,7 @@ fn open_locked_sole_buffer_is_readonly() {
         "locked sole buffer must open read-only"
     );
     assert!(
-        app.active().swap_path.is_none(),
+        app.active().swap_path().is_none(),
         "read-only viewer must not own a swap path"
     );
 
@@ -3204,7 +3241,7 @@ fn locked_secondary_slot_is_readonly_not_removed() {
     // Open file2 as a second slot (mirrors CLI `hjkl file1 file2`).
     let idx2 = app.open_new_slot(file2).unwrap();
     assert_eq!(app.slots.len(), 2, "precondition: two slots");
-    app.slots[idx2].swap_path = Some(swap2);
+    app.slots[idx2].set_test_swap_path(Some(swap2));
 
     let recovery = app.check_recovery_on_open(idx2);
     assert!(!recovery, "locked secondary slot must not enter recovery");
@@ -3218,7 +3255,7 @@ fn locked_secondary_slot_is_readonly_not_removed() {
         "locked secondary slot must open read-only"
     );
     assert!(
-        app.slots[idx2].swap_path.is_none(),
+        app.slots[idx2].swap_path().is_none(),
         "locked read-only slot must not own a swap path"
     );
 }
@@ -3238,8 +3275,8 @@ fn scratch_buffer_writes_swap_when_dirty() {
     app.write_swap_for_slot(0);
 
     let swap_path = app.slots[0]
-        .swap_path
-        .clone()
+        .swap_path()
+        .cloned()
         .expect("swap_path must be Some after write for non-empty scratch");
     assert!(
         swap_path.starts_with(td.path()),
@@ -3271,7 +3308,7 @@ fn empty_scratch_buffer_writes_no_swap() {
     app.write_swap_for_slot(0);
 
     assert!(
-        app.slots[0].swap_path.is_none(),
+        app.slots[0].swap_path().is_none(),
         "empty scratch buffer must not get a swap_path (so nothing was written)"
     );
 }
@@ -3350,7 +3387,8 @@ fn idle_swap_sweep_writes_all_dirty_slots_not_just_focused() {
     // Slot 0 (path_a): inject a swap path, dirty it — then defocus by
     // opening path_b.
     let swap_path_a = td.path().join("sweep_a.swp");
-    app.active_mut().swap_path = Some(swap_path_a.clone());
+    app.active_mut()
+        .set_test_swap_path(Some(swap_path_a.clone()));
     seed_buffer(&mut app, "changed alpha");
     edit_focused(&mut app);
     assert_eq!(app.active_index(), 0);
@@ -3361,7 +3399,8 @@ fn idle_swap_sweep_writes_all_dirty_slots_not_just_focused() {
 
     // Slot 1 (path_b, focused): inject a swap path, dirty it too.
     let swap_path_b = td.path().join("sweep_b.swp");
-    app.active_mut().swap_path = Some(swap_path_b.clone());
+    app.active_mut()
+        .set_test_swap_path(Some(swap_path_b.clone()));
     seed_buffer(&mut app, "changed beta");
     edit_focused(&mut app);
 
