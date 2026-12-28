@@ -27,11 +27,14 @@ pub(crate) mod dot_repeat;
 pub(crate) mod entry;
 pub(crate) mod insert_bridges;
 pub(crate) mod insert_ops;
+pub(crate) mod join;
 pub(crate) mod jumplist;
 pub(crate) mod linewise;
 pub(crate) mod motion;
+pub(crate) mod number;
 pub(crate) mod op_motion;
 pub(crate) mod operator;
+pub(crate) mod paste;
 pub(crate) mod range_ops;
 pub(crate) mod sneak;
 pub(crate) mod state;
@@ -81,11 +84,22 @@ pub(crate) use dot_repeat::*;
 pub(crate) use entry::*;
 pub(crate) use insert_bridges::*;
 pub(crate) use insert_ops::*;
+pub(crate) use join::*;
 pub(crate) use jumplist::*;
 pub(crate) use linewise::*;
 pub(crate) use motion::*;
+#[expect(
+    unused_imports,
+    reason = "flat vim namespace; items also re-exported by `command` for public path compatibility"
+)]
+pub(crate) use number::*;
 pub(crate) use op_motion::*;
 pub(crate) use operator::*;
+#[expect(
+    unused_imports,
+    reason = "flat vim namespace; items also re-exported by `command` for public path compatibility"
+)]
+pub(crate) use paste::*;
 pub(crate) use range_ops::*;
 pub(crate) use sneak::*;
 pub(crate) use state::*;
@@ -97,6 +111,7 @@ pub(crate) use word_object::*;
 
 // The vim discipline's actual public API.
 pub use motion::parse_motion;
+pub use paste::MAX_PASTE_BYTES;
 pub use state::{
     MAX_COUNT,
     VimState,

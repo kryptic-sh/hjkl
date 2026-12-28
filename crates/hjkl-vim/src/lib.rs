@@ -26,7 +26,7 @@ pub use pending::{
 };
 /// The byte budget one `p` / `P` may insert. Public so a host can report the
 /// limit it just hit rather than restating the number.
-pub use vim::command::MAX_PASTE_BYTES;
+pub use vim::paste::MAX_PASTE_BYTES;
 /// The range a charwise Visual selection covers, for a host that runs the
 /// Visual operators itself: a selection ending on a line's NUL takes the line
 /// break, as vim's does.

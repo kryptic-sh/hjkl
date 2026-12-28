@@ -189,7 +189,7 @@ mod shared_registers_tests {
 
     /// #279 slice 4: the `linewise` flag on a `Slot` must travel with the
     /// shared register bank, not just the text — `do_paste`
-    /// (hjkl-vim/src/vim/command.rs) sources its linewise decision from the
+    /// (hjkl-vim/src/vim/paste.rs) sources its linewise decision from the
     /// selected register slot precisely so a whole-line yank in one window
     /// pastes linewise in a sibling window. This proves the shared `Arc`
     /// carries that bit, independent of the per-editor `yank_linewise` bool

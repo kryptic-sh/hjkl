@@ -265,7 +265,7 @@ pub struct Editor<
     /// investigation): it is transient scratch state saved/restored around a
     /// single operator (see `visual_ops.rs`, `text_object_ops.rs`), not the
     /// source of truth for paste. The actual paste decision (`do_paste` in
-    /// hjkl-vim/src/vim/command.rs) reads `linewise` off the *selected
+    /// hjkl-vim/src/vim/paste.rs) reads `linewise` off the *selected
     /// register slot* — which already lives in the shared `registers` Arc
     /// above — so a whole-line yank in one window correctly pastes linewise
     /// in a sibling window without this field needing to be shared too.

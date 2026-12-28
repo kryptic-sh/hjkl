@@ -7,7 +7,7 @@
 //! `linewise` flag) is already shared across windows via one `Arc<Mutex<_>>`
 //! (see slices 1-3, which did the same for global_marks / last_substitute /
 //! abbrevs). The standalone `Editor.yank_linewise` bool is a *different*,
-//! deliberately per-window field — `do_paste` in `hjkl-vim/src/vim/command.rs`
+//! deliberately per-window field — `do_paste` in `hjkl-vim/src/vim/paste.rs`
 //! reads `linewise` from the selected register *slot*, not from
 //! `vim.yank_linewise`, specifically so cross-window (and cross-buffer)
 //! paste carries the right layout. This test proves that wiring holds up
