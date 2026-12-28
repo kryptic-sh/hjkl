@@ -26,6 +26,7 @@ mod buffer_impl;
 mod cursor_move;
 mod discipline;
 mod editor;
+mod fold_providers;
 pub mod input;
 pub mod keymap_motion;
 pub mod motions;
