@@ -316,7 +316,7 @@ expected_mode = "normal"
 # so the linewise delete's "reached the last row" branch also ate the `\n`
 # terminating the preceding real line. Fixed by clamping the blank-run scan
 # to the buffer's real last content row, mirroring the same clamp this file's
-# `sentence_boundary` already applies (`hjkl-vim/src/vim/text_object.rs`).
+# `sentence_boundary` already applies (`hjkl-vim/src/vim/text_object/sentence.rs`).
 [[cases]]
 name = "b16_dip_from_blank_run_at_eof_leaves_preceding_paragraph"
 initial_buffer = "a\n\n\n\n"
