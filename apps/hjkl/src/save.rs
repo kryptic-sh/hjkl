@@ -461,7 +461,7 @@ mod eol_state_tests {
     ///
     /// Measured against nvim 0.12 (`nvim --clean --headless -c wq FILE`, and
     /// the same with `-c 'set nofixeol'`), NOT derived from hjkl's own model.
-    /// `apps/hjkl/src/app/tests/ex.rs` and `apps/hjkl/tests/headless.rs` drive
+    /// `apps/hjkl/src/app/tests/ex/` and `apps/hjkl/tests/headless.rs` drive
     /// the identical rows through the real save paths.
     struct Row {
         /// Bytes the file held when it was loaded.
