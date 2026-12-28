@@ -1510,7 +1510,7 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
 
         // Walk doc rows starting at vp_top, skipping hidden rows, collecting
         // up to `screen_height` visible rows — mirroring BufferView's render
-        // loop (crates/hjkl-buffer-tui/src/render.rs) which skips
+        // loop (crates/hjkl-buffer-tui/src/render/mod.rs) which skips
         // rows where any fold f.hides(row).
         // One merged-interval index for the whole walk: each per-row
         // "is this doc row hidden" query is O(log F) instead of a linear
