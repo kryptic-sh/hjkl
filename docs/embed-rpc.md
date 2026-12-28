@@ -5,7 +5,7 @@ writes a file on an RPC caller's behalf.
 
 Both run hjkl without a terminal over stdin/stdout. `--embed` speaks
 newline-delimited JSON-RPC 2.0 (`apps/hjkl/src/embed.rs`). `--nvim-api` speaks
-msgpack-rpc with nvim's method names (`apps/hjkl/src/nvim_api.rs`), so nvim
+msgpack-rpc with nvim's method names (`apps/hjkl/src/nvim_api/mod.rs`), so nvim
 clients can drive it. The methods each one serves are the arms of its dispatch
 `match`.
 
