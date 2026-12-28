@@ -20,6 +20,7 @@
 
 pub(crate) mod abbrev;
 pub(crate) mod block;
+pub(crate) mod block_ops;
 pub(crate) mod bridges;
 pub mod command;
 pub(crate) mod comment;
@@ -36,6 +37,7 @@ pub(crate) mod op_motion;
 pub(crate) mod operator;
 pub(crate) mod paste;
 pub(crate) mod range_ops;
+pub(crate) mod replace;
 pub(crate) mod sneak;
 pub(crate) mod state;
 pub(crate) mod text_object;
@@ -77,6 +79,7 @@ pub use hjkl_vim_types::{
 // helpers still call each other freely across these module lines.
 pub(crate) use abbrev::*;
 pub(crate) use block::*;
+pub(crate) use block_ops::*;
 pub(crate) use bridges::*;
 pub(crate) use command::*;
 pub(crate) use comment::*;
@@ -101,6 +104,11 @@ pub(crate) use operator::*;
 )]
 pub(crate) use paste::*;
 pub(crate) use range_ops::*;
+#[expect(
+    unused_imports,
+    reason = "flat vim namespace; items also re-exported by `visual_ops` for public path compatibility"
+)]
+pub(crate) use replace::*;
 pub(crate) use sneak::*;
 pub(crate) use state::*;
 pub(crate) use text_object::*;

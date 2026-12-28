@@ -692,7 +692,7 @@ impl<H: Host> VimEditorExt for Editor<hjkl_buffer::View, H> {
         // replicated rows all revert together). So push the undo
         // checkpoint ourselves before padding, then use
         // `begin_insert_noundo` — mirrors the `Operator::Change` block
-        // path (push_undo, mutate, begin_insert_noundo) in `visual_ops`.
+        // path (push_undo, mutate, begin_insert_noundo) in `block_ops`.
         // Record the undo depth just before the push: an EMPTY block-`A`
         // leaves that checkpoint as a no-op boundary, and
         // `finish_insert_session` consumes it on Esc (when it is still the
