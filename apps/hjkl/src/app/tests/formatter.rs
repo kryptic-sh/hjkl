@@ -235,10 +235,10 @@ fn auto_indent_gg_eq_g_on_large_file_does_not_break_pipe() {
         return;
     }
 
-    // Use the engine's editor.rs as a real workload — 8k LOC, modern Rust
+    // Use the engine's editor/mod.rs as a real workload — ~4.5k LOC, modern Rust
     // syntax (let chains, async closures), already cargo-fmt'd so rustfmt
     // should accept it and return identical output.
-    let src = include_str!("../../../../../crates/hjkl-engine/src/editor.rs");
+    let src = include_str!("../../../../../crates/hjkl-engine/src/editor/mod.rs");
 
     let path = std::env::temp_dir().join(format!(
         "hjkl_mangler_large_{}.rs",
