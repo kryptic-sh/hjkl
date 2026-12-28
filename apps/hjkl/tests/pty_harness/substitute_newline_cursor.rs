@@ -7,7 +7,7 @@
 //! split into extra rows (because their own replacement contained `\r`),
 //! the recorded row index was never adjusted for the rows those earlier
 //! splits inserted, so the cursor landed on the wrong physical line once
-//! the buffer was re-split. See `crates/hjkl-engine/src/substitute.rs`
+//! the buffer was re-split. See `crates/hjkl-engine/src/substitute/apply.rs`
 //! (`apply_substitute`) for the coordinate-space fix.
 
 use super::harness::TerminalSession;
