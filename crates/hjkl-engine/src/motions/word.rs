@@ -649,7 +649,7 @@ mod tests {
     /// past the last char of the LAST REAL row — the same endpoint the
     /// non-terminated buffer produces — never on ropey's phantom trailing
     /// empty row. The vim layer's normal-mode clamp (`WordFwd` arm in
-    /// `hjkl-vim/src/vim/motion.rs`) pulls that one-past-end endpoint back
+    /// `hjkl-vim/src/vim/motion/apply.rs`) pulls that one-past-end endpoint back
     /// to the last char, so the observable cursor stays put on nvim; the
     /// operator-context `yw` still yanks through the last char.
     #[test]
