@@ -81,11 +81,11 @@ beside the one it introduces.
 
 ## Order and overlap
 
-After [the test files](./refactor-tests.md), before
-[the editor](./refactor-app.md): moving code that this plan deletes would be
-wasted. It takes over AC8, AC11, AC19, I4h and I5 there, and the command part of
-AC1f. A2, AC3 to AC5, AC16 and AC18 are planned again on what is left. Loss of
-unsaved text found meanwhile is fixed at once, not kept for a slice.
+After the test files (done 2026-12-29), before [the editor](./refactor-app.md):
+moving code that this plan deletes would be wasted. It takes over AC8, AC11,
+AC19, I4h and I5 there, and the command part of AC1f. A2, AC3 to AC5, AC16 and
+AC18 are planned again on what is left. Loss of unsaved text found meanwhile is
+fixed at once, not kept for a slice.
 
 ## Known bugs it settles
 
