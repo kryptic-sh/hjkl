@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cron-${{ github.workflow }}-${{ github.ref }}
+  group: cron-${{ github.workflow }}-${{ github.run_id }}
   # NOT cancel-in-progress: a manual dispatch must not kill a scheduled run
   # partway through half an hour of interpretation or a fuzz harness.
   cancel-in-progress: false
