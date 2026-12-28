@@ -6,8 +6,14 @@
 //! does: insertions land the cursor at the end of the inserted
 //! text; deletions clamp the cursor to the deletion start.
 
-use crate::buffer::{pos_to_char_idx, rope_line_char_count};
-use crate::{Position, View};
+use crate::buffer::{
+    pos_to_char_idx,
+    rope_line_char_count,
+};
+use crate::{
+    Position,
+    View,
+};
 
 /// Granularity of a delete; preserved through undo so a linewise
 /// delete doesn't come back as a charwise one.

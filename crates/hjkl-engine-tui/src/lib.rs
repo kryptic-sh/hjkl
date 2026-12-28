@@ -20,11 +20,25 @@
 //!   [`hjkl_engine::Input`] type.
 
 use hjkl_engine::{
-    Editor, Input, Key,
-    types::{Attrs, Color, Host, Style},
+    Editor,
+    Input,
+    Key,
+    types::{
+        Attrs,
+        Color,
+        Host,
+        Style,
+    },
 };
-use ratatui::style::{Color as RColor, Modifier as RMod, Style as RStyle};
-use ttyr::event::{KeyCode, KeyModifiers};
+use ratatui::style::{
+    Color as RColor,
+    Modifier as RMod,
+    Style as RStyle,
+};
+use ttyr::event::{
+    KeyCode,
+    KeyModifiers,
+};
 
 /// Re-export of [`ttyr::event::KeyEvent`] for downstream convenience.
 pub use ttyr::event::KeyEvent;
@@ -272,7 +286,10 @@ impl<H: Host> EditorRatatuiExt for Editor<hjkl_buffer::View, H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_engine::{Editor, types::DefaultHost};
+    use hjkl_engine::{
+        Editor,
+        types::DefaultHost,
+    };
 
     fn fresh_editor(content: &str) -> Editor {
         let mut e = hjkl_vim::vim_editor(
@@ -287,7 +304,10 @@ mod tests {
     #[test]
     fn install_ratatui_syntax_spans_translates_styled_spans() {
         use hjkl_engine::types::Color as EColor;
-        use ratatui::style::{Color, Style};
+        use ratatui::style::{
+            Color,
+            Style,
+        };
         let mut e = fresh_editor("SELECT foo");
         e.install_ratatui_syntax_spans(&[vec![(0, 6, Style::default().fg(Color::Red))]]);
         let by_row = e.buffer_spans();
@@ -303,7 +323,10 @@ mod tests {
 
     #[test]
     fn install_ratatui_syntax_spans_clamps_sentinel_end() {
-        use ratatui::style::{Color, Style};
+        use ratatui::style::{
+            Color,
+            Style,
+        };
         let mut e = fresh_editor("hello");
         e.install_ratatui_syntax_spans(&[vec![(0, usize::MAX, Style::default().fg(Color::Blue))]]);
         let by_row = e.buffer_spans();
@@ -316,7 +339,10 @@ mod tests {
         // marks a multi-row span (a markdown code block) covering this row's
         // end; the renderer fills the rest of the row with its bg. Clamping
         // it away is what left code-block tints ending at the last char.
-        use ratatui::style::{Color, Style};
+        use ratatui::style::{
+            Color,
+            Style,
+        };
         let mut e = fresh_editor("hello");
         e.install_ratatui_syntax_spans(&[vec![(0, 6, Style::default().bg(Color::Blue))]]);
         assert_eq!(e.buffer_spans()[0][0].end_byte, 6);
@@ -330,7 +356,10 @@ mod tests {
 
     #[test]
     fn install_ratatui_syntax_spans_drops_zero_width() {
-        use ratatui::style::{Color, Style};
+        use ratatui::style::{
+            Color,
+            Style,
+        };
         let mut e = fresh_editor("abc");
         e.install_ratatui_syntax_spans(&[vec![(2, 2, Style::default().fg(Color::Red))]]);
         assert!(e.buffer_spans()[0].is_empty());

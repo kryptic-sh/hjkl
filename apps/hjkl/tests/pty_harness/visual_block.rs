@@ -2,7 +2,10 @@
 //! (audit-r2). Asserts against the on-disk buffer after `:w`. Expected
 //! outputs were captured from `nvim --headless` against the same keystrokes.
 
-use super::harness::{TerminalSession, wait_for_contents};
+use super::harness::{
+    TerminalSession,
+    wait_for_contents,
+};
 use std::io::Write;
 use std::path::PathBuf;
 

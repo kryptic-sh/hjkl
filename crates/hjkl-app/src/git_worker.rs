@@ -13,7 +13,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::thread;
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{
+    Receiver,
+    Sender,
+};
 use ropey::Rope;
 
 use crate::git::GitChange;
@@ -357,7 +360,10 @@ fn blame_worker_loop(job_rx: Receiver<BlameJob>, res_tx: Sender<BlameResult>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::time::{
+        Duration,
+        Instant,
+    };
 
     /// Worker with a nonexistent path and empty bytes must return
     /// `is_untracked = true` and `changes = []` because there is no git

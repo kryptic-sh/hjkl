@@ -29,7 +29,11 @@
 //! cannot be fooled, and one [`resolve_under`] that composes with it.
 
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{
+    Component,
+    Path,
+    PathBuf,
+};
 
 /// Canonicalize as far as the filesystem allows, then finish the job lexically.
 ///

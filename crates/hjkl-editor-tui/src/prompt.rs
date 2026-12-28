@@ -16,8 +16,14 @@ use ratatui::{
     buffer::Buffer as RBuffer,
     layout::Rect,
     style::Style,
-    text::{Line, Span},
-    widgets::{Paragraph, Widget},
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Paragraph,
+        Widget,
+    },
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -103,7 +109,11 @@ pub fn draw_prompt_line_into(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_form::{Input, Key, TextFieldEditor};
+    use hjkl_form::{
+        Input,
+        Key,
+        TextFieldEditor,
+    };
     use ratatui::backend::TestBackend;
 
     fn render(field: &mut TextFieldEditor, prefix: &str) -> (RBuffer, Option<(u16, u16)>) {

@@ -11,8 +11,16 @@
 use std::process::Command;
 
 use hjkl_buffer::View;
-use hjkl_engine::{DefaultHost, Editor, Input, Key};
-use hjkl_vim::{dispatch_input, insert::step_insert};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Input,
+    Key,
+};
+use hjkl_vim::{
+    dispatch_input,
+    insert::step_insert,
+};
 
 /// The binary as shipped, which would open the desktop's clipboard, so it is
 /// told to use OSC 52 instead. That writes to stdout: capture or discard it.

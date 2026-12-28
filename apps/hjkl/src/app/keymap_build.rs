@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use hjkl_keymap::Keymap;
 
-use crate::app::{NavDir, SearchDir};
+use crate::app::{
+    NavDir,
+    SearchDir,
+};
 use crate::keymap_actions::AppAction;
 
 /// Build the Normal-mode application keymap for the given leader character.
@@ -834,7 +837,11 @@ pub fn build_explorer_keymap(leader: char) -> Keymap<AppAction, hjkl_vim::Mode> 
 /// mapping) produce a `KeyCode::Null` sentinel that the replay loop skips.
 pub fn engine_input_to_key_event(input: hjkl_engine::Input) -> ttyr::event::KeyEvent {
     use hjkl_engine::Key;
-    use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent,
+        KeyModifiers,
+    };
 
     let code = match input.key {
         Key::Char(c) => KeyCode::Char(c),

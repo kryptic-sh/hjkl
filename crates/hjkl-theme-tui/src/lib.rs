@@ -9,8 +9,16 @@
 //! The **engine**→ratatui family (`hjkl_engine::Color` / `Style`) is a distinct
 //! type family owned by `hjkl-engine-tui`; the two are deliberately not merged.
 
-use hjkl_theme::{Color, Modifiers, StyleSpec};
-use ratatui::style::{Color as RColor, Modifier as RMod, Style as RStyle};
+use hjkl_theme::{
+    Color,
+    Modifiers,
+    StyleSpec,
+};
+use ratatui::style::{
+    Color as RColor,
+    Modifier as RMod,
+    Style as RStyle,
+};
 
 /// Conversion from hjkl-theme types to ratatui style types.
 ///

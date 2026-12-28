@@ -1,7 +1,11 @@
 use std::ops::Range;
 use std::sync::Mutex;
 
-use crate::{ArgKind, HostRegistry, Registry};
+use crate::{
+    ArgKind,
+    HostRegistry,
+    Registry,
+};
 
 /// What kind of token is being completed. Phase 5a only emits `Command`;
 /// Phase 6 adds Path/Setting/View/Register/Mark for arg completion.
@@ -1584,7 +1588,10 @@ mod tests {
 
     #[test]
     fn complete_in_command_position_falls_back_to_command() {
-        use crate::{ExCommand, Registry};
+        use crate::{
+            ExCommand,
+            Registry,
+        };
         use hjkl_engine::DefaultHost;
 
         fn noop(
@@ -1665,7 +1672,10 @@ mod tests {
 
     #[test]
     fn complete_command_meta_returns_arg_kinds() {
-        use crate::{ExCommand, Registry};
+        use crate::{
+            ExCommand,
+            Registry,
+        };
         use hjkl_engine::DefaultHost;
 
         fn noop(
@@ -1723,7 +1733,10 @@ mod tests {
 
     #[test]
     fn complete_command_meta_arg_position_is_empty() {
-        use crate::{ExCommand, Registry};
+        use crate::{
+            ExCommand,
+            Registry,
+        };
         use hjkl_engine::DefaultHost;
 
         fn noop(
@@ -2022,7 +2035,11 @@ mod tests {
 
     #[test]
     fn complete_threads_host_arg_choices_for_enum() {
-        use crate::{ExEffect, HostCmd, Registry};
+        use crate::{
+            ExEffect,
+            HostCmd,
+            Registry,
+        };
         use hjkl_engine::DefaultHost;
 
         struct SyntaxCmd;
@@ -2405,7 +2422,12 @@ mod tests {
 
     #[test]
     fn merged_command_names_merges_sorts_and_dedups() {
-        use crate::{ExCommand, ExEffect, HostCmd, Registry};
+        use crate::{
+            ExCommand,
+            ExEffect,
+            HostCmd,
+            Registry,
+        };
         use hjkl_engine::DefaultHost;
 
         fn noop(

@@ -2,7 +2,10 @@
 //!
 //! Handles percent-encoding/decoding and Windows UNC path mapping.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use crate::ClipboardError;
 

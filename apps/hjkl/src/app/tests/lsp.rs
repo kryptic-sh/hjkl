@@ -488,7 +488,10 @@ fn plus_slash_argv_persists_forward_direction_for_n() {
     // so vim.last_search_forward stayed at its bool default (false).
     // The next `n` then computed forward = false != false = false and
     // jumped BACKWARD as if `?keyword<CR>` had been typed.
-    use hjkl_engine::{Input, Key};
+    use hjkl_engine::{
+        Input,
+        Key,
+    };
     use std::io::Write;
     let dir = std::env::temp_dir().join("hjkl_plus_slash_n_dir");
     std::fs::create_dir_all(&dir).unwrap();
@@ -2037,7 +2040,10 @@ fn workspace_edit_utf16_wire_columns_convert_to_correct_chars() {
     // "HELLO" leaves a stray leading 'h' and swallows the space before
     // "world", corrupting the line.
     {
-        use hjkl_engine::{BufferEdit, Pos};
+        use hjkl_engine::{
+            BufferEdit,
+            Pos,
+        };
         let mut corrupt_app = App::new(Some(path.clone()), false, None, None).unwrap();
         let start = Pos { line: 0, col: 2 }; // WRONG: raw UTF-16 wire value used as char col
         let end = Pos { line: 0, col: 7 };
@@ -2286,7 +2292,10 @@ fn lsp_code_actions_includes_overlapping_diags_in_context() {
 /// now resets `sticky_col`.
 #[test]
 fn lnext_then_j_preserves_diag_col() {
-    use hjkl_engine::{Input, Key};
+    use hjkl_engine::{
+        Input,
+        Key,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     let path = tmp_path("hjkl_lnext_sticky.rs");
     app.active_mut().filename = Some(path.clone());
@@ -2346,7 +2355,10 @@ fn lnext_then_j_preserves_diag_col() {
 /// while a fresh one survives.
 #[test]
 fn stale_lsp_pending_is_swept() {
-    use std::time::{Duration, Instant};
+    use std::time::{
+        Duration,
+        Instant,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     let buffer_id = app.active().buffer_id as hjkl_lsp::BufferId;
 
@@ -2387,7 +2399,10 @@ fn stale_lsp_pending_is_swept() {
 /// on the next sweep, so the map can't grow unbounded.
 #[test]
 fn resolved_lsp_pending_timestamp_is_cleaned() {
-    use std::time::{Duration, Instant};
+    use std::time::{
+        Duration,
+        Instant,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     let buffer_id = app.active().buffer_id as hjkl_lsp::BufferId;
     let id = app.lsp_alloc_request_id();
@@ -2485,7 +2500,10 @@ fn completion_gated_before_initialized() {
 /// (e.g. taplo on TOML) doesn't keep the spinner lit.
 #[test]
 fn auto_completion_pending_times_out_quickly() {
-    use std::time::{Duration, Instant};
+    use std::time::{
+        Duration,
+        Instant,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     let buffer_id = app.active().buffer_id as hjkl_lsp::BufferId;
     let id = app.lsp_alloc_request_id();

@@ -21,9 +21,17 @@
 //! ```
 
 use hjkl_buffer_tui::Sign;
-use hjkl_syntax::{DiagSign, RenderOutput, RenderOutputRef, StyleSpec};
+use hjkl_syntax::{
+    DiagSign,
+    RenderOutput,
+    RenderOutputRef,
+    StyleSpec,
+};
 use hjkl_theme_tui::ToRatatui;
-use ratatui::style::{Color, Style};
+use ratatui::style::{
+    Color,
+    Style,
+};
 
 // ---------------------------------------------------------------------------
 // Public conversion functions
@@ -188,7 +196,12 @@ pub fn render_output_ref_to_tui(
 mod tests {
     use super::*;
     use hjkl_syntax::{
-        Color as ThemeColor, DiagSign, Modifiers, PerfBreakdown, RenderOutput, StyleSpec,
+        Color as ThemeColor,
+        DiagSign,
+        Modifiers,
+        PerfBreakdown,
+        RenderOutput,
+        StyleSpec,
     };
     use ratatui::style::Modifier;
 

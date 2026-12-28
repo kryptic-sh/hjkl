@@ -1,6 +1,9 @@
 //! Path ↔ `file://` URL helpers.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 /// Returned when a path cannot be converted to a `file://` URL.
 #[derive(Debug, Clone, Copy)]

@@ -1,5 +1,8 @@
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 /// Caller-supplied context for token expansion. hjkl-ex stays agnostic of
 /// whether `current_path` / `alt_path` come from an Editor or a multi-slot

@@ -24,11 +24,18 @@
 //! build-script inputs it normally reads (`TARGET`, `HOST`, `OPT_LEVEL`) are
 //! set explicitly.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 #[cfg(not(target_env = "msvc"))]
 use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{
+    Context,
+    Result,
+    bail,
+};
 
 use super::manifest::LangSpec;
 

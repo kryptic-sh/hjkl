@@ -2,8 +2,16 @@
 
 use anyhow::Result;
 use hjkl_buffer::View;
-use hjkl_engine::{BufferEdit, Host};
-use hjkl_engine::{CoarseMode, CursorShape, Editor, Options};
+use hjkl_engine::{
+    BufferEdit,
+    Host,
+};
+use hjkl_engine::{
+    CoarseMode,
+    CursorShape,
+    Editor,
+    Options,
+};
 use hjkl_engine_tui::EditorRatatuiExt;
 use hjkl_form::TextFieldEditor;
 use hjkl_holler::HollerBus;
@@ -11,7 +19,10 @@ use hjkl_keymap::Keymap;
 use hjkl_vim::VimEditorExt;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 /// How long the animated start screen stays up when nothing is typed.
 ///
@@ -23,8 +34,16 @@ pub const START_SCREEN_TTL: Duration = Duration::from_secs(2);
 use crate::keymap_actions::AppAction;
 
 use crate::host::TuiHost;
-use crate::syntax::{self, BufferId, DetectOptions, SyntaxLayer};
-use hjkl_app::git_worker::{BlameWorker, GitSignsWorker};
+use crate::syntax::{
+    self,
+    BufferId,
+    DetectOptions,
+    SyntaxLayer,
+};
+use hjkl_app::git_worker::{
+    BlameWorker,
+    GitSignsWorker,
+};
 use std::collections::HashSet;
 
 mod buffer_ops;
@@ -68,8 +87,15 @@ use hjkl_info_popup::InfoPopup;
 
 pub use types::BufferFeatures;
 pub use types::{
-    BufKind, BufferSlot, DiagSeverity, DiskState, LspDiag, LspPendingRequest, LspServerInfo,
-    MouseFlags, mouse_enabled_for,
+    BufKind,
+    BufferSlot,
+    DiagSeverity,
+    DiskState,
+    LspDiag,
+    LspPendingRequest,
+    LspServerInfo,
+    MouseFlags,
+    mouse_enabled_for,
 };
 
 /// Height reserved for the status line at the bottom of the screen.
@@ -2135,7 +2161,10 @@ impl App {
         &mut self,
         range: Option<hjkl_mangler::RangeSpec>,
     ) -> bool {
-        use hjkl_mangler::{formatter_for_path, is_tool_installed};
+        use hjkl_mangler::{
+            formatter_for_path,
+            is_tool_installed,
+        };
 
         let filename = self.active().filename.clone();
         let Some(ref path) = filename else {
@@ -2984,7 +3013,10 @@ impl App {
     /// `Host::write_clipboard`). If no selection is active, yank the current
     /// line (same as `yy` / `Y` line-yank semantics).
     pub(crate) fn menu_copy(&mut self) {
-        use hjkl_engine::{RangeKind, VimMode};
+        use hjkl_engine::{
+            RangeKind,
+            VimMode,
+        };
         let vim_mode = self.active_editor().vim_mode();
         match vim_mode {
             VimMode::VisualBlock => {
@@ -3027,7 +3059,10 @@ impl App {
     /// `delete_block` path. Without a selection it yanks and deletes the
     /// current line (`dd` semantics).
     pub(crate) fn menu_cut(&mut self) {
-        use hjkl_engine::{RangeKind, VimMode};
+        use hjkl_engine::{
+            RangeKind,
+            VimMode,
+        };
         let vim_mode = self.active_editor().vim_mode();
         match vim_mode {
             VimMode::VisualBlock => {
@@ -3037,7 +3072,11 @@ impl App {
                     self.active_editor_mut()
                         .delete_block(top_row, bot_row, left_col, right_col, '"');
                     // Exit visual mode.
-                    use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                    use ttyr::event::{
+                        KeyCode,
+                        KeyEvent as CtKeyEvent,
+                        KeyModifiers,
+                    };
                     hjkl_vim_tui::handle_key(
                         self.active_editor_mut(),
                         &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -3049,7 +3088,11 @@ impl App {
                     let (from, to, kind) =
                         hjkl_vim::charwise_visual_range(self.active_editor(), start, end);
                     self.active_editor_mut().delete_range(from, to, kind, '"');
-                    use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                    use ttyr::event::{
+                        KeyCode,
+                        KeyEvent as CtKeyEvent,
+                        KeyModifiers,
+                    };
                     hjkl_vim_tui::handle_key(
                         self.active_editor_mut(),
                         &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -3064,7 +3107,11 @@ impl App {
                         RangeKind::Linewise,
                         '"',
                     );
-                    use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                    use ttyr::event::{
+                        KeyCode,
+                        KeyEvent as CtKeyEvent,
+                        KeyModifiers,
+                    };
                     hjkl_vim_tui::handle_key(
                         self.active_editor_mut(),
                         &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),

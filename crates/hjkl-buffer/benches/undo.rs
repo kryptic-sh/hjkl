@@ -25,10 +25,25 @@
 //! History construction always happens in the SETUP closure, so it is never
 //! inside the timed region; the timed closure only makes jump calls.
 
-use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use hjkl_buffer::{Edit, MarkSnapshot, Position, UndoEntry, View};
+use criterion::{
+    BatchSize,
+    BenchmarkId,
+    Criterion,
+    criterion_group,
+    criterion_main,
+};
+use hjkl_buffer::{
+    Edit,
+    MarkSnapshot,
+    Position,
+    UndoEntry,
+    View,
+};
 use std::hint::black_box;
-use std::time::{Duration, SystemTime};
+use std::time::{
+    Duration,
+    SystemTime,
+};
 
 /// Base document size: ~2000 lines of realistic prose-ish width.
 const BASE_LINES: usize = 2_000;

@@ -3,7 +3,10 @@
 
 use super::*;
 use hjkl_ex::QfCommand;
-use hjkl_quickfix::{QfEntry, QfKind};
+use hjkl_quickfix::{
+    QfEntry,
+    QfKind,
+};
 
 fn entry(path: &std::path::Path, row: usize) -> QfEntry {
     QfEntry {

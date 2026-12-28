@@ -1,5 +1,8 @@
 use super::*;
-use ratatui::{Terminal, backend::TestBackend};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+};
 
 // ── Fix 1: recording-register full-line takeover (v0.21.8) ──────────────────
 //

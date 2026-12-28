@@ -2,7 +2,10 @@
 
 use super::*;
 
-use crate::app::hop::{HopKind, assign_labels};
+use crate::app::hop::{
+    HopKind,
+    assign_labels,
+};
 
 // ─── assign_labels tests ────────────────────────────────────────────────────
 

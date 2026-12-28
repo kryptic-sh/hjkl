@@ -9,10 +9,18 @@
 
 use std::io::Write;
 
-use crate::{ClipboardError, MimeType, Selection};
+use crate::{
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 use super::Backend;
-use crate::osc52::{OSC52_MAX, is_in_tmux, write_osc52};
+use crate::osc52::{
+    OSC52_MAX,
+    is_in_tmux,
+    write_osc52,
+};
 
 /// Length of the standard padded base64 encoding of `n` raw bytes.
 ///
@@ -41,7 +49,10 @@ fn terminal() -> test_sink::Sink {
 #[cfg(test)]
 pub(super) mod test_sink {
     use std::cell::RefCell;
-    use std::io::{self, Write};
+    use std::io::{
+        self,
+        Write,
+    };
 
     thread_local! {
         static SENT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };

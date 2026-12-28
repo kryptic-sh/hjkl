@@ -1,8 +1,14 @@
 //! Which swap file a buffer holds as it is named, saved and left unchanged.
 
 use super::*;
-use hjkl_app::swap::{self, SwapRoot};
-use std::path::{Path, PathBuf};
+use hjkl_app::swap::{
+    self,
+    SwapRoot,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::time::Instant;
 use tempfile::TempDir;
 

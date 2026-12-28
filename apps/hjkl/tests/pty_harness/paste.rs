@@ -23,7 +23,10 @@
 //!   test therefore disables the hook up front so the assertion pins what `:w`
 //!   really writes instead of drifting with the host's installed toolchain.
 
-use super::harness::{TerminalSession, wait_for_contents};
+use super::harness::{
+    TerminalSession,
+    wait_for_contents,
+};
 use std::io::Write;
 use std::path::PathBuf;
 

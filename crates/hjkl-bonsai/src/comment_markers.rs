@@ -27,7 +27,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::highlighter::HighlightSpan;
-use crate::rope_slice::{ceil_char_boundary, floor_char_boundary};
+use crate::rope_slice::{
+    ceil_char_boundary,
+    floor_char_boundary,
+};
 
 /// Max lines the seed scan walks backward from the first comment to find the
 /// inherited colour (and thus how far above the first comment the seed
@@ -753,8 +756,16 @@ fn ceil_char_boundary_bytes(bytes: &[u8], byte_idx: usize) -> usize {
 mod tests {
     use super::*;
     use crate::Highlighter;
-    use crate::runtime::{Grammar, GrammarLoader, LangSpec, QuerySource};
-    use std::sync::{Arc, OnceLock};
+    use crate::runtime::{
+        Grammar,
+        GrammarLoader,
+        LangSpec,
+        QuerySource,
+    };
+    use std::sync::{
+        Arc,
+        OnceLock,
+    };
 
     /// Tree-sitter-rust pinned rev for tests; matches what `bonsai.toml` ships.
     const RUST_GIT: &str = "https://github.com/tree-sitter/tree-sitter-rust";

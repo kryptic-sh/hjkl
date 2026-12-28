@@ -2,12 +2,27 @@ use std::path::PathBuf;
 
 use crate::picker_action::AppAction;
 
-use git2::{BranchType, ErrorCode, ObjectType};
+use git2::{
+    BranchType,
+    ErrorCode,
+    ObjectType,
+};
 use hjkl_buffer::View;
-use hjkl_engine::{BufferEdit, Host, Options, Settings};
+use hjkl_engine::{
+    BufferEdit,
+    Host,
+    Options,
+    Settings,
+};
 
-use super::{App, BufferSlot};
-use crate::picker_sources::{FileSourceWithOpen, RgSourceWithOpen};
+use super::{
+    App,
+    BufferSlot,
+};
+use crate::picker_sources::{
+    FileSourceWithOpen,
+    RgSourceWithOpen,
+};
 use crate::syntax::BufferId;
 
 /// Window radius (in lines) around the cursor when snapshotting a buffer

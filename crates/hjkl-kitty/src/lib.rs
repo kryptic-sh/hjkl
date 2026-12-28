@@ -46,7 +46,11 @@
 
 use crossterm::{
     event::{
-        KeyCode, KeyEvent, KeyModifiers, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+        KeyCode,
+        KeyEvent,
+        KeyModifiers,
+        KeyboardEnhancementFlags,
+        PopKeyboardEnhancementFlags,
         PushKeyboardEnhancementFlags,
     },
     execute,
@@ -150,7 +154,13 @@ pub fn is_supported() -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    use crossterm::event::{
+        KeyCode,
+        KeyEvent,
+        KeyEventKind,
+        KeyEventState,
+        KeyModifiers,
+    };
 
     // ── normalize_legacy ────────────────────────────────────────────────────
 

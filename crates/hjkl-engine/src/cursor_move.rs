@@ -12,7 +12,10 @@
 //! `docs/backlog/cursor-move-migration.md`.
 
 use crate::Editor;
-use crate::buf_helpers::{buf_line, buf_line_chars};
+use crate::buf_helpers::{
+    buf_line,
+    buf_line_chars,
+};
 use hjkl_buffer::visual_col_to_char_col;
 
 /// How a cursor move relates to `sticky_col` (vim's `curswant`) — the column
@@ -129,7 +132,10 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
 mod tests {
     use super::Move;
     use crate::Editor;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
 
     fn editor(text: &str) -> Editor<View, DefaultHost> {

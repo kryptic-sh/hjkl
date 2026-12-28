@@ -1,11 +1,22 @@
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::Path,
+};
 
 use crate::{
     ThemeError,
     captures::CaptureMap,
-    color::{Color, RawPalette},
+    color::{
+        Color,
+        RawPalette,
+    },
     palette::Palette,
-    style::{RawStyleSpec, RawUiStyles, StyleSpec, UiStyles},
+    style::{
+        RawStyleSpec,
+        RawUiStyles,
+        StyleSpec,
+        UiStyles,
+    },
 };
 
 /// Fully resolved theme.

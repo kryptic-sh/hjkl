@@ -8,7 +8,12 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{Node, PseudoClass, Rule, Stylesheet};
+use crate::ast::{
+    Node,
+    PseudoClass,
+    Rule,
+    Stylesheet,
+};
 use crate::value::Value;
 
 /// Resolved style for one node — property -> value, with cascade already

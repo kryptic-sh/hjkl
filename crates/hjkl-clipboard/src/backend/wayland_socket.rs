@@ -10,7 +10,10 @@ use std::ffi::c_int;
 
 use crate::ClipboardError;
 
-use super::wayland_wire::{MessageHeader, parse_message_header};
+use super::wayland_wire::{
+    MessageHeader,
+    parse_message_header,
+};
 
 // ---------------------------------------------------------------------------
 // Socket wrapper

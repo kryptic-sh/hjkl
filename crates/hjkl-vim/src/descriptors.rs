@@ -14,7 +14,11 @@
 //! this table will miss it until updated. The `COUNT_*` constants + tests
 //! assert exact counts so drift triggers test failures, not silent gaps.
 
-use hjkl_keymap::{KeyCode, KeyEvent, KeyModifiers};
+use hjkl_keymap::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 use crate::Mode;
 

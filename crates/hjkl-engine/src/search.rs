@@ -22,7 +22,11 @@
 
 use regex::Regex;
 
-use crate::types::{Cursor, Query, Search};
+use crate::types::{
+    Cursor,
+    Query,
+    Search,
+};
 use hjkl_vim_types::Operator;
 
 /// Active `/` or `?` search prompt. Text mutations drive the textarea's

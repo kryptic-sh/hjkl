@@ -3,7 +3,10 @@
 
 use super::*;
 use hjkl_ex::QfCommand;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use tempfile::TempDir;
 
 /// Change the focused buffer's text to `text`, unsaved.

@@ -2,7 +2,11 @@
 //!
 //! Dispatched by [`crate::dispatch_input`] for insert mode.
 use crate::editor_ext::VimEditorExt;
-use hjkl_engine::{Host, Input, Key};
+use hjkl_engine::{
+    Host,
+    Input,
+    Key,
+};
 
 /// Drive the insert-mode FSM for one keystroke.
 ///

@@ -1,6 +1,9 @@
 //! Crash recoveries waiting for an answer, one prompt at a time.
 
-use super::{App, PendingRecovery};
+use super::{
+    App,
+    PendingRecovery,
+};
 
 impl App {
     /// Ask about `recovery` now, or after the ones already waiting. A buffer

@@ -29,10 +29,23 @@ mod write;
 
 pub use error::ConfigError;
 pub use loader::{
-    AppConfig, ConfigSource, cache_dir, config_dir, config_path, data_dir, load, load_from,
-    load_layered, load_layered_from,
+    AppConfig,
+    ConfigSource,
+    cache_dir,
+    config_dir,
+    config_path,
+    data_dir,
+    load,
+    load_from,
+    load_layered,
+    load_layered_from,
 };
 pub use validate::{
-    Validate, ValidationError, ensure_non_empty_str, ensure_non_zero, ensure_one_of, ensure_range,
+    Validate,
+    ValidationError,
+    ensure_non_empty_str,
+    ensure_non_zero,
+    ensure_one_of,
+    ensure_range,
 };
 pub use write::write_key_at;

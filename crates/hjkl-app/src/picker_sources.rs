@@ -16,7 +16,13 @@ use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 
 use hjkl_buffer::View;
-use hjkl_picker::{FileSource, PickerAction, PickerLogic, RequeryMode, RgSource};
+use hjkl_picker::{
+    FileSource,
+    PickerAction,
+    PickerLogic,
+    RequeryMode,
+    RgSource,
+};
 
 use crate::picker_action::AppAction;
 

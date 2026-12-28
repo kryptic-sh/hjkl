@@ -25,11 +25,23 @@
 //! (no undo section) parses as `Err` under the v3 reader and is treated as "no
 //! usable swap" — no migration, the bump is safe by construction.
 
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::io::{
+    Read,
+    Write,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::time::{
+    SystemTime,
+    UNIX_EPOCH,
+};
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 
 use hjkl_buffer::SerTree;
 use ropey::Rope;

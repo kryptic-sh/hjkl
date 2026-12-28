@@ -1,8 +1,15 @@
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{
+    Arc,
+    Mutex,
+    MutexGuard,
+};
 
 use crate::content::Buffer;
 use crate::folds::FoldIndex;
-use crate::{Position, Viewport};
+use crate::{
+    Position,
+    Viewport,
+};
 
 /// Per-window view onto a [`Buffer`].
 ///

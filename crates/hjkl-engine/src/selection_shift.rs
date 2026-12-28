@@ -33,7 +33,11 @@
 //! A position exactly at an insertion point moves right (the text lands before
 //! it). A position strictly inside a deleted range collapses to the range start.
 
-use hjkl_buffer::{Edit, MotionKind, Position};
+use hjkl_buffer::{
+    Edit,
+    MotionKind,
+    Position,
+};
 
 /// One selection: an `anchor` (the fixed end) and a `head` (the end a motion
 /// moves). Both are **inclusive** char positions — `anchor == head` is a bare

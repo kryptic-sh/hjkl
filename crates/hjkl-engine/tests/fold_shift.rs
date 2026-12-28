@@ -13,8 +13,17 @@
 //! runs) — `mutate_edit` reads the *current* cursor row as the edit's
 //! start row, independent of the `Edit`'s own position fields.
 
-use hjkl_buffer::{Edit, MotionKind, Position, View};
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_buffer::{
+    Edit,
+    MotionKind,
+    Position,
+    View,
+};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 fn editor(content: &str) -> Editor<View, DefaultHost> {
     let mut e = Editor::new(View::new(), DefaultHost::new(), Options::default());

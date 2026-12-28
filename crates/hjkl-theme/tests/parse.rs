@@ -1,4 +1,10 @@
-use hjkl_theme::{Color, Modifiers, StyleSpec, Theme, ThemeError};
+use hjkl_theme::{
+    Color,
+    Modifiers,
+    StyleSpec,
+    Theme,
+    ThemeError,
+};
 
 // ---------------------------------------------------------------------------
 // 1. Minimal theme

@@ -7,13 +7,25 @@
 
 use async_trait::async_trait;
 
-use crate::{BackendKind, Capabilities, ClipboardError, MimeType, Selection};
+use crate::{
+    BackendKind,
+    Capabilities,
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 use super::{
     Backend,
     wayland_thread::{
-        self, WaylandOp, WaylandOpResult, WaylandThread, available_clipboard, clear_clipboard,
-        get_clipboard, set_clipboard,
+        self,
+        WaylandOp,
+        WaylandOpResult,
+        WaylandThread,
+        available_clipboard,
+        clear_clipboard,
+        get_clipboard,
+        set_clipboard,
     },
 };
 

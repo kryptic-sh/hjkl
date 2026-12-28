@@ -25,7 +25,12 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use hjkl_buffer::View;
-use hjkl_engine::{BufferEdit, DefaultHost, Editor, Options};
+use hjkl_engine::{
+    BufferEdit,
+    DefaultHost,
+    Editor,
+    Options,
+};
 use hjkl_ex::ExEffect;
 
 /// Run in headless (script) mode.

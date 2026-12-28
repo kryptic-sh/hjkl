@@ -2,12 +2,21 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{Mode, Operator, RangeKind};
+use hjkl_vim_types::{
+    Mode,
+    Operator,
+    RangeKind,
+};
 
 use super::*;
 use crate::vim_state::vim_mut;
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line, buf_line_chars, buf_row_count, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_line,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
+};
 
 /// Expand a linewise `[start, end]` row range so it fully covers every CLOSED
 /// fold it overlaps — vim's rule that a linewise operator on a closed fold acts

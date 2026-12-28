@@ -2,16 +2,33 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{LastHorizontalMotion, Mode, Motion};
+use hjkl_vim_types::{
+    LastHorizontalMotion,
+    Mode,
+    Motion,
+};
 
-use hjkl_engine::input::{Input, Key};
+use hjkl_engine::input::{
+    Input,
+    Key,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
-use hjkl_engine::buf_helpers::{
-    buf_cursor_pos, buf_line, buf_line_chars, buf_row_count, buf_set_cursor_rc,
+use crate::vim_state::{
+    vim,
+    vim_mut,
 };
-use hjkl_engine::{Editor, Move};
+use hjkl_engine::buf_helpers::{
+    buf_cursor_pos,
+    buf_line,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
+};
+use hjkl_engine::{
+    Editor,
+    Move,
+};
 
 /// Parse the first key of a normal/visual-mode motion. Returns `None` for
 /// keys that don't start a motion (operator keys, command keys, etc.).
@@ -641,7 +658,10 @@ pub fn screen_wraps<H: hjkl_engine::types::Host>(ed: &Editor<hjkl_buffer::View, 
 fn screen_line_span<H: hjkl_engine::types::Host>(
     ed: &Editor<hjkl_buffer::View, H>,
 ) -> (usize, usize) {
-    use hjkl_buffer::{Wrap, wrap_segments};
+    use hjkl_buffer::{
+        Wrap,
+        wrap_segments,
+    };
     let (row, col) = ed.cursor();
     let line = buf_line(ed.buffer(), row).unwrap_or_default();
     let v = *ed.host().viewport();

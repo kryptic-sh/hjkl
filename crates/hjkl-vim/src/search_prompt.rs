@@ -4,7 +4,11 @@ use crate::editor_ext::VimEditorExt;
 /// This module owns the search-prompt FSM arm. It is dispatched by
 /// [`crate::dispatch_input`] before `begin_step`, since it needs no
 /// prelude/epilogue.
-use hjkl_engine::{Host, Input, Key};
+use hjkl_engine::{
+    Host,
+    Input,
+    Key,
+};
 
 /// Drive the search-prompt FSM for one keystroke.
 ///

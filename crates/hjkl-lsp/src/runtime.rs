@@ -11,9 +11,17 @@ use url::Url;
 
 use crate::BufferId;
 use crate::config::LspConfig;
-use crate::event::{LspCommand, LspEvent, ServerKey, TextChange};
+use crate::event::{
+    LspCommand,
+    LspEvent,
+    ServerKey,
+    TextChange,
+};
 use crate::server::Server;
-use crate::{params, workspace};
+use crate::{
+    params,
+    workspace,
+};
 
 /// Per-buffer attachment record.
 struct AttachedBuffer {
@@ -310,7 +318,14 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use tokio::io::{AsyncWrite, BufReader, DuplexStream, ReadHalf, WriteHalf, duplex};
+    use tokio::io::{
+        AsyncWrite,
+        BufReader,
+        DuplexStream,
+        ReadHalf,
+        WriteHalf,
+        duplex,
+    };
 
     use super::*;
     use crate::server;

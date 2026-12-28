@@ -15,7 +15,10 @@
 //! Each child is this very test binary re-executed with `HJKL_FS_LOCK_CHILD` set
 //! — the standard way to get a second process without shipping a helper binary.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::process::Command;
 
 const CHILD_ENV: &str = "HJKL_FS_LOCK_CHILD";

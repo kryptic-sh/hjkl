@@ -13,7 +13,10 @@
 //! `Options::set_by_name`. Only options known to `set_by_name` are emitted;
 //! unknown tokens are dropped silently.
 
-use hjkl_engine::types::{OptionValue, Options};
+use hjkl_engine::types::{
+    OptionValue,
+    Options,
+};
 
 // ── Parser ────────────────────────────────────────────────────────────────────
 

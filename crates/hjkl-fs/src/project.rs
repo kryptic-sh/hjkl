@@ -35,7 +35,10 @@
 //! rules in ripgrep's own flags. They are separate expressions of one decision,
 //! so [`rg_args_match_walk_policy`] is a test, not a comment.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 /// The repository's internal directory — excluded from every walk and search.
 ///

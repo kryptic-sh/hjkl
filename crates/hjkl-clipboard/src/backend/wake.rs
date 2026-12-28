@@ -2,7 +2,12 @@
 //! for it, so the thread can wait with no timeout instead of polling its
 //! inbox: an idle process holding the clipboard does not wake.
 
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{
+    AsRawFd,
+    FromRawFd,
+    OwnedFd,
+    RawFd,
+};
 
 use crate::ClipboardError;
 

@@ -3,13 +3,27 @@
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
 use hjkl_vim_types::{
-    InsertEntry, InsertKey, InsertReason, InsertSession, LastChange, Mode, VisualExtent,
+    InsertEntry,
+    InsertKey,
+    InsertReason,
+    InsertSession,
+    LastChange,
+    Mode,
+    VisualExtent,
 };
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_cursor_pos, buf_line, buf_line_chars, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_cursor_pos,
+    buf_line,
+    buf_line_chars,
+    buf_set_cursor_rc,
+};
 
 /// Replay-side helper: type `text` at the cursor, then leave insert mode
 /// (the original change ended with Esc, so the dot-repeat must end the same
@@ -274,7 +288,11 @@ pub fn replay_last_change<H: hjkl_engine::types::Host>(
                 vim_mut(ed).replaying = false;
                 return;
             }
-            use hjkl_buffer::{Edit, MotionKind, Position};
+            use hjkl_buffer::{
+                Edit,
+                MotionKind,
+                Position,
+            };
             ed.push_undo();
             for ch in text.chars() {
                 let cursor = buf_cursor_pos(ed.buffer());

@@ -1,7 +1,10 @@
 //! `Form` — the top-level container.
 
 use crate::field::Field;
-use crate::submit::{SubmitFn, SubmitOutcome};
+use crate::submit::{
+    SubmitFn,
+    SubmitOutcome,
+};
 
 /// Form-level mode. Insert delegates to the focused field's `Editor`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -17,7 +17,10 @@
 //! assert!(rect.y + rect.height <= 24);
 //! ```
 
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 // ── Public types ──────────────────────────────────────────────────────────────
 

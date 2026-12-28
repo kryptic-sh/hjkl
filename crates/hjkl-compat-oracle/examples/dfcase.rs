@@ -10,7 +10,11 @@
 //! Companion to `difffuzz`: that finds divergences, this one lets you poke at
 //! a single case by hand while narrowing down the cause.
 
-use hjkl_compat_oracle::{OracleCase, hjkl_driver, nvim_driver};
+use hjkl_compat_oracle::{
+    OracleCase,
+    hjkl_driver,
+    nvim_driver,
+};
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() {

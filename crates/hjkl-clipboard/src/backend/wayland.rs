@@ -10,7 +10,12 @@
 use crate::ClipboardError;
 
 use super::wayland_socket::WaylandSocket;
-use super::wayland_wire::{encode_message, encode_u32, parse_string, parse_u32};
+use super::wayland_wire::{
+    encode_message,
+    encode_u32,
+    parse_string,
+    parse_u32,
+};
 
 // ---------------------------------------------------------------------------
 // Wayland well-known object IDs and opcodes

@@ -20,13 +20,29 @@
 
 #![forbid(unsafe_code)]
 
-use hjkl_menu::{ContextMenu, MenuAction, MenuItem};
+use hjkl_menu::{
+    ContextMenu,
+    MenuAction,
+    MenuItem,
+};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    style::{
+        Color,
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Block,
+        Borders,
+        Clear,
+        Paragraph,
+    },
 };
 
 // ── MenuTheme ─────────────────────────────────────────────────────────────────
@@ -236,8 +252,14 @@ fn render_item(
 mod tests {
     use super::*;
     use hjkl_menu::{
-        ContextMenu, MenuAction, MenuItem, build_code_menu, build_picker_menu,
-        build_split_border_menu, build_status_line_menu, build_tab_menu,
+        ContextMenu,
+        MenuAction,
+        MenuItem,
+        build_code_menu,
+        build_picker_menu,
+        build_split_border_menu,
+        build_status_line_menu,
+        build_tab_menu,
     };
 
     fn make_menu() -> ContextMenu {

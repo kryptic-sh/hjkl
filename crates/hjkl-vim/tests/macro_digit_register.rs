@@ -7,7 +7,11 @@
 //! wrote `'a'..='z'` / `'A'..='Z'` slots, so `q1 ... q` silently dropped
 //! the recording and `@1` replayed nothing.
 
-use hjkl_engine::{Editor, Input, Key};
+use hjkl_engine::{
+    Editor,
+    Input,
+    Key,
+};
 
 fn editor_with(content: &str) -> Editor {
     let mut e = hjkl_vim::vim_editor(

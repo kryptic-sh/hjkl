@@ -20,7 +20,11 @@
 //! `gq`. The nvim driver clears its undo history after seeding, so `u` /
 //! `<C-r>` diff against empty undo trees on both sides.
 
-use hjkl_compat_oracle::{OracleCase, hjkl_driver, nvim_driver};
+use hjkl_compat_oracle::{
+    OracleCase,
+    hjkl_driver,
+    nvim_driver,
+};
 
 // ── tiny deterministic PRNG (no dep) ────────────────────────────────────────
 

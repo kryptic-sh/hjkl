@@ -8,7 +8,11 @@
 //! CI runs, not only on a Windows console.
 
 use super::*;
-use ttyr::event::{KeyEncoding, KeyEventKind, ModifierKeyCode};
+use ttyr::event::{
+    KeyEncoding,
+    KeyEventKind,
+    ModifierKeyCode,
+};
 
 fn with_kind(code: KeyCode, kind: KeyEventKind) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE).with_kind(kind)
@@ -156,7 +160,12 @@ fn run_script(text: &str, script: &[Stroke], windows: bool) -> (String, (usize, 
 /// reach Insert mode or the command prompt as input.
 #[test]
 fn lone_modifier_presses_change_nothing() {
-    use Stroke::{Enter, Key, Lock, Shifted};
+    use Stroke::{
+        Enter,
+        Key,
+        Lock,
+        Shifted,
+    };
     let cases: &[(&str, &[Stroke])] = &[
         ("a\nb\nc", &[Key('d'), Shifted('G')]),
         ("a\nb\nc", &[Key('d'), Lock(KeyCode::CapsLock), Key('j')]),
@@ -226,7 +235,11 @@ fn lone_modifier_presses_change_nothing() {
 /// typed: as a motion, a register name, Insert-mode text and prompt text.
 #[test]
 fn shifted_symbol_keys_act_as_typed_character() {
-    use Stroke::{Enter, Key, Symbol};
+    use Stroke::{
+        Enter,
+        Key,
+        Symbol,
+    };
     let cases: &[(&str, &[Stroke])] = &[
         ("ab cd", &[Symbol('4', '$'), Key('x')]),
         ("(ab)", &[Symbol('5', '%'), Key('x')]),

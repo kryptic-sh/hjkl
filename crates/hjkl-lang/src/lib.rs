@@ -44,11 +44,18 @@ pub mod detect;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 
 use anyhow::Result;
 use hjkl_bonsai::runtime::{
-    AsyncGrammarLoader, Grammar, GrammarLoader, GrammarRegistry, LoadHandle,
+    AsyncGrammarLoader,
+    Grammar,
+    GrammarLoader,
+    GrammarRegistry,
+    LoadHandle,
 };
 
 /// Map a Neovim-visible filetype to the bundled grammar that can parse it.

@@ -14,7 +14,12 @@
 //! assert_eq!(prompt.text(), "");
 //! ```
 
-use hjkl_engine::{CoarseMode, CursorShape, Input as EngineInput, Key as EngineKey};
+use hjkl_engine::{
+    CoarseMode,
+    CursorShape,
+    Input as EngineInput,
+    Key as EngineKey,
+};
 use hjkl_form::TextFieldEditor;
 
 // ── PromptKind ────────────────────────────────────────────────────────────────

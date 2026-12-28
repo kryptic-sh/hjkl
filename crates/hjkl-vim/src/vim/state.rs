@@ -3,7 +3,13 @@
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
 use hjkl_vim_types::{
-    InsertSession, LastChange, LastHorizontalMotion, LastVisual, Mode, Operator, Pending,
+    InsertSession,
+    LastChange,
+    LastHorizontalMotion,
+    LastVisual,
+    Mode,
+    Operator,
+    Pending,
 };
 
 use hjkl_engine::VimMode;
@@ -368,7 +374,10 @@ impl hjkl_engine::DisciplineState for VimState {
 pub fn last_content_row<H: hjkl_engine::types::Host>(
     ed: &hjkl_engine::Editor<hjkl_buffer::View, H>,
 ) -> usize {
-    use hjkl_engine::buf_helpers::{buf_line, buf_row_count};
+    use hjkl_engine::buf_helpers::{
+        buf_line,
+        buf_row_count,
+    };
     let total = buf_row_count(ed.buffer());
     if total >= 2 && buf_line(ed.buffer(), total - 1).is_some_and(|s| s.is_empty()) {
         total - 2

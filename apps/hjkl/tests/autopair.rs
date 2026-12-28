@@ -16,7 +16,11 @@
 mod common;
 
 use hjkl_buffer::View;
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 use hjkl_vim::insert::step_insert;
 
 // ---------------------------------------------------------------------------
@@ -36,7 +40,10 @@ fn editor(lang: &str, content: &str) -> Editor<View, DefaultHost> {
 
 /// Feed an arrow key to the insert-mode FSM.
 fn feed_arrow_left(ed: &mut Editor<View, DefaultHost>) {
-    use hjkl_engine::{Input, Key};
+    use hjkl_engine::{
+        Input,
+        Key,
+    };
     step_insert(
         ed,
         Input {

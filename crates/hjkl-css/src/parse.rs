@@ -4,16 +4,39 @@
 //! are supported.
 
 use cssparser::{
-    AtRuleParser, CowRcStr, DeclarationParser, ParseError as CssParseError, Parser, ParserState,
-    QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, StyleSheetParser, Token,
+    AtRuleParser,
+    CowRcStr,
+    DeclarationParser,
+    ParseError as CssParseError,
+    Parser,
+    ParserState,
+    QualifiedRuleParser,
+    RuleBodyItemParser,
+    RuleBodyParser,
+    StyleSheetParser,
+    Token,
     match_ignore_ascii_case,
 };
 
 use crate::ast::{
-    Combinator, Declaration, PseudoClass, Rule, Selector, SimpleSelector, Stylesheet,
+    Combinator,
+    Declaration,
+    PseudoClass,
+    Rule,
+    Selector,
+    SimpleSelector,
+    Stylesheet,
 };
-use crate::error::{ParseError, ParseErrorOwned};
-use crate::value::{Color, Length, SideValue, Value};
+use crate::error::{
+    ParseError,
+    ParseErrorOwned,
+};
+use crate::value::{
+    Color,
+    Length,
+    SideValue,
+    Value,
+};
 
 pub fn parse(input: &str) -> Result<Stylesheet, ParseError> {
     let mut parser = Parser::new(input);

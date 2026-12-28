@@ -14,12 +14,26 @@
 use hjkl_engine::rope_util::rope_to_lines_vec;
 #[allow(unused_imports)]
 use hjkl_engine::{
-    Editor, VimMode,
-    types::{Attrs, Color, DefaultHost, HighlightKind, Host, SnapshotMode, Style, Viewport},
+    Editor,
+    VimMode,
+    types::{
+        Attrs,
+        Color,
+        DefaultHost,
+        HighlightKind,
+        Host,
+        SnapshotMode,
+        Style,
+        Viewport,
+    },
 };
 use hjkl_vim::VimEditorExt;
 #[allow(unused_imports)]
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 #[allow(dead_code)]
 fn key(code: KeyCode) -> KeyEvent {
@@ -36,7 +50,11 @@ fn ctrl_key(code: KeyCode) -> KeyEvent {
 
 #[test]
 fn intern_style_dedups_engine_native_styles() {
-    use hjkl_engine::types::{Attrs, Color, Style};
+    use hjkl_engine::types::{
+        Attrs,
+        Color,
+        Style,
+    };
     let mut e = hjkl_vim::vim_editor(
         hjkl_buffer::View::new(),
         hjkl_engine::types::DefaultHost::new(),

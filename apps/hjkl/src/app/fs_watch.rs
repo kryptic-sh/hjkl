@@ -17,11 +17,21 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 
-use hjkl_fs_watch::{FsEvent, Watcher, WatcherBuilder};
+use hjkl_fs_watch::{
+    FsEvent,
+    Watcher,
+    WatcherBuilder,
+};
 
-use super::{App, canon_for_match};
+use super::{
+    App,
+    canon_for_match,
+};
 
 /// Event-driven file-watch state held by [`App`].
 pub struct FsWatch {

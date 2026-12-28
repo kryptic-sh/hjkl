@@ -1,6 +1,10 @@
 //! Minimal `Host` impl for per-field editors.
 
-use hjkl_engine::{CursorShape, Host, Viewport};
+use hjkl_engine::{
+    CursorShape,
+    Host,
+    Viewport,
+};
 use std::time::Instant;
 
 /// Host adapter mounted on every text field's `Editor`. Mirrors

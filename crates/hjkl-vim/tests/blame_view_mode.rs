@@ -9,8 +9,15 @@
 //! impl resolves here.
 
 use hjkl_buffer::View;
-use hjkl_engine::types::{DefaultHost, Options};
-use hjkl_engine::{Editor, ViewMode, VimMode};
+use hjkl_engine::types::{
+    DefaultHost,
+    Options,
+};
+use hjkl_engine::{
+    Editor,
+    ViewMode,
+    VimMode,
+};
 use hjkl_vim::VimEditorExt;
 
 fn make_ed(content: &str) -> Editor<View, DefaultHost> {

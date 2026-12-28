@@ -7,7 +7,12 @@
 //!
 //! No `objc`, `objc2`, or `cocoa-foundation` crate — raw FFI only.
 
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{
+    CStr,
+    CString,
+    c_char,
+    c_void,
+};
 use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------------
@@ -48,7 +53,11 @@ fn pool() -> AutoreleasePool {
     }
 }
 
-use crate::{ClipboardError, MimeType, Selection};
+use crate::{
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 use super::Backend;
 

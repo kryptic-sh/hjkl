@@ -1,10 +1,30 @@
-use hjkl_engine::{CursorShape, Input as EngineInput, Key as EngineKey};
+use hjkl_engine::{
+    CursorShape,
+    Input as EngineInput,
+    Key as EngineKey,
+};
 use hjkl_form::TextFieldEditor;
-use hjkl_prompt::{history_next, history_prev, push_history};
-use ttyr::event::{KeyCode, KeyModifiers};
+use hjkl_prompt::{
+    history_next,
+    history_prev,
+    push_history,
+};
+use ttyr::event::{
+    KeyCode,
+    KeyModifiers,
+};
 
-use super::{App, CmdLineKind, CmdLineWindow, SearchDir};
-use crate::completion::{Completion, CompletionItem, CompletionKind};
+use super::{
+    App,
+    CmdLineKind,
+    CmdLineWindow,
+    SearchDir,
+};
+use crate::completion::{
+    Completion,
+    CompletionItem,
+    CompletionKind,
+};
 
 /// Editor ex-command registry — built once, read-only afterwards. The host
 /// registry is already a `LazyLock` static (`ex_host_cmds::host_registry`);
@@ -1041,7 +1061,11 @@ impl App {
         kind: CmdLineKind,
         prefill: Option<(String, usize)>,
     ) {
-        use crate::app::window::{LayoutTree, SplitDir, Window};
+        use crate::app::window::{
+            LayoutTree,
+            SplitDir,
+            Window,
+        };
         use hjkl_buffer::View;
         use hjkl_engine::BufferEdit;
 

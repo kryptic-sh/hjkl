@@ -3,7 +3,12 @@
 
 use std::path::Path;
 
-use ec4rs::property::{IndentSize, IndentStyle, MaxLineLen, TabWidth};
+use ec4rs::property::{
+    IndentSize,
+    IndentStyle,
+    MaxLineLen,
+    TabWidth,
+};
 use hjkl_engine::types::Options;
 
 /// Override fields of `opts` based on the editorconfig stack discovered

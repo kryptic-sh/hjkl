@@ -1,6 +1,15 @@
-use hjkl_theme::{Color, Modifiers, StyleSpec, Theme};
+use hjkl_theme::{
+    Color,
+    Modifiers,
+    StyleSpec,
+    Theme,
+};
 use hjkl_theme_tui::ToRatatui;
-use ratatui::style::{Color as RColor, Modifier as RMod, Style as RStyle};
+use ratatui::style::{
+    Color as RColor,
+    Modifier as RMod,
+    Style as RStyle,
+};
 
 // 1. Color conversion — alpha dropped silently.
 #[test]

@@ -9,8 +9,16 @@
 //! row 11), `u` — vim restores `'a` to row 10; before this fix it stayed at
 //! row 11.
 
-use hjkl_buffer::{Edit, Position, View};
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_buffer::{
+    Edit,
+    Position,
+    View,
+};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 fn editor(content: &str) -> Editor<View, DefaultHost> {
     let mut e = Editor::new(View::new(), DefaultHost::new(), Options::default());

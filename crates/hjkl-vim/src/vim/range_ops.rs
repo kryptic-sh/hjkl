@@ -2,12 +2,22 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{Mode, Operator, RangeKind};
+use hjkl_vim_types::{
+    Mode,
+    Operator,
+    RangeKind,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line_chars, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_line_chars,
+    buf_set_cursor_rc,
+};
 
 /// Delete the range `[start, end)` (interpretation determined by `kind`) and
 /// stash the deleted text in `register`. `'"'` is the unnamed register.

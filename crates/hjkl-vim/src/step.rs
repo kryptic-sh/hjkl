@@ -24,7 +24,10 @@ pub fn begin_step<H: hjkl_engine::Host>(
     ed: &mut Editor<H>,
     input: hjkl_engine::Input,
 ) -> Result<StepBookkeeping, bool> {
-    use crate::vim::{Mode, Pending};
+    use crate::vim::{
+        Mode,
+        Pending,
+    };
     use hjkl_engine::input::Key;
     // ── Timestamps ───────────────────────────────────────────────────────
     // Phase 7f: sync buffer before motion handlers see it.
@@ -105,7 +108,10 @@ pub fn end_step<H: hjkl_engine::Host>(
     bk: StepBookkeeping,
     consumed: bool,
 ) -> bool {
-    use crate::vim::{Mode, Pending};
+    use crate::vim::{
+        Mode,
+        Pending,
+    };
     let StepBookkeeping {
         pending_was_macro_chord,
         was_insert,

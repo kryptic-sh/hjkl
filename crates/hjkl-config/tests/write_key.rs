@@ -1,6 +1,9 @@
 //! What `write_key_at` leaves of the file it edits, compared byte for byte.
 
-use hjkl_config::{ConfigError, write_key_at};
+use hjkl_config::{
+    ConfigError,
+    write_key_at,
+};
 use toml_edit::Value;
 
 /// The file's bytes after `key` is set to `value` in a file holding `before`.

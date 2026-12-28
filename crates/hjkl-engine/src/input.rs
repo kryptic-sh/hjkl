@@ -170,7 +170,10 @@ fn key_from_tag(tag: &str) -> Option<Input> {
 /// engine-internal path and `hjkl_vim::feed_input` share the same decode
 /// without duplication.
 pub fn from_planned(planned: crate::types::Input) -> Option<Input> {
-    use crate::types::{Input as PlannedInput, SpecialKey};
+    use crate::types::{
+        Input as PlannedInput,
+        SpecialKey,
+    };
     let (key, mods) = match planned {
         PlannedInput::Char(c, m) => (Key::Char(c), m),
         PlannedInput::Key(k, m) => {

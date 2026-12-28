@@ -1,10 +1,19 @@
 //! The clipboard of a test build's [`TuiHost`](super::TuiHost): in memory, one
 //! per host, so no test reaches the desktop's clipboard or the terminal.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{
+    Mutex,
+    MutexGuard,
+};
 
 use hjkl_clipboard::{
-    Backend, BackendKind, Capabilities, Clipboard, ClipboardError, MimeType, Selection,
+    Backend,
+    BackendKind,
+    Capabilities,
+    Clipboard,
+    ClipboardError,
+    MimeType,
+    Selection,
 };
 
 /// Unlike `hjkl_clipboard`'s `MockBackend`, a `get` returns what was last

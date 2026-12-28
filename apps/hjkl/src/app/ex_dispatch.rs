@@ -8,12 +8,22 @@ use std::path::PathBuf;
 use hjkl_buffer::rope_line_str;
 
 use crate::host::TuiHost;
-use crate::save::{confine_save_path, save_file_durable};
+use crate::save::{
+    confine_save_path,
+    save_file_durable,
+};
 use crate::set_tokens::SetLine;
 
-use super::disk_baseline::{DiskBaseline, OnDisk};
+use super::disk_baseline::{
+    DiskBaseline,
+    OnDisk,
+};
 use super::explorer_reconcile::is_same_file;
-use super::{App, DiskState, ex_host_cmds};
+use super::{
+    App,
+    DiskState,
+    ex_host_cmds,
+};
 
 /// Strip trailing `[ \t]` from every line of `slot`'s buffer, returning the
 /// new joined content if anything changed (`None` — no allocation, no
@@ -861,7 +871,10 @@ impl App {
     /// Cursor lands on the first non-blank of the LAST pasted line
     /// (verified against real nvim).
     fn do_put_register(&mut self, reg: char, above: bool, target_line: Option<usize>) {
-        use hjkl_buffer::{Edit, Position};
+        use hjkl_buffer::{
+            Edit,
+            Position,
+        };
         // Register bank is a session-shared Arc, same one the active editor
         // is wired to — read it directly (#151 Stage 2b, rule 4).
         let slot_text = self
@@ -932,7 +945,11 @@ impl App {
     /// With no argument: duplicates the current window (same slot, same
     /// scroll).  With a filename: opens a new slot in the upper half.
     pub(super) fn do_split(&mut self, arg: &str) {
-        use crate::app::window::{LayoutTree, SplitDir, Window};
+        use crate::app::window::{
+            LayoutTree,
+            SplitDir,
+            Window,
+        };
         // Splitting a dock would put a file buffer inside the explorer's or
         // the quickfix window's fixed column/row, at the dock's size — vim
         // doesn't let `:sp` land there either. Reroute to a regular window
@@ -993,7 +1010,11 @@ impl App {
     /// scroll).  With a filename: opens a new slot in the left half.
     /// New window goes on the left (vim convention).
     pub(super) fn do_vsplit(&mut self, arg: &str) {
-        use crate::app::window::{LayoutTree, SplitDir, Window};
+        use crate::app::window::{
+            LayoutTree,
+            SplitDir,
+            Window,
+        };
         // See `do_split`: reroute off a dock before splitting (#63 Phase A).
         self.focus_editor_window_for_open();
         let focused = self.focused_window();
@@ -1047,7 +1068,11 @@ impl App {
 
     /// `:vnew` — open a vertical split with a fresh empty unnamed buffer.
     pub(super) fn do_vnew(&mut self) {
-        use crate::app::window::{LayoutTree, SplitDir, Window};
+        use crate::app::window::{
+            LayoutTree,
+            SplitDir,
+            Window,
+        };
         // See `do_split`: reroute off a dock before splitting (#63 Phase A).
         self.focus_editor_window_for_open();
         let focused = self.focused_window();
@@ -1093,7 +1118,11 @@ impl App {
     ///
     /// New window appears on top (a), existing window stays below (b).
     pub(super) fn do_new(&mut self) {
-        use crate::app::window::{LayoutTree, SplitDir, Window};
+        use crate::app::window::{
+            LayoutTree,
+            SplitDir,
+            Window,
+        };
         // See `do_split`: reroute off a dock before splitting (#63 Phase A).
         self.focus_editor_window_for_open();
         let focused = self.focused_window();
@@ -1479,7 +1508,10 @@ impl App {
     /// Errors during write are logged as debug (not shown to user — swap is
     /// best-effort).
     pub(crate) fn write_swap_for_slot(&mut self, idx: usize) {
-        use hjkl_app::swap::{self, SwapHeader};
+        use hjkl_app::swap::{
+            self,
+            SwapHeader,
+        };
 
         if !self.slot_swap_pending(idx) {
             return;
@@ -2856,7 +2888,11 @@ impl App {
     /// Without: open an empty unnamed buffer. The new tab gets its own layout
     /// and focused window; windows and slots are shared globally.
     pub(super) fn do_tabnew(&mut self, arg: &str) {
-        use crate::app::window::{LayoutTree, Tab, Window};
+        use crate::app::window::{
+            LayoutTree,
+            Tab,
+            Window,
+        };
         use hjkl_buffer::View;
 
         // Save current tab's viewport state before switching.
@@ -3439,7 +3475,10 @@ fn summarize_capabilities(caps: &serde_json::Value) -> String {
 
 /// Format milliseconds-since-epoch delta as a human-readable relative time.
 fn format_swap_age(write_time_unix_ms: u64) -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{
+        SystemTime,
+        UNIX_EPOCH,
+    };
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(write_time_unix_ms, |d| d.as_millis() as u64);

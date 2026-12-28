@@ -1,9 +1,20 @@
 //! Integration tests for hjkl-keymap.
 
-use hjkl_keymap::{Chord, ChordParseError, KeyCode, KeyEvent, KeyModifiers, KeyResolve, Keymap};
+use hjkl_keymap::{
+    Chord,
+    ChordParseError,
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+    KeyResolve,
+    Keymap,
+};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{
+        AtomicBool,
+        Ordering,
+    },
 };
 use std::time::Instant;
 

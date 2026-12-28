@@ -9,7 +9,10 @@
 //! does not go through `Editor::filter_range` at all, so it wouldn't
 //! exercise this fix.
 
-use super::harness::{TerminalSession, wait_for_contents};
+use super::harness::{
+    TerminalSession,
+    wait_for_contents,
+};
 use std::io::Write;
 use std::path::PathBuf;
 

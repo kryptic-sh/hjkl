@@ -9,13 +9,24 @@
 //! consumes `self`, but `BufferView` holds only references, so a fresh value is
 //! rebuilt inside each iteration.
 
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{
+    Criterion,
+    criterion_group,
+    criterion_main,
+};
 
-use hjkl_buffer::{View, Viewport, Wrap};
+use hjkl_buffer::{
+    View,
+    Viewport,
+    Wrap,
+};
 use hjkl_buffer_tui::BufferView;
 use ratatui::buffer::Buffer as TermBuffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style};
+use ratatui::style::{
+    Color,
+    Style,
+};
 use ratatui::widgets::Widget;
 
 fn no_styles(_id: u32) -> Style {

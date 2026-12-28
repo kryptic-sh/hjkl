@@ -5,7 +5,13 @@
 //! content to its prior state. This file proves the property over
 //! randomized text + edit shapes.
 
-use hjkl_buffer::{Edit, MotionKind, Position, View, rope_line_str};
+use hjkl_buffer::{
+    Edit,
+    MotionKind,
+    Position,
+    View,
+    rope_line_str,
+};
 use proptest::prelude::*;
 
 fn buf_lines(buf: &View) -> Vec<String> {

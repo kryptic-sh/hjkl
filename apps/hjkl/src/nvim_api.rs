@@ -26,13 +26,22 @@
 //! The arms of the dispatch `match`. `docs/embed-rpc.md` has the conventions
 //! and where they differ from nvim.
 
-use std::io::{Read, Write};
+use std::io::{
+    Read,
+    Write,
+};
 use std::path::PathBuf;
 
 use anyhow::Result;
 use hjkl_buffer::View;
-use hjkl_engine::{Host, VimMode};
-use hjkl_quickfix::{QfEntry, QfKind};
+use hjkl_engine::{
+    Host,
+    VimMode,
+};
+use hjkl_quickfix::{
+    QfEntry,
+    QfKind,
+};
 use hjkl_vim::VimEditorExt;
 use rmpv::Value;
 
@@ -193,7 +202,10 @@ fn build_app(first_file: Option<PathBuf>) -> anyhow::Result<crate::app::App> {
 
 // ── headless window-geometry helpers ──────────────────────────────────────────
 
-use hjkl_layout::{LayoutRect, SplitDir};
+use hjkl_layout::{
+    LayoutRect,
+    SplitDir,
+};
 
 /// Return the headless buffer-pane area that the layout tree is divided into.
 ///

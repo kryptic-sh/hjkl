@@ -13,14 +13,27 @@
 //! // frame and viewport come from your ratatui setup
 //! ```
 
-use hjkl_hover::{HoverState, HoverViewport, position};
+use hjkl_hover::{
+    HoverState,
+    HoverViewport,
+    position,
+};
 use hjkl_markdown::parse;
-use hjkl_markdown_tui::{MdTheme, to_lines};
+use hjkl_markdown_tui::{
+    MdTheme,
+    to_lines,
+};
 use ratatui::{
     Frame,
     layout::Rect,
     style::Style,
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    widgets::{
+        Block,
+        Borders,
+        Clear,
+        Paragraph,
+        Wrap,
+    },
 };
 
 // ── HoverTheme ────────────────────────────────────────────────────────────────
@@ -189,7 +202,11 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_hover::{HoverAnchor, HoverState, HoverViewport};
+    use hjkl_hover::{
+        HoverAnchor,
+        HoverState,
+        HoverViewport,
+    };
 
     fn make_state(content: &str, col: u16, row: u16) -> HoverState {
         HoverState::new(content.to_string(), HoverAnchor::new(col, row))
@@ -223,7 +240,10 @@ mod tests {
 
     #[test]
     fn overscrolled_popup_still_shows_content() {
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let mut s = make_state("alpha\nbravo\ncharlie", 0, 0);
         s.scroll_lines(10_000); // far past the end
@@ -265,7 +285,10 @@ mod tests {
 
     #[test]
     fn render_cache_counts_parse_and_wrap() {
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         // Content with a line wide enough that the popup width tracks the
         // viewport (max_width is 62, so a >60-col line makes inner.width

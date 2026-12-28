@@ -25,7 +25,13 @@
 //! every window on the buffer) and a settings template used to seed a
 //! freshly (re)targeted window's editor.
 
-pub use hjkl_layout::{Axis, LayoutRect, LayoutTree, SplitDir, WindowId};
+pub use hjkl_layout::{
+    Axis,
+    LayoutRect,
+    LayoutTree,
+    SplitDir,
+    WindowId,
+};
 
 /// Per-tab state: the window arrangement, its focused window, and the tab's
 /// own docks.

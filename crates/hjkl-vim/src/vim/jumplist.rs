@@ -6,7 +6,10 @@ use hjkl_engine::types::JUMPLIST_MAX;
 use hjkl_vim_types::Motion;
 
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line_chars, buf_row_count};
+use hjkl_engine::buf_helpers::{
+    buf_line_chars,
+    buf_row_count,
+};
 
 /// `Ctrl-o` — jump back to the most recent pre-jump position. Saves
 /// the current cursor onto the forward stack so `Ctrl-i` can return.

@@ -3,7 +3,13 @@
 
 use crate::OracleCase;
 use async_trait::async_trait;
-use nvim_rs::{Handler, Neovim, Value, compat::tokio::Compat, create::tokio as create};
+use nvim_rs::{
+    Handler,
+    Neovim,
+    Value,
+    compat::tokio::Compat,
+    create::tokio as create,
+};
 use tokio::process::ChildStdin;
 
 /// State snapshot produced after replaying a case's keystrokes through neovim.

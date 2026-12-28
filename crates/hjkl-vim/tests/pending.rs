@@ -1,4 +1,11 @@
-use hjkl_vim::{EngineCmd, Key, OperatorKind, Outcome, PendingState, pending::step};
+use hjkl_vim::{
+    EngineCmd,
+    Key,
+    OperatorKind,
+    Outcome,
+    PendingState,
+    pending::step,
+};
 
 #[test]
 fn replace_happy_path_commits_char() {

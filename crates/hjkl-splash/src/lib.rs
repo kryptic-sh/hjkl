@@ -6,7 +6,10 @@
 //! consumers cannot accidentally desynchronise the animation by skipping a
 //! per-iteration `advance()` call (the v0.1 footgun).
 
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 pub mod presets;
 pub mod start_screen;

@@ -3,17 +3,34 @@
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
 use hjkl_vim_types::{
-    InsertEntry, InsertReason, LastChange, LastHorizontalMotion, Mode, Motion, Operator, Pending,
+    InsertEntry,
+    InsertReason,
+    LastChange,
+    LastHorizontalMotion,
+    Mode,
+    Motion,
+    Operator,
+    Pending,
     RangeKind,
 };
 
-use hjkl_engine::input::{Input, Key};
+use hjkl_engine::input::{
+    Input,
+    Key,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
 use hjkl_engine::buf_helpers::{
-    buf_cursor_pos, buf_line, buf_line_chars, buf_row_count, buf_set_cursor_rc,
+    buf_cursor_pos,
+    buf_line,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
 };
 
 /// Public(crate) entry: apply operator over the motion identified by a raw
@@ -142,7 +159,11 @@ pub fn gn_find_range<H: hjkl_engine::types::Host>(
     re: &regex::Regex,
     forward: bool,
 ) -> Option<(hjkl_engine::types::Pos, hjkl_engine::types::Pos)> {
-    use hjkl_engine::types::{Cursor, Pos, Search};
+    use hjkl_engine::types::{
+        Cursor,
+        Pos,
+        Search,
+    };
     let cursor = Cursor::cursor(ed.buffer());
     let contains =
         Search::find_prev(ed.buffer(), cursor, re).filter(|m| m.start <= cursor && cursor < m.end);
@@ -170,7 +191,10 @@ pub fn gn_operate<H: hjkl_engine::types::Host>(
     forward: bool,
     count: usize,
 ) {
-    use hjkl_engine::types::{Cursor, Pos};
+    use hjkl_engine::types::{
+        Cursor,
+        Pos,
+    };
     // Make sure the compiled pattern reflects the last `/` or `*` search.
     if let Some(p) = ed.last_search_pattern() {
         ed.push_search_pattern(&p);
@@ -731,7 +755,11 @@ pub fn apply_find_char<H: hjkl_engine::types::Host>(
 mod indent_count_tests {
     use super::*;
     use hjkl_buffer::View;
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     fn make_editor(content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);

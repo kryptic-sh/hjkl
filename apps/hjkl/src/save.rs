@@ -449,7 +449,12 @@ mod save_file_durable_tests {
 
 #[cfg(test)]
 mod eol_state_tests {
-    use super::{EndOfLineToken, EolState, parse_endofline_token, take_endofline_tokens};
+    use super::{
+        EndOfLineToken,
+        EolState,
+        parse_endofline_token,
+        take_endofline_tokens,
+    };
 
     /// One row of the nvim ground-truth tables: the bytes a file was loaded
     /// with, and the bytes `:w` must write back for it, unmodified.

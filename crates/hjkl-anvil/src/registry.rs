@@ -2,7 +2,12 @@
 
 use thiserror::Error;
 
-use crate::manifest::{Manifest, ManifestError, ToolCategory, ToolSpec};
+use crate::manifest::{
+    Manifest,
+    ManifestError,
+    ToolCategory,
+    ToolSpec,
+};
 
 // ── Error ────────────────────────────────────────────────────────────────────
 

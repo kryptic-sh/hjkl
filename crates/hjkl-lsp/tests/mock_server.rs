@@ -7,11 +7,21 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crossbeam_channel::Receiver;
-use serde_json::{Value, json};
-use tokio::io::{AsyncWrite, BufReader, duplex};
+use serde_json::{
+    Value,
+    json,
+};
+use tokio::io::{
+    AsyncWrite,
+    BufReader,
+    duplex,
+};
 
 use hjkl_lsp::codec;
-use hjkl_lsp::{LspEvent, ServerKey};
+use hjkl_lsp::{
+    LspEvent,
+    ServerKey,
+};
 
 /// Helper: read one framed JSON message from a `duplex` end.
 async fn read_json<R: tokio::io::AsyncRead + Unpin>(r: &mut BufReader<R>) -> Value {
@@ -470,7 +480,10 @@ async fn server_request_with_id_zero_not_mistaken_for_init_response() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn spawn_kills_child_on_handshake_failure() {
-    use hjkl_lsp::{Server, ServerConfig};
+    use hjkl_lsp::{
+        Server,
+        ServerConfig,
+    };
 
     let pid_file =
         std::env::temp_dir().join(format!("hjkl-lsp-test-kill-{}.pid", std::process::id()));
@@ -740,7 +753,10 @@ async fn request_with_error_returns_rpc_error() {
 /// shows the spawn-failure message is what this tells apart.
 #[tokio::test]
 async fn spawn_resolves_script_shims() {
-    use hjkl_lsp::{Server, ServerConfig};
+    use hjkl_lsp::{
+        Server,
+        ServerConfig,
+    };
 
     let dir = std::env::temp_dir().join(format!("hjkl-lsp-shim-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

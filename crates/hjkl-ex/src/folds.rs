@@ -1,6 +1,9 @@
 //! `:foldindent` and `:foldsyntax` — Phase 8a.
 
-use crate::{effect::ExEffect, range::LineRange};
+use crate::{
+    effect::ExEffect,
+    range::LineRange,
+};
 use hjkl_engine::Host;
 
 /// `:foldindent` — derive folds from leading-whitespace runs.

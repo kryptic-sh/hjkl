@@ -1,13 +1,26 @@
 //! Shared types: per-mode mouse flags, disk state, LSP structs, and buffer slot.
 
-use super::disk_baseline::{DiskBaseline, OnDisk};
+use super::disk_baseline::{
+    DiskBaseline,
+    OnDisk,
+};
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
-use std::time::{Instant, SystemTime};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::time::{
+    Instant,
+    SystemTime,
+};
 
 use hjkl_buffer::View;
 use hjkl_buffer_tui::Sign;
-use hjkl_engine::{Settings, VimMode, types::ContentEdit};
+use hjkl_engine::{
+    Settings,
+    VimMode,
+    types::ContentEdit,
+};
 
 use crate::syntax::BufferId;
 

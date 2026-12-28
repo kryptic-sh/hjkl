@@ -16,12 +16,19 @@
 //! URLs, git revs, and file paths are facts (not copyrightable). Format
 //! and aggregation logic are MIT (this xtask).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{
+    BTreeMap,
+    BTreeSet,
+};
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{
+    Context,
+    Result,
+    anyhow,
+};
 use regex::Regex;
 use serde::Deserialize;
 

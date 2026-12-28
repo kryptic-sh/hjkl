@@ -11,7 +11,10 @@
 //! on the vim crate (#265).
 
 use crate::Editor;
-use crate::buf_helpers::{buf_line, buf_set_cursor_rc};
+use crate::buf_helpers::{
+    buf_line,
+    buf_set_cursor_rc,
+};
 
 /// Tag kind detected at a cursor position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,7 +246,11 @@ pub fn sync_paired_tag_on_exit<H: crate::types::Host>(ed: &mut Editor<hjkl_buffe
         return;
     }
     // Rewrite the partner's name range with the anchor's name.
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     let start = Position::new(partner.row, partner.name_start_col);
     let end = Position::new(partner.row, partner.name_end_col);
     ed.mutate_edit(Edit::DeleteRange {

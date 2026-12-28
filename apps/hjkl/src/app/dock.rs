@@ -28,9 +28,16 @@
 //! its own, and closing a tab disposes of its docks with the rest of its
 //! windows.
 
-use hjkl_layout::{Fixed, LayoutTree, SplitDir};
+use hjkl_layout::{
+    Fixed,
+    LayoutTree,
+    SplitDir,
+};
 
-use super::window::{self, WindowId};
+use super::window::{
+    self,
+    WindowId,
+};
 
 /// Which feature a dock hosts. [`DockKind::Explorer`] is the only left-dock
 /// kind; the other two are the bottom dock's, and `:copen` / `:lopen`

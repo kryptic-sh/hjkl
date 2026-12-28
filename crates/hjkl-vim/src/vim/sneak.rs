@@ -2,12 +2,25 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{LastChange, LastHorizontalMotion, Motion, Operator, RangeKind};
+use hjkl_vim_types::{
+    LastChange,
+    LastHorizontalMotion,
+    Motion,
+    Operator,
+    RangeKind,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line_chars, buf_row_count, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
+};
 
 /// Scan the buffer from the current cursor position for the `count`-th
 /// occurrence of the two-char digraph `(c1, c2)`.
@@ -271,7 +284,11 @@ pub fn retreat_one<H: hjkl_engine::types::Host>(
 mod sneak_tests {
     use super::*;
     use hjkl_buffer::View;
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     fn make_editor(content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);

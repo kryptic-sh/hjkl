@@ -12,14 +12,31 @@
 #![forbid(unsafe_code)]
 
 use hjkl_buffer::Viewport;
-use hjkl_buffer_tui::{BufferView, Gutter};
+use hjkl_buffer_tui::{
+    BufferView,
+    Gutter,
+};
 use hjkl_engine::Input;
-use hjkl_picker::{Picker, PickerAction, PickerEvent, PreviewHighlighter, PreviewSpans};
+use hjkl_picker::{
+    Picker,
+    PickerAction,
+    PickerEvent,
+    PreviewHighlighter,
+    PreviewSpans,
+};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::widgets::{Block, Borders, Paragraph};
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::widgets::{
+    Block,
+    Borders,
+    Paragraph,
+};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 /// Translate a ttyr key event into picker state changes.
 ///

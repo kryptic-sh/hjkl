@@ -10,7 +10,11 @@
 mod common;
 
 use hjkl_buffer::View;
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 /// Build an editor pre-loaded with `content` and the given language.
 /// The editor starts in Normal mode (default).

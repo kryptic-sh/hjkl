@@ -3,8 +3,15 @@
 //! `bck_word`, `end_word`, `bckend_word`), ported over [`VimBuf`]. vim's
 //! closed-fold steps (`hasFolding`) are not ported.
 
-use super::text_object::{Pos, VisualTextObject, is_wordchar};
-use super::vim_buf::{VimBuf, with_vim_buf};
+use super::text_object::{
+    Pos,
+    VisualTextObject,
+    is_wordchar,
+};
+use super::vim_buf::{
+    VimBuf,
+    with_vim_buf,
+};
 use hjkl_engine::Editor;
 
 /// `iw` / `aw` (`big`: `iW` / `aW`) for an operator: `(start, end)` with

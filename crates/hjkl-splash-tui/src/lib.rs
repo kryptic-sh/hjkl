@@ -2,13 +2,25 @@
 //! into a ratatui [`Frame`].
 
 use hjkl_splash::{
-    CellKind, Layout, Rgb, Splash, default_trail_color, presets, start_screen::StartScreen,
+    CellKind,
+    Layout,
+    Rgb,
+    Splash,
+    default_trail_color,
+    presets,
+    start_screen::StartScreen,
 };
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Style},
-    text::{Line, Span},
+    style::{
+        Color,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
     widgets::Widget,
 };
 

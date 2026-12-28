@@ -17,7 +17,11 @@
 
 use std::ops::Range;
 
-use similar::{ChangeTag, DiffOp, TextDiff};
+use similar::{
+    ChangeTag,
+    DiffOp,
+    TextDiff,
+};
 
 /// Classification of one aligned display row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

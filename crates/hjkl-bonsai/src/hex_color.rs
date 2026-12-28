@@ -30,7 +30,10 @@ use std::sync::Arc;
 
 use crate::HighlightSpan;
 use crate::predicate::MetaValue;
-use crate::rope_slice::{ceil_char_boundary, floor_char_boundary};
+use crate::rope_slice::{
+    ceil_char_boundary,
+    floor_char_boundary,
+};
 
 /// Capture name used for hex color preview spans. Renderers that
 /// understand inline color overlays match on this exact string.

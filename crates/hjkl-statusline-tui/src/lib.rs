@@ -16,12 +16,18 @@
 
 #![forbid(unsafe_code)]
 
-use hjkl_statusline::{Bar, Segment};
+use hjkl_statusline::{
+    Bar,
+    Segment,
+};
 use hjkl_theme_tui::ToRatatui;
 use ratatui::{
     Frame,
     layout::Rect,
-    text::{Line, Span},
+    text::{
+        Line,
+        Span,
+    },
     widgets::Paragraph,
 };
 
@@ -62,12 +68,22 @@ mod tests {
 
     use super::*;
     use hjkl_statusline::{
-        Bar, Color, Segment, StatusTheme, Style, StyleExt, cursor_segment, mode_segment,
+        Bar,
+        Color,
+        Segment,
+        StatusTheme,
+        Style,
+        StyleExt,
+        cursor_segment,
+        mode_segment,
     };
     use ratatui::{
         Terminal,
         backend::TestBackend,
-        style::{Color as RColor, Modifier as RMod},
+        style::{
+            Color as RColor,
+            Modifier as RMod,
+        },
     };
 
     /// Build a test theme via mutation — `StatusTheme` is `#[non_exhaustive]`

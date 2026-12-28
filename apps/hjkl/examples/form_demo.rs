@@ -3,20 +3,43 @@
 //! Builds a form with one of every field type, runs a raw-mode event loop, and prints the submitted values to stderr on `Submit`.
 
 use anyhow::Result;
-use hjkl_editor_tui::form::{FormPalette, draw_form};
+use hjkl_editor_tui::form::{
+    FormPalette,
+    draw_form,
+};
 use hjkl_engine_tui::ttyr_to_input;
 use hjkl_form::{
-    CheckboxField, Field, FieldMeta, Form, FormEvent, SelectField, SubmitField, SubmitOutcome,
+    CheckboxField,
+    Field,
+    FieldMeta,
+    Form,
+    FormEvent,
+    SelectField,
+    SubmitField,
+    SubmitOutcome,
     TextFieldEditor,
 };
 use ratatui::Terminal;
-use std::io::{self, Write as _, stdout};
+use std::io::{
+    self,
+    Write as _,
+    stdout,
+};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{
+    AtomicBool,
+    Ordering,
+};
 use ttyr::backend::TtyrBackend;
-use ttyr::event::{Event, KeyEventKind};
+use ttyr::event::{
+    Event,
+    KeyEventKind,
+};
 use ttyr::reader::Reader;
-use ttyr::terminal::{self, Mode};
+use ttyr::terminal::{
+    self,
+    Mode,
+};
 
 fn build_form(should_quit: Arc<AtomicBool>) -> Form {
     let mut name = TextFieldEditor::with_meta(

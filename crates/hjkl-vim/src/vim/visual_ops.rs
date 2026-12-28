@@ -2,16 +2,34 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{InsertReason, LastChange, Mode, Motion, Operator, RangeKind, VisualExtent};
+use hjkl_vim_types::{
+    InsertReason,
+    LastChange,
+    Mode,
+    Motion,
+    Operator,
+    RangeKind,
+    VisualExtent,
+};
 
 use hjkl_engine::rope_util::rope_line_to_str;
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
-use hjkl_engine::buf_helpers::{
-    buf_cursor_pos, buf_line, buf_line_chars, buf_row_count, buf_set_cursor_rc,
+use crate::vim_state::{
+    vim,
+    vim_mut,
 };
-use hjkl_engine::{Editor, Move};
+use hjkl_engine::buf_helpers::{
+    buf_cursor_pos,
+    buf_line,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
+};
+use hjkl_engine::{
+    Editor,
+    Move,
+};
 
 pub fn apply_visual_operator<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
@@ -773,7 +791,10 @@ pub fn transform_block_case<H: hjkl_engine::types::Host>(
     bot: usize,
     cols: BlockCols,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let tabstop = ed.settings().tabstop;
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     for r in top..=bot.min(rope.len_lines().saturating_sub(1)) {
@@ -889,7 +910,10 @@ pub fn delete_block_contents<H: hjkl_engine::types::Host>(
     bot: usize,
     cols: BlockCols,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let tabstop = ed.settings().tabstop;
     let last_row = bot.min(buf_row_count(ed.buffer()).saturating_sub(1));
@@ -942,7 +966,10 @@ pub fn block_replace_bounds<H: hjkl_engine::types::Host>(
 ) {
     ed.push_undo();
     ed.sync_buffer_content_from_textarea();
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let tabstop = ed.settings().tabstop;
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     for r in top..=bot.min(rope.len_lines().saturating_sub(1)) {
@@ -994,7 +1021,10 @@ pub fn replicate_block_text<H: hjkl_engine::types::Host>(
     pad: bool,
     to_eol: bool,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     // `col` is a character column on the top row; the other rows take the
     // same display column, which a tab before it puts at a different
     // character.
@@ -1114,7 +1144,10 @@ pub fn replay_block_visual_op<H: hjkl_engine::types::Host>(
             if text.is_empty() {
                 ed.jump_cursor(top, left);
             } else {
-                use hjkl_buffer::{Edit, Position};
+                use hjkl_buffer::{
+                    Edit,
+                    Position,
+                };
                 // Top row directly, remaining rows via `replicate_block_text`
                 // (skips rows too short to reach `left`, `:h v_b_c`).
                 ed.mutate_edit(Edit::InsertStr {
@@ -1173,7 +1206,10 @@ pub fn replay_block_insert<H: hjkl_engine::types::Host>(
     to_eol: bool,
     append: bool,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let (top, left) = ed.cursor();
     let bot = replayed_block_bottom(ed, top, rows);
     ed.push_undo();
@@ -1278,7 +1314,10 @@ fn replace_range_with_char<H: hjkl_engine::types::Host>(
 ) {
     ed.push_undo();
     ed.sync_buffer_content_from_textarea();
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     let last_row = bot.0.min(rope.len_lines().saturating_sub(1));
     for row in top.0..=last_row {

@@ -1,8 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use serde::de::DeserializeOwned;
 
-use crate::error::{ConfigError, locate};
+use crate::error::{
+    ConfigError,
+    locate,
+};
 
 /// Application config descriptor.
 ///

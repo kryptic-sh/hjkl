@@ -121,7 +121,10 @@ fn ex_goto_line_100_via_dispatch() {
         .map(|n| format!("line{n}"))
         .collect::<Vec<_>>()
         .join("\n");
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     app.active_editor_mut().mutate_edit(Edit::InsertStr {
         at: Position::new(0, 0),
         text: buf,
@@ -135,8 +138,15 @@ fn ex_goto_line_100_via_dispatch() {
 #[test]
 fn dot_repeat_replays_last_change() {
     use crate::keymap_actions::AppAction;
-    use hjkl_buffer::{Edit, Position};
-    use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent,
+        KeyModifiers,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     app.active_editor_mut().mutate_edit(Edit::InsertStr {
         at: Position::new(0, 0),
@@ -160,8 +170,15 @@ fn dot_repeat_replays_last_change() {
 #[test]
 fn dot_repeat_with_count_3_replays_three_times() {
     use crate::keymap_actions::AppAction;
-    use hjkl_buffer::{Edit, Position};
-    use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent,
+        KeyModifiers,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     app.active_editor_mut().mutate_edit(Edit::InsertStr {
         at: Position::new(0, 0),
@@ -185,8 +202,15 @@ fn dot_repeat_with_count_3_replays_three_times() {
 
 #[test]
 fn ex_goto_line_100_via_command_field_keys() {
-    use hjkl_buffer::{Edit, Position};
-    use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent,
+        KeyModifiers,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     let buf: String = (1..=120)
         .map(|n| format!("line{n}"))
@@ -1459,8 +1483,15 @@ fn set_nohlsearch_keeps_the_pattern_armed() {
 /// user is still typing it.
 #[test]
 fn set_noincsearch_suppresses_the_live_preview() {
-    use hjkl_buffer::{Edit, Position};
-    use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent,
+        KeyModifiers,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
     app.active_editor_mut().mutate_edit(Edit::InsertStr {
@@ -1487,8 +1518,15 @@ fn set_noincsearch_suppresses_the_live_preview() {
 /// typed — the control case for the test above.
 #[test]
 fn incsearch_on_arms_the_pattern_while_typing() {
-    use hjkl_buffer::{Edit, Position};
-    use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent,
+        KeyModifiers,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
     app.active_editor_mut().mutate_edit(Edit::InsertStr {
@@ -1627,7 +1665,10 @@ fn toggle_and_inv_forms_persist_like_plain_set() {
 /// reason; `cursor_column` now has the matching one.
 #[test]
 fn window_cursor_column_diverges_from_the_slot_buffer_cursor() {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     app.active_editor_mut().mutate_edit(Edit::InsertStr {
         at: Position::new(0, 0),

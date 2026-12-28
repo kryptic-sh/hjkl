@@ -27,8 +27,16 @@ fn temp_paths() -> (tempfile::TempDir, AnvilPaths) {
     (tmp, paths)
 }
 
-use hjkl_anvil::installer::{InstallError, InstallStatus};
-use hjkl_anvil::manifest::{GithubMethod, InstallMethod, ToolCategory, ToolSpec};
+use hjkl_anvil::installer::{
+    InstallError,
+    InstallStatus,
+};
+use hjkl_anvil::manifest::{
+    GithubMethod,
+    InstallMethod,
+    ToolCategory,
+    ToolSpec,
+};
 
 // ── Fixture helpers ───────────────────────────────────────────────────────────
 

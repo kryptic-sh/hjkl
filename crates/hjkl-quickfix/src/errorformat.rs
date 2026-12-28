@@ -15,8 +15,14 @@
 //! `:cexpr` / `:lgetexpr` etc. It translates a comma-separated list of vim
 //! errorformat patterns into regexes and matches them line-by-line.
 
-use crate::{QfEntry, QfKind};
-use std::path::{Path, PathBuf};
+use crate::{
+    QfEntry,
+    QfKind,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 // ---- errorformat parser (Phase 5a) ─────────────────────────────────────────
 

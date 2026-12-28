@@ -7,7 +7,14 @@
 
 use std::ops::Range;
 
-use toml_edit::{Document, InlineTable, Item, Key, Table, Value};
+use toml_edit::{
+    Document,
+    InlineTable,
+    Item,
+    Key,
+    Table,
+    Value,
+};
 
 /// A table on the way to the key being set, in either of its two syntaxes.
 #[derive(Clone, Copy)]
@@ -193,7 +200,11 @@ fn same_table(a: &toml::Table, b: &toml::Table) -> bool {
 }
 
 fn same(a: &toml::Value, b: &toml::Value) -> bool {
-    use toml::Value::{Array, Float, Table};
+    use toml::Value::{
+        Array,
+        Float,
+        Table,
+    };
     match (a, b) {
         (Float(a), Float(b)) => a.to_bits() == b.to_bits(),
         (Array(a), Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b)),

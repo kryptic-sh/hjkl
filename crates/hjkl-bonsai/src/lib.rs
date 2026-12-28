@@ -80,24 +80,64 @@ mod test_support;
 pub mod theme;
 
 // Flat re-exports for the primary public API surface.
-pub use comment_markers::{CommentMarkerPass, MarkerWord, default_markers};
+pub use comment_markers::{
+    CommentMarkerPass,
+    MarkerWord,
+    default_markers,
+};
 pub use folds::injected_parse_counter;
 pub use folds::{
-    DEFAULT_FOLD_MARKER_CLOSE, DEFAULT_FOLD_MARKER_OPEN, DEFAULT_REGION_MARKER_CLOSE,
-    DEFAULT_REGION_MARKER_OPEN, InjectedFoldCache, builtin_folds, extract_fold_ranges,
-    extract_fold_ranges_rope, extract_fold_ranges_rope_with_injections,
-    extract_marker_fold_ranges_rope, extract_marker_fold_ranges_rope_multi,
+    DEFAULT_FOLD_MARKER_CLOSE,
+    DEFAULT_FOLD_MARKER_OPEN,
+    DEFAULT_REGION_MARKER_CLOSE,
+    DEFAULT_REGION_MARKER_OPEN,
+    InjectedFoldCache,
+    builtin_folds,
+    extract_fold_ranges,
+    extract_fold_ranges_rope,
+    extract_fold_ranges_rope_with_injections,
+    extract_marker_fold_ranges_rope,
+    extract_marker_fold_ranges_rope_multi,
 };
-pub use hex_color::{HEX_BG_KEY, HEX_COLOR_CAPTURE, HEX_FG_KEY, HexColorPass};
+pub use hex_color::{
+    HEX_BG_KEY,
+    HEX_COLOR_CAPTURE,
+    HEX_FG_KEY,
+    HexColorPass,
+};
 pub use highlighter::install_mimalloc_allocator;
 pub use highlighter::parse_counter;
-pub use highlighter::{HighlightSpan, Highlighter, ParseError, Syntax};
+pub use highlighter::{
+    HighlightSpan,
+    Highlighter,
+    ParseError,
+    Syntax,
+};
 pub use predicate::{
-    Directive, MatchContext, MatchMetadata, MetaValue, Predicate, PredicateArg, PredicateRegistry,
-    Source, directive_fn, predicate_fn,
+    Directive,
+    MatchContext,
+    MatchMetadata,
+    MetaValue,
+    Predicate,
+    PredicateArg,
+    PredicateRegistry,
+    Source,
+    directive_fn,
+    predicate_fn,
 };
 pub use rainbow::{
-    RAINBOW_BRACKET_CAPTURE, RAINBOW_DEPTH_KEY, builtin_rainbows, rainbow_spans, rainbow_spans_rope,
+    RAINBOW_BRACKET_CAPTURE,
+    RAINBOW_DEPTH_KEY,
+    builtin_rainbows,
+    rainbow_spans,
+    rainbow_spans_rope,
 };
-pub use theme::{DotFallbackTheme, StyleSpec, Theme};
-pub use tree_sitter::{InputEdit, Point};
+pub use theme::{
+    DotFallbackTheme,
+    StyleSpec,
+    Theme,
+};
+pub use tree_sitter::{
+    InputEdit,
+    Point,
+};

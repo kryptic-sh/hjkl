@@ -28,7 +28,14 @@
 
 use async_trait::async_trait;
 
-use crate::{Backend, BackendKind, Capabilities, ClipboardError, MimeType, Selection};
+use crate::{
+    Backend,
+    BackendKind,
+    Capabilities,
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 use super::osc52::Osc52Backend;
 
@@ -159,7 +166,10 @@ mod tests {
     use crate::Clipboard;
     use crate::backend::mock::MockBackend;
     use crate::backend::osc52::test_sink;
-    use crate::osc52::{is_in_tmux, write_osc52};
+    use crate::osc52::{
+        is_in_tmux,
+        write_osc52,
+    };
 
     #[test]
     fn falls_back_to_osc52_on_unsupported_mime() {

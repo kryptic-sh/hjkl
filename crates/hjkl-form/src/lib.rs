@@ -19,16 +19,37 @@ pub mod host;
 pub mod submit;
 pub mod validate;
 
-pub use field::{CheckboxField, Field, FieldMeta, SelectField, SubmitField, TextFieldEditor};
-pub use form::{Form, FormEvent, FormMode};
+pub use field::{
+    CheckboxField,
+    Field,
+    FieldMeta,
+    SelectField,
+    SubmitField,
+    TextFieldEditor,
+};
+pub use form::{
+    Form,
+    FormEvent,
+    FormMode,
+};
 pub use host::FormFieldHost;
-pub use submit::{SubmitFn, SubmitOutcome};
-pub use validate::{Validator, validate_field};
+pub use submit::{
+    SubmitFn,
+    SubmitOutcome,
+};
+pub use validate::{
+    Validator,
+    validate_field,
+};
 
 // Convenience re-exports — consumers using `TextFieldEditor` standalone
 // shouldn't need to depend on `hjkl-engine` directly just to talk about
 // inputs and modes.
-pub use hjkl_engine::{CoarseMode, Input, Key};
+pub use hjkl_engine::{
+    CoarseMode,
+    Input,
+    Key,
+};
 
 #[cfg(test)]
 mod smoke_tests {
@@ -57,7 +78,10 @@ mod smoke_tests {
 
     #[test]
     fn dirty_gen_advances_on_field_edit() {
-        use hjkl_engine::{Input, Key};
+        use hjkl_engine::{
+            Input,
+            Key,
+        };
         let mut form = Form::new()
             .with_field(Field::SingleLineText(TextFieldEditor::with_meta(
                 FieldMeta::new("Name"),
@@ -79,7 +103,10 @@ mod smoke_tests {
 
     #[test]
     fn dirty_gen_advances_on_focus_change() {
-        use hjkl_engine::{Input, Key};
+        use hjkl_engine::{
+            Input,
+            Key,
+        };
         let mut form = Form::new()
             .with_field(Field::SingleLineText(TextFieldEditor::with_meta(
                 FieldMeta::new("A"),

@@ -5,7 +5,12 @@
 //! Uses `pollster` as a lightweight block_on executor — no tokio needed.
 //! Add `pollster = "0.3"` to `[dev-dependencies]` to run this example.
 
-use hjkl_clipboard::{Clipboard, ClipboardError, MimeType, Selection};
+use hjkl_clipboard::{
+    Clipboard,
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 fn main() -> Result<(), ClipboardError> {
     pollster::block_on(run())

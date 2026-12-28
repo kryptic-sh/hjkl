@@ -109,8 +109,18 @@ pub fn detect_code_fence_opener(line: &str, cursor_col: usize) -> Option<String>
 }
 #[cfg(test)]
 mod abbrev_tests {
-    use crate::vim::{Abbrev, AbbrevKind, AbbrevTrigger, abbrev_kind, try_abbrev_expand};
-    use AbbrevKind::{End, Full, NonKw};
+    use crate::vim::{
+        Abbrev,
+        AbbrevKind,
+        AbbrevTrigger,
+        abbrev_kind,
+        try_abbrev_expand,
+    };
+    use AbbrevKind::{
+        End,
+        Full,
+        NonKw,
+    };
 
     const ISK: &str = "@,48-57,_,192-255"; // default iskeyword
 

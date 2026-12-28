@@ -1,4 +1,7 @@
-use crate::{Position, Wrap};
+use crate::{
+    Position,
+    Wrap,
+};
 
 /// Where the buffer is scrolled to and how big the visible area is.
 ///

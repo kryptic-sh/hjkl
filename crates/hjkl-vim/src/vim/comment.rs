@@ -2,14 +2,29 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{InsertReason, InsertSession, LastChange, Mode};
+use hjkl_vim_types::{
+    InsertReason,
+    InsertSession,
+    LastChange,
+    Mode,
+};
 
-use hjkl_engine::rope_util::{rope_line_to_str, rope_row_range_str};
+use hjkl_engine::rope_util::{
+    rope_line_to_str,
+    rope_row_range_str,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line, buf_line_chars, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_line,
+    buf_line_chars,
+    buf_set_cursor_rc,
+};
 
 /// Return the ordered (longest-first) list of line-comment prefixes for
 /// `lang`. Each prefix includes one trailing space (e.g. `"// "`).
@@ -160,7 +175,11 @@ pub fn try_dedent_close_bracket<H: hjkl_engine::types::Host>(
     cursor: hjkl_buffer::Position,
     ch: char,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
 
     if !ed.settings().smartindent {
         return false;
@@ -310,7 +329,11 @@ pub fn record_insert_key<H: hjkl_engine::types::Host>(
 /// line rather than one of blanks. Only a row that is still all blanks is
 /// cleared.
 pub fn drop_unused_auto_indent<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>) {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     let Some(row) = vim_mut(ed).auto_indent_row.take() else {
         return;
     };
@@ -445,7 +468,10 @@ pub fn finish_insert_session<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_b
     }
     let open_line = matches!(session.reason, InsertReason::Open { .. });
     if session.count > 1 && !vim(ed).replaying {
-        use hjkl_buffer::{Edit, Position};
+        use hjkl_buffer::{
+            Edit,
+            Position,
+        };
         if open_line {
             // `[count]o` / `[count]O` open `count` SEPARATE lines, each with the
             // typed text. The snapshot restarted once the line was open, so
@@ -532,7 +558,11 @@ pub fn finish_insert_session<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_b
             // redo stack). The buffer clamps the delete to the row's current
             // length, so a row the user shrank below `col` mid-session still
             // loses only the remaining pad.
-            use hjkl_buffer::{Edit, MotionKind, Position};
+            use hjkl_buffer::{
+                Edit,
+                MotionKind,
+                Position,
+            };
             if pre_pad_len < col {
                 ed.mutate_edit(Edit::DeleteRange {
                     start: Position::new(top, pre_pad_len),
@@ -793,7 +823,10 @@ pub fn maybe_word_undo_break<H: hjkl_engine::types::Host>(
     next: char,
 ) {
     use hjkl_engine::UndoGranularity;
-    use hjkl_engine::buf_helpers::{buf_cursor_pos, buf_line};
+    use hjkl_engine::buf_helpers::{
+        buf_cursor_pos,
+        buf_line,
+    };
 
     // Fast-path: default (vim) granularity → no-op.
     if ed.settings().undo_granularity != UndoGranularity::Word {
@@ -856,7 +889,11 @@ pub fn maybe_word_undo_break<H: hjkl_engine::types::Host>(
 mod comment_continuation_tests {
     use super::*;
     use hjkl_buffer::View;
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     fn make_editor_with_lang(lang: &str, content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);
@@ -967,7 +1004,11 @@ mod comment_continuation_tests {
 mod comment_toggle_tests {
     use super::*;
     use hjkl_buffer::View;
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     fn make_rust_editor(content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);
@@ -1118,7 +1159,13 @@ mod comment_toggle_tests {
 #[cfg(test)]
 mod block_edge_insert_tests {
     use hjkl_buffer::View;
-    use hjkl_engine::{DefaultHost, Editor, Input, Key, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Input,
+        Key,
+        Options,
+    };
 
     fn inp(key: Key) -> Input {
         Input {

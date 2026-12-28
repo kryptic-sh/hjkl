@@ -14,14 +14,30 @@
 //! // frame and buf_area come from your ratatui setup
 //! ```
 
-use hjkl_info_popup::{ContentKind, InfoPopup, InfoViewport, geometry};
+use hjkl_info_popup::{
+    ContentKind,
+    InfoPopup,
+    InfoViewport,
+    geometry,
+};
 use hjkl_markdown::parse;
-use hjkl_markdown_tui::{MdTheme, to_lines};
+use hjkl_markdown_tui::{
+    MdTheme,
+    to_lines,
+};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Style},
-    widgets::{Block, Borders, Clear, Paragraph},
+    style::{
+        Color,
+        Style,
+    },
+    widgets::{
+        Block,
+        Borders,
+        Clear,
+        Paragraph,
+    },
 };
 
 // ── InfoPopupTheme ────────────────────────────────────────────────────────────
@@ -191,7 +207,12 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_info_popup::{ContentKind, InfoPopup, InfoViewport, geometry};
+    use hjkl_info_popup::{
+        ContentKind,
+        InfoPopup,
+        InfoViewport,
+        geometry,
+    };
 
     #[test]
     fn theme_default_has_rgb_border() {
@@ -263,7 +284,10 @@ mod tests {
 
     #[test]
     fn render_cache_counts_parse_and_wrap() {
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let mut p = InfoPopup::markdown(
             "info",

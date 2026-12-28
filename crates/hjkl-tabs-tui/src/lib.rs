@@ -23,8 +23,15 @@ use hjkl_tabs::TabBar;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
+    style::{
+        Color,
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
     widgets::Paragraph,
 };
 
@@ -234,7 +241,10 @@ pub fn build_line<Id: Eq + Clone>(
 mod tests {
     use super::*;
     use hjkl_tabs::TabBar;
-    use ratatui::{Terminal, backend::TestBackend};
+    use ratatui::{
+        Terminal,
+        backend::TestBackend,
+    };
 
     fn make_bar(ids_titles: &[(u32, &str)]) -> TabBar<u32> {
         let mut bar = TabBar::new();

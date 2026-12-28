@@ -17,10 +17,22 @@ mod registry;
 mod source;
 mod xdg;
 
-pub use async_loader::{AsyncGrammarLoader, LoadError, LoadHandle};
+pub use async_loader::{
+    AsyncGrammarLoader,
+    LoadError,
+    LoadHandle,
+};
 pub use compile::GrammarCompiler;
 pub use grammar::Grammar;
 pub use loader::GrammarLoader;
-pub use manifest::{LangSpec, Manifest, ManifestMeta, QuerySource};
+pub use manifest::{
+    LangSpec,
+    Manifest,
+    ManifestMeta,
+    QuerySource,
+};
 pub use registry::GrammarRegistry;
-pub use source::{QuerySourceCache, SourceCache};
+pub use source::{
+    QuerySourceCache,
+    SourceCache,
+};

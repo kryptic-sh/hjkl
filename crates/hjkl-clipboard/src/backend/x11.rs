@@ -10,7 +10,11 @@ use std::ffi::c_char;
 
 use crate::ClipboardError;
 
-use super::dlopen::{XcbConnection, XcbFns, xcb_fns};
+use super::dlopen::{
+    XcbConnection,
+    XcbFns,
+    xcb_fns,
+};
 
 // ---------------------------------------------------------------------------
 // Screen info

@@ -28,7 +28,13 @@ use ratatui::widgets::Widget;
 use unicode_width::UnicodeWidthChar;
 
 use hjkl_buffer::wrap::wrap_segments;
-use hjkl_buffer::{Selection, Span, View, Viewport, Wrap};
+use hjkl_buffer::{
+    Selection,
+    Span,
+    View,
+    Viewport,
+    Wrap,
+};
 
 thread_local! {
     /// Reusable per-frame line buffers. `String::clear()` retains each buffer's
@@ -1854,7 +1860,10 @@ impl<R: StyleResolver> BufferView<'_, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::style::{Color, Modifier};
+    use ratatui::style::{
+        Color,
+        Modifier,
+    };
     use ratatui::widgets::Widget;
 
     #[test]
@@ -2240,7 +2249,10 @@ mod tests {
 
     #[test]
     fn selection_bg_applies_only_to_selected_cells() {
-        use hjkl_buffer::{Position, Selection};
+        use hjkl_buffer::{
+            Position,
+            Selection,
+        };
         let b = View::from_str("abcdef");
         let v = vp(10, 1);
         let view = BufferView {
@@ -2295,7 +2307,10 @@ mod tests {
     fn selection_paints_placeholder_on_empty_line_charwise() {
         // Char selection spanning two lines, middle empty row must show
         // a selection cell at col 0 so the user can see the row is in range.
-        use hjkl_buffer::{Position, Selection};
+        use hjkl_buffer::{
+            Position,
+            Selection,
+        };
         let b = View::from_str("abc\n\nxyz");
         let v = vp(10, 3);
         let view = BufferView {
@@ -2398,7 +2413,10 @@ mod tests {
         // The empty row must paint cols 2..=5 (the block's full width),
         // NOT just col 0 — otherwise the block looks broken at empty
         // rows. Matches Neovim's rectangular block highlight.
-        use hjkl_buffer::{Position, Selection};
+        use hjkl_buffer::{
+            Position,
+            Selection,
+        };
         let b = View::from_str("abcdef\n\nuvwxyz");
         let v = vp(10, 3);
         let view = BufferView {
@@ -2465,7 +2483,10 @@ mod tests {
     #[test]
     fn selection_block_placeholder_clips_to_row_width() {
         // Block right edge past row width must stop at row_end_x.
-        use hjkl_buffer::{Position, Selection};
+        use hjkl_buffer::{
+            Position,
+            Selection,
+        };
         let b = View::from_str("abc\n\nxyz");
         let v = vp(5, 3);
         let view = BufferView {

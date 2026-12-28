@@ -1,5 +1,8 @@
 use super::*;
-use crate::app::{CmdLineKind, SearchDir};
+use crate::app::{
+    CmdLineKind,
+    SearchDir,
+};
 
 // ── Phase 1: history ring tests ─────────────────────────────────────────────
 

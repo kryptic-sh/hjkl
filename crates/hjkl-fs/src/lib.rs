@@ -134,17 +134,47 @@ pub mod read;
 // The flat re-exports are the common vocabulary; the modules stay public for
 // callers that want the full surface (cap presets, lock guards, options).
 pub use atomic::{
-    WriteOptions, copy_atomic, probe_writable_nofollow, symlink_atomic, write_atomic,
+    WriteOptions,
+    copy_atomic,
+    probe_writable_nofollow,
+    symlink_atomic,
+    write_atomic,
     write_atomic_with,
 };
-pub use dir::{copy_dir_atomic, move_atomic, remove_path_all};
-pub use dirs::{ensure_private_dir, private_cache_subdir, private_state_subdir};
-pub use identity::{guard_not_swapped, hardlink_count};
-pub use lock::{FileLock, lock_path_for, with_lock_exclusive, with_lock_shared};
-pub use open::{owner_only_options, owner_only_options_no_follow};
-pub use path::{canonicalize_nearest, is_safe_component, resolve_under};
+pub use dir::{
+    copy_dir_atomic,
+    move_atomic,
+    remove_path_all,
+};
+pub use dirs::{
+    ensure_private_dir,
+    private_cache_subdir,
+    private_state_subdir,
+};
+pub use identity::{
+    guard_not_swapped,
+    hardlink_count,
+};
+pub use lock::{
+    FileLock,
+    lock_path_for,
+    with_lock_exclusive,
+    with_lock_shared,
+};
+pub use open::{
+    owner_only_options,
+    owner_only_options_no_follow,
+};
+pub use path::{
+    canonicalize_nearest,
+    is_safe_component,
+    resolve_under,
+};
 pub use process::pid_liveness;
 pub use read::{
-    read_capped, read_capped_from, read_to_string_capped, read_to_string_capped_from,
+    read_capped,
+    read_capped_from,
+    read_to_string_capped,
+    read_to_string_capped_from,
     read_to_string_unbounded,
 };

@@ -1,7 +1,11 @@
 /// Phase 6.6c integration tests: validate that `hjkl_vim::dispatch_input`
 /// correctly routes the search-prompt FSM through `hjkl-vim` rather than
 /// the deprecated engine shim.
-use hjkl_engine::{Editor, Input, Key};
+use hjkl_engine::{
+    Editor,
+    Input,
+    Key,
+};
 use hjkl_vim::VimEditorExt;
 
 fn editor_with(content: &str) -> Editor {

@@ -17,12 +17,25 @@
 //! assert!(!lines.is_empty());
 //! ```
 
-use hjkl_markdown::{ColumnAlign, Event};
-use ratatui::{
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
+use hjkl_markdown::{
+    ColumnAlign,
+    Event,
 };
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use ratatui::{
+    style::{
+        Color,
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+};
+use unicode_width::{
+    UnicodeWidthChar,
+    UnicodeWidthStr,
+};
 
 // ── MdTheme ───────────────────────────────────────────────────────────────────
 

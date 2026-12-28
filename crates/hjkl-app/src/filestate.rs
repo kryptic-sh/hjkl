@@ -22,11 +22,25 @@
 
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::time::{
+    SystemTime,
+    UNIX_EPOCH,
+};
 
-use hjkl_fs::{WriteOptions, ensure_private_dir, with_lock_exclusive, write_atomic};
-use serde::{Deserialize, Serialize};
+use hjkl_fs::{
+    WriteOptions,
+    ensure_private_dir,
+    with_lock_exclusive,
+    write_atomic,
+};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 
 /// Magic prefix for the file-state store.
 pub const MAGIC: [u8; 4] = *b"HSTA";

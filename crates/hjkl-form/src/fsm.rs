@@ -2,9 +2,17 @@
 //! delegation, and submit firing.
 
 use crate::field::Field;
-use crate::form::{Form, FormEvent, FormMode};
+use crate::form::{
+    Form,
+    FormEvent,
+    FormMode,
+};
 use crate::validate::validate_field;
-use hjkl_engine::{CoarseMode, Input, Key};
+use hjkl_engine::{
+    CoarseMode,
+    Input,
+    Key,
+};
 
 impl Form {
     /// Route a key event through the form. Returns an event if the
@@ -264,10 +272,19 @@ fn field_kind(field: &Field) -> FieldKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::{CheckboxField, FieldMeta, SelectField, SubmitField, TextFieldEditor};
+    use crate::field::{
+        CheckboxField,
+        FieldMeta,
+        SelectField,
+        SubmitField,
+        TextFieldEditor,
+    };
     use crate::submit::SubmitOutcome;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{
+        AtomicBool,
+        Ordering,
+    };
 
     fn key(c: char) -> Input {
         Input {

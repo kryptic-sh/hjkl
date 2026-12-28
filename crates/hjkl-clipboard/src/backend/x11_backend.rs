@@ -5,13 +5,28 @@
 
 use async_trait::async_trait;
 
-use crate::{BackendKind, Capabilities, ClipboardError, MimeType, Selection};
+use crate::{
+    BackendKind,
+    Capabilities,
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 use super::{
     Backend,
     x11_thread::{
-        self, X11Op, X11OpResult, X11Thread, atom_to_mime, available_clipboard, clear_clipboard,
-        get_clipboard, mime_to_atom_or_name, sel_to_atom, set_clipboard,
+        self,
+        X11Op,
+        X11OpResult,
+        X11Thread,
+        atom_to_mime,
+        available_clipboard,
+        clear_clipboard,
+        get_clipboard,
+        mime_to_atom_or_name,
+        sel_to_atom,
+        set_clipboard,
     },
 };
 

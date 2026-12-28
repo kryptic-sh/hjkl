@@ -4,7 +4,11 @@
 
 use std::sync::LazyLock;
 
-use hjkl_ex::{ArgKind, ExEffect, HostCmd};
+use hjkl_ex::{
+    ArgKind,
+    ExEffect,
+    HostCmd,
+};
 
 use super::App;
 

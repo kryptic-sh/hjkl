@@ -30,5 +30,9 @@ pub use captures::CaptureMap;
 pub use color::Color;
 pub use error::ThemeError;
 pub use palette::Palette;
-pub use style::{Modifiers, StyleSpec, UiStyles};
+pub use style::{
+    Modifiers,
+    StyleSpec,
+    UiStyles,
+};
 pub use theme::Theme;

@@ -1,6 +1,9 @@
 //! Workspace root detection via marker files/directories.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 /// Walk ancestors of `start` looking for any of the given `markers` (files or
 /// directories). Returns the first ancestor directory that contains a marker,

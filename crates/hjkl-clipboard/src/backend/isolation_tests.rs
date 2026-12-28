@@ -3,14 +3,28 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{
+    AsRawFd,
+    FromRawFd,
+    OwnedFd,
+};
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{
+    Command,
+    Stdio,
+};
+use std::time::{
+    Duration,
+    Instant,
+};
 
-use super::test_process::{CHILD_MARKER, Reaped, tie_to_this_thread};
+use super::test_process::{
+    CHILD_MARKER,
+    Reaped,
+    tie_to_this_thread,
+};
 use super::wayland::WaylandConnection;
 use super::x11::X11Connection;
 

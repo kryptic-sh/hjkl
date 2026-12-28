@@ -50,7 +50,10 @@ pub(super) fn esc(app: &mut App) {
 /// Plant a swap newer than the file of slot `idx`, holding `body`, and offer
 /// its recovery.
 fn plant_swap(app: &mut App, dir: &TempDir, idx: usize, body: &str) -> std::path::PathBuf {
-    use hjkl_app::swap::{self, SwapHeader};
+    use hjkl_app::swap::{
+        self,
+        SwapHeader,
+    };
     let file = app.slots[idx].filename.clone().unwrap();
     let swap_path = dir.path().join(format!("{idx}.swp"));
     let header = SwapHeader {

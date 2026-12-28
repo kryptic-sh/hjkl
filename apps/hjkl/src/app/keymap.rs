@@ -1,6 +1,15 @@
 use hjkl_engine::input::encode_macro;
-use hjkl_engine::{Input, Key, VimMode};
-use hjkl_keymap::{Chord, KeyCode as KmKeyCode, KeyModifiers, key::KeyEvent};
+use hjkl_engine::{
+    Input,
+    Key,
+    VimMode,
+};
+use hjkl_keymap::{
+    Chord,
+    KeyCode as KmKeyCode,
+    KeyModifiers,
+    key::KeyEvent,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MapMode {
@@ -66,7 +75,11 @@ pub fn format_user_map_list(records: &[UserKeymapRecord], modes: &[MapMode]) -> 
 /// `Key::Null` has no clean equivalent; it maps to `KeyCode::Char('\0')` so
 /// dispatch is consistent and nothing special happens for it.
 pub fn input_to_km_event(input: Input) -> hjkl_keymap::KeyEvent {
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     let code = match input.key {
         Key::Char(c) => KmCode::Char(c),
         Key::Backspace => KmCode::Backspace,
@@ -398,7 +411,10 @@ mod tests {
 
     #[test]
     fn input_to_km_event_char() {
-        use hjkl_keymap::{KeyCode, KeyModifiers};
+        use hjkl_keymap::{
+            KeyCode,
+            KeyModifiers,
+        };
         let ev = input_to_km_event(ch('x'));
         assert_eq!(ev.code, KeyCode::Char('x'));
         assert_eq!(ev.modifiers, KeyModifiers::NONE);
@@ -406,7 +422,10 @@ mod tests {
 
     #[test]
     fn input_to_km_event_ctrl() {
-        use hjkl_keymap::{KeyCode, KeyModifiers};
+        use hjkl_keymap::{
+            KeyCode,
+            KeyModifiers,
+        };
         let input = Input {
             key: Key::Char('w'),
             ctrl: true,

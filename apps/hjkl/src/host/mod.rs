@@ -17,9 +17,21 @@
 //! Mirrors the shape of `sqeel-tui::SqeelHost` so the eventual switch
 //! to `Editor<B, H>` is a single-callsite swap.
 
-use hjkl_clipboard::{Capabilities, Clipboard, MimeType, Selection};
-use hjkl_engine::{CursorShape, Host, Viewport};
-use std::sync::atomic::{AtomicBool, Ordering};
+use hjkl_clipboard::{
+    Capabilities,
+    Clipboard,
+    MimeType,
+    Selection,
+};
+use hjkl_engine::{
+    CursorShape,
+    Host,
+    Viewport,
+};
+use std::sync::atomic::{
+    AtomicBool,
+    Ordering,
+};
 use std::time::Instant;
 
 #[cfg(test)]

@@ -2,7 +2,11 @@ use super::*;
 use hjkl_engine::VimMode;
 use hjkl_engine::rope_util::rope_to_lines_vec;
 use std::time::Duration;
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -192,7 +196,10 @@ fn make_workspace_edit(
 fn drive_key(app: &mut App, ct_key: KeyEvent) {
     // App-level pending-state reducer (hjkl-vim): takes priority over everything.
     if let Some(state) = app.pending_state {
-        use hjkl_vim::{Key as VimKey, Outcome};
+        use hjkl_vim::{
+            Key as VimKey,
+            Outcome,
+        };
         let vim_key = match ct_key.key {
             KeyCode::Char(c) => Some(VimKey::Char(c)),
             KeyCode::Esc => Some(VimKey::Esc),

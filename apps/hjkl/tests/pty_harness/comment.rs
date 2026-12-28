@@ -14,7 +14,10 @@
 //! `settings.filetype` (see `hjkl-ex/src/setopt.rs`), which is all
 //! `toggle_comment_range` reads to resolve the comment marker.
 
-use super::harness::{TerminalSession, wait_for_contents};
+use super::harness::{
+    TerminalSession,
+    wait_for_contents,
+};
 use std::io::Write;
 use std::path::PathBuf;
 

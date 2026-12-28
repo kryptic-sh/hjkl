@@ -8,10 +8,20 @@
 
 #![no_main]
 
-use arbitrary::{Arbitrary, Unstructured};
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
-use hjkl_engine::types::{DefaultHost, Options};
+use arbitrary::{
+    Arbitrary,
+    Unstructured,
+};
+use hjkl_engine::types::{
+    DefaultHost,
+    Options,
+};
 use libfuzzer_sys::fuzz_target;
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 #[derive(Debug, Arbitrary)]
 enum FuzzKey {

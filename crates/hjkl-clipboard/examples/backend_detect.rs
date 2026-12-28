@@ -4,7 +4,10 @@
 //!
 //! Useful for diagnosing silent OSC 52 fallback when no display is reachable.
 
-use hjkl_clipboard::{Clipboard, ClipboardError};
+use hjkl_clipboard::{
+    Clipboard,
+    ClipboardError,
+};
 
 fn main() -> Result<(), ClipboardError> {
     match Clipboard::new() {

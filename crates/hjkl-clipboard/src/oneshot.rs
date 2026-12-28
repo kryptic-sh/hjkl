@@ -7,7 +7,10 @@
 // direct so Oneshot is dead on those targets at the module level.
 #![allow(dead_code)]
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 use std::task::Waker;
 
 enum SlotState<T> {
@@ -68,7 +71,11 @@ impl<T> Oneshot<T> {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::task::{Context, Poll, Wake};
+    use std::task::{
+        Context,
+        Poll,
+        Wake,
+    };
 
     // ---------------------------------------------------------------------------
     // Minimal waker helpers

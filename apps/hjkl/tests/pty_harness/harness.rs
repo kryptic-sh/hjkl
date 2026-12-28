@@ -13,12 +13,28 @@
 //! variable. The initial spawn wait (waiting for the first frame) is 300 ms
 //! by default; override with `E2E_SPAWN_MS`.
 
-use portable_pty::{Child, CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem as _};
-use std::io::{Read as _, Write};
+use portable_pty::{
+    Child,
+    CommandBuilder,
+    MasterPty,
+    NativePtySystem,
+    PtySize,
+    PtySystem as _,
+};
+use std::io::{
+    Read as _,
+    Write,
+};
 use std::num::NonZeroU16;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{
+    AtomicU64,
+    Ordering,
+};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 use std::time::Duration;
 
 // ── Binary ───────────────────────────────────────────────────────────────────

@@ -2,16 +2,33 @@ use hjkl_engine::Host;
 use hjkl_engine_tui::EditorRatatuiExt;
 use std::path::Path;
 
-use hjkl_bonsai::{CommentMarkerPass, Highlighter, Theme};
-use hjkl_engine::types::{Attrs, Color as EngineColor, Style as EngineStyle};
+use hjkl_bonsai::{
+    CommentMarkerPass,
+    Highlighter,
+    Theme,
+};
+use hjkl_engine::types::{
+    Attrs,
+    Color as EngineColor,
+    Style as EngineStyle,
+};
 use hjkl_picker::PreviewSpans;
 
-use hjkl_app::git::{GitChange, GitChangeKind};
-use hjkl_app::git_worker::{BlameJob, GitJob};
+use hjkl_app::git::{
+    GitChange,
+    GitChangeKind,
+};
+use hjkl_app::git_worker::{
+    BlameJob,
+    GitJob,
+};
 use hjkl_buffer::FoldIndex;
 use hjkl_buffer_tui::Sign;
 use hjkl_lang::GrammarRequest;
-use ratatui::style::{Color, Style};
+use ratatui::style::{
+    Color,
+    Style,
+};
 
 use super::App;
 use super::syntax::DetectOptions;
@@ -63,7 +80,10 @@ impl App {
     }
 
     pub(crate) fn refresh_git_signs_inner(&mut self, force: bool) {
-        use std::time::{Duration, Instant};
+        use std::time::{
+            Duration,
+            Instant,
+        };
         const REFRESH_MIN_INTERVAL: Duration = Duration::from_millis(250);
 
         let Some(path) = self.slot_read_path(self.focused_slot_idx()) else {
@@ -220,7 +240,10 @@ impl App {
     }
 
     fn refresh_blame_inner(&mut self, force: bool) {
-        use std::time::{Duration, Instant};
+        use std::time::{
+            Duration,
+            Instant,
+        };
         const BLAME_MIN_INTERVAL: Duration = Duration::from_millis(250);
 
         // When neither inline nor blame-view is on, clear stale data and bail.

@@ -3,9 +3,17 @@
 //! (dropped `hjkl-vim`'s `crossterm` feature gate).
 
 use hjkl_engine::rope_util::rope_to_lines_vec;
-use hjkl_engine::{Editor, Host, VimMode};
+use hjkl_engine::{
+    Editor,
+    Host,
+    VimMode,
+};
 use hjkl_vim::VimEditorExt;
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 fn run_keys<H: hjkl_engine::types::Host>(e: &mut Editor<hjkl_buffer::View, H>, keys: &str) {
     // Minimal notation:
@@ -3714,7 +3722,10 @@ fn buffer_selection_none_in_normal_mode() {
 
 #[test]
 fn buffer_selection_char_in_visual_mode() {
-    use hjkl_buffer::{Position, Selection};
+    use hjkl_buffer::{
+        Position,
+        Selection,
+    };
     let mut e = editor_with("hello world");
     run_keys(&mut e, "vlll");
     assert_eq!(
@@ -3852,7 +3863,10 @@ fn iskeyword_with_dash_treats_dash_as_word_char() {
 
 #[test]
 fn timeoutlen_drops_pending_g_prefix() {
-    use std::time::{Duration, Instant};
+    use std::time::{
+        Duration,
+        Instant,
+    };
     let mut e = editor_with("a\nb\nc");
     e.jump_cursor(2, 0);
     // First `g` lands us in g-pending state.
@@ -4676,7 +4690,10 @@ fn buffer_selection_block_uses_display_columns() {
     // `a` after `\tab`'s tab sits in display column 4, which on the row below
     // is character 4; the corners carry display columns, not `a`'s character
     // column 1.
-    use hjkl_buffer::{Position, Selection};
+    use hjkl_buffer::{
+        Position,
+        Selection,
+    };
     let mut e = editor_with("\tab\nxyzwvu");
     e.settings_mut().tabstop = 4;
     run_keys(&mut e, "l<C-v>j");
@@ -4691,7 +4708,10 @@ fn buffer_selection_block_uses_display_columns() {
 
 #[test]
 fn buffer_selection_block_in_visual_block_mode() {
-    use hjkl_buffer::{Position, Selection};
+    use hjkl_buffer::{
+        Position,
+        Selection,
+    };
     let mut e = editor_with("aaaa\nbbbb\ncccc");
     run_keys(&mut e, "<C-v>jl");
     assert_eq!(

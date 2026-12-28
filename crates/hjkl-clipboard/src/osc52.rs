@@ -3,7 +3,10 @@
 //! Detects SSH sessions and tmux, wraps payloads in the appropriate escape
 //! sequences, and writes them to stdout.
 
-use std::io::{self, Write};
+use std::io::{
+    self,
+    Write,
+};
 
 use crate::base64::base64_encode;
 

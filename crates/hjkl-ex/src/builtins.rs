@@ -1,14 +1,27 @@
 use crate::{
-    effect::{ExEffect, QfCommand},
+    effect::{
+        ExEffect,
+        QfCommand,
+    },
     range::LineRange,
-    registry::{ArgKind, ExCommand, Registry},
+    registry::{
+        ArgKind,
+        ExCommand,
+        Registry,
+    },
 };
 use hjkl_engine::Host;
 use hjkl_vim::VimEditorExt;
 
 // ---- folds / global / shell are in their own modules -----------------------
-use crate::folds::{apply_fold_indent, apply_fold_syntax};
-use crate::global::{global_match_handler, vglobal_handler};
+use crate::folds::{
+    apply_fold_indent,
+    apply_fold_syntax,
+};
+use crate::global::{
+    global_match_handler,
+    vglobal_handler,
+};
 
 // ---- quit ------------------------------------------------------------------
 
@@ -132,7 +145,10 @@ fn read_handler_impl<H: Host>(
     range: Option<LineRange>,
     at_zero: bool,
 ) -> Option<ExEffect> {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
 
     let path = args.trim();
     if path.is_empty() {
@@ -913,7 +929,11 @@ pub fn delete_handler<H: Host>(
     args: &str,
     range: Option<LineRange>,
 ) -> Option<ExEffect> {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
 
     let (reg, count) = match parse_reg_count(args) {
         Ok(rc) => rc,
@@ -1280,7 +1300,11 @@ pub fn substitute_handler<H: Host>(
     range: Option<LineRange>,
 ) -> Option<ExEffect> {
     use hjkl_engine::substitute::{
-        SubstituteCmd, apply_substitute, collect_substitute_matches, parse_flags, parse_substitute,
+        SubstituteCmd,
+        apply_substitute,
+        collect_substitute_matches,
+        parse_flags,
+        parse_substitute,
     };
 
     let trimmed = args.trim_start();
@@ -1487,7 +1511,10 @@ pub fn repeat_substitute_handler<H: Host>(
     keep_flags: bool,
     range: Option<LineRange>,
 ) -> ExEffect {
-    use hjkl_engine::substitute::{SubstFlags, apply_substitute};
+    use hjkl_engine::substitute::{
+        SubstFlags,
+        apply_substitute,
+    };
 
     let Some(cmd) = editor.last_substitute() else {
         return ExEffect::Error("no previous substitute".into());
@@ -3705,8 +3732,17 @@ fn cabclear_handler<H: Host>(
 mod tests {
     use super::*;
     use crate::range::LineRange;
-    use crate::test_util::{buf_line, buf_lines, make_editor, make_editor_with_lines};
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use crate::test_util::{
+        buf_line,
+        buf_lines,
+        make_editor,
+        make_editor_with_lines,
+    };
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     // ── :> / :< shift commands ────────────────────────────────────────────────
 

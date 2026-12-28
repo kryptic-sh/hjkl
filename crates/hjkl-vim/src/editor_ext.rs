@@ -9,11 +9,29 @@
 //! them up with `use hjkl_vim::VimEditorExt`.
 
 use crate::vim::{
-    AbbrevTrigger, InsertDir, InsertReason, LastVisual, Motion, Operator, RangeKind, TextObject,
+    AbbrevTrigger,
+    InsertDir,
+    InsertReason,
+    LastVisual,
+    Motion,
+    Operator,
+    RangeKind,
+    TextObject,
 };
 use hjkl_engine::input::Input;
-use hjkl_engine::types::{Highlight, HighlightKind, Host, Pos};
-use hjkl_engine::{Editor, FsmMode, MarkJump, MotionKind, VimMode};
+use hjkl_engine::types::{
+    Highlight,
+    HighlightKind,
+    Host,
+    Pos,
+};
+use hjkl_engine::{
+    Editor,
+    FsmMode,
+    MarkJump,
+    MotionKind,
+    VimMode,
+};
 
 /// Move a position back by one character, wrapping to the end of the previous
 /// line when at column 0. Clamps at the buffer start `(0, 0)`. Used to render
@@ -1169,7 +1187,10 @@ impl<H: Host> VimEditorExt for Editor<hjkl_buffer::View, H> {
     }
 
     fn buffer_selection(&self) -> Option<hjkl_buffer::Selection> {
-        use hjkl_buffer::{Position, Selection};
+        use hjkl_buffer::{
+            Position,
+            Selection,
+        };
         let (cr, cc) = self.cursor();
         match self.vim_mode() {
             VimMode::Visual => {

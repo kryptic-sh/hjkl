@@ -330,7 +330,10 @@ mod host_registry_tests {
 mod tests {
     use super::*;
     use crate::effect::ExEffect;
-    use hjkl_engine::{DefaultHost, Editor};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+    };
 
     fn noop_handler(
         _editor: &mut Editor<hjkl_buffer::View, DefaultHost>,

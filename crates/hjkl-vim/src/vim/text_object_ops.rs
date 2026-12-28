@@ -2,13 +2,26 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{Mode, Operator, RangeKind};
+use hjkl_vim_types::{
+    Mode,
+    Operator,
+    RangeKind,
+};
 
-use super::command::{build_indent, cut_vim_range_inner, indent_width, read_vim_range};
+use super::command::{
+    build_indent,
+    cut_vim_range_inner,
+    indent_width,
+    read_vim_range,
+};
 use super::*;
 use crate::vim_state::vim_mut;
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line_chars, buf_row_count, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
+};
 use hjkl_engine::rope_util::rope_line_to_str;
 
 /// Resolve the range of `i<quote>` (inner quote) at the current cursor
@@ -375,7 +388,10 @@ pub fn reflow_rows<H: hjkl_engine::types::Host>(
     // instead swallows the newline BEFORE `top` (mirroring
     // `Editor::splice_row_range`), so a trailing newline is never doubled
     // nor dropped. push_undo above means `u` reverses.
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let joined = wrapped.join("\n");
     let (start, end, with) = if bot + 1 < n {
         (
@@ -421,7 +437,10 @@ pub fn reflow_rows_keep_cursor<H: hjkl_engine::types::Host>(
 
     // Same single bounded splice as `reflow_rows` — see that fn for the
     // boundary-newline rationale.
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let joined = wrapped.join("\n");
     let (start, end, with) = if bot + 1 < n {
         (
@@ -565,7 +584,10 @@ pub fn apply_case_op_to_selection<H: hjkl_engine::types::Host>(
     bot: (usize, usize),
     kind: RangeKind,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     ed.push_undo();
     let saved_yank = ed.yank();
     let saved_yank_linewise = ed.yank_linewise();
@@ -653,7 +675,10 @@ pub fn indent_rows<H: hjkl_engine::types::Host>(
     let width = ed.settings().shiftwidth.saturating_mul(count.max(1));
     let expandtab = ed.settings().expandtab;
     let tabstop = ed.settings().tabstop.max(1);
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     let bot = bot.min(rope.len_lines().saturating_sub(1));
     for r in top..=bot {
@@ -730,7 +755,10 @@ pub fn indent_block<H: hjkl_engine::types::Host>(
     let expandtab = ed.settings().expandtab;
     let tabstop = ed.settings().tabstop.max(1);
     let cursor_col = block_start_col(ed, top, cols);
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     let bot = bot.min(rope.len_lines().saturating_sub(1));
     for r in top..=bot {
@@ -787,7 +815,10 @@ pub fn outdent_block<H: hjkl_engine::types::Host>(
     let width = ed.settings().shiftwidth.saturating_mul(count.max(1));
     let tabstop = ed.settings().tabstop.max(1);
     let cursor_col = block_start_col(ed, top, cols);
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     let bot = bot.min(rope.len_lines().saturating_sub(1));
     for r in top..=bot {
@@ -844,7 +875,10 @@ pub fn outdent_rows<H: hjkl_engine::types::Host>(
     let width = ed.settings().shiftwidth.saturating_mul(count.max(1));
     let expandtab = ed.settings().expandtab;
     let tabstop = ed.settings().tabstop.max(1);
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     let bot = bot.min(rope.len_lines().saturating_sub(1));
     for r in top..=bot {
@@ -976,7 +1010,10 @@ pub fn auto_indent_rows<H: hjkl_engine::types::Host>(
         "\t".to_string()
     };
 
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let rope = hjkl_engine::types::Query::rope(ed.buffer());
     let bot = bot.min(rope.len_lines().saturating_sub(1));
 
@@ -1099,11 +1136,24 @@ pub fn clamp_cursor_to_normal_mode<H: hjkl_engine::types::Host>(
 #[cfg(test)]
 mod tests {
     use super::{
-        WrapOpts, apply_case_op_to_selection, greedy_wrap, indent_rows, outdent_rows,
-        reflow_keep_cursor, reflow_rows, toggle_case_str,
+        WrapOpts,
+        apply_case_op_to_selection,
+        greedy_wrap,
+        indent_rows,
+        outdent_rows,
+        reflow_keep_cursor,
+        reflow_rows,
+        toggle_case_str,
     };
-    use hjkl_buffer::{View, rope_line_str};
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_buffer::{
+        View,
+        rope_line_str,
+    };
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     #[test]
     fn toggle_case_preserves_multi_character_unicode_mappings() {
@@ -1378,8 +1428,14 @@ mod tests {
     /// `record_delete` the pre-transform text, clobbering all three.
     #[test]
     fn case_op_preserves_clipboard_small_delete_and_unnamed() {
-        use hjkl_engine::{Host as _, Slot};
-        use hjkl_vim_types::{Operator, RangeKind};
+        use hjkl_engine::{
+            Host as _,
+            Slot,
+        };
+        use hjkl_vim_types::{
+            Operator,
+            RangeKind,
+        };
 
         let mut ed = crate::vim::vim_editor(
             View::from_str("ab1 cd"),
@@ -1420,8 +1476,14 @@ mod tests {
     /// `"1`). Regression for the same `cut_vim_range` recording bug.
     #[test]
     fn linewise_case_op_does_not_shift_delete_ring() {
-        use hjkl_engine::{Host as _, Slot};
-        use hjkl_vim_types::{Operator, RangeKind};
+        use hjkl_engine::{
+            Host as _,
+            Slot,
+        };
+        use hjkl_vim_types::{
+            Operator,
+            RangeKind,
+        };
 
         let mut ed = crate::vim::vim_editor(
             View::from_str("abc\ndef"),

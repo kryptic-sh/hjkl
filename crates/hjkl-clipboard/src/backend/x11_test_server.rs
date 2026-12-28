@@ -5,9 +5,19 @@
 
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::{OnceLock, mpsc};
-use std::time::{Duration, Instant};
+use std::process::{
+    Child,
+    Command,
+    Stdio,
+};
+use std::sync::{
+    OnceLock,
+    mpsc,
+};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 use super::test_process::tie_to_this_thread;
 

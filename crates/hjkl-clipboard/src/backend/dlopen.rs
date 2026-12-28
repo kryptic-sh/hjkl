@@ -4,7 +4,13 @@
 //! most once per process. Missing libraries return
 //! [`ClipboardError::LibNotFound`].
 
-use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use std::ffi::{
+    CStr,
+    c_char,
+    c_int,
+    c_uint,
+    c_void,
+};
 use std::sync::OnceLock;
 
 use crate::ClipboardError;

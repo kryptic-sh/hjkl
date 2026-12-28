@@ -8,9 +8,17 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use crate::{ClipboardError, MimeType, Selection, Uri};
+use crate::{
+    ClipboardError,
+    MimeType,
+    Selection,
+    Uri,
+};
 
-use super::{Backend, MAX_READ_BYTES};
+use super::{
+    Backend,
+    MAX_READ_BYTES,
+};
 
 // ---------------------------------------------------------------------------
 // Win32 type aliases — integer-backed, no external crates.
@@ -32,7 +40,15 @@ mod win32_types {
     pub(super) type HGLOBAL = HANDLE;
 }
 
-use win32_types::{BOOL, DWORD, HANDLE, HGLOBAL, HWND, SIZE_T, UINT};
+use win32_types::{
+    BOOL,
+    DWORD,
+    HANDLE,
+    HGLOBAL,
+    HWND,
+    SIZE_T,
+    UINT,
+};
 
 // ---------------------------------------------------------------------------
 // Win32 constants.

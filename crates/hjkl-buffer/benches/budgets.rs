@@ -16,8 +16,16 @@
 // `BufferView` renderer + the engine's `search_*` free functions both
 // compose this primitive). No deprecated accessors involved.
 
-use criterion::{Criterion, criterion_group, criterion_main};
-use hjkl_buffer::{Edit, Position, View};
+use criterion::{
+    Criterion,
+    criterion_group,
+    criterion_main,
+};
+use hjkl_buffer::{
+    Edit,
+    Position,
+    View,
+};
 use regex::Regex;
 use std::hint::black_box;
 

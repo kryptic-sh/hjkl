@@ -41,40 +41,118 @@ pub mod types;
 mod viewport_math;
 
 pub use cursor_move::Move;
-pub use discipline::{DisciplineState, NoDiscipline};
+pub use discipline::{
+    DisciplineState,
+    NoDiscipline,
+};
 pub use editor::{
-    ChangeBank, CursorScrollTarget, Editor, GlobalMarks, LspIntent, MarkJump, SearchBank, Settings,
+    ChangeBank,
+    CursorScrollTarget,
+    Editor,
+    GlobalMarks,
+    LspIntent,
+    MarkJump,
+    SearchBank,
+    Settings,
     UndoGranularity,
 };
-pub use input::{Input, Key, decode_macro, from_planned as decode_planned_input};
-pub use registers::{Registers, Slot};
-pub use selection_shift::{Sel, shift_position, shift_sel};
+pub use input::{
+    Input,
+    Key,
+    decode_macro,
+    from_planned as decode_planned_input,
+};
+pub use registers::{
+    Registers,
+    Slot,
+};
+pub use selection_shift::{
+    Sel,
+    shift_position,
+    shift_sel,
+};
 pub use viewport_math::rope_line_slice;
 
-pub use buffer_impl::{BufferFoldProvider, BufferFoldProviderMut, SnapshotFoldProvider};
+pub use buffer_impl::{
+    BufferFoldProvider,
+    BufferFoldProviderMut,
+    SnapshotFoldProvider,
+};
 pub use keymap_motion::MotionKind;
 pub use substitute::{
-    SubstError, SubstFlags, SubstituteCmd, SubstituteMatch, SubstituteOutcome,
-    apply_collected_matches, apply_substitute, collect_substitute_matches, parse_substitute,
+    SubstError,
+    SubstFlags,
+    SubstituteCmd,
+    SubstituteMatch,
+    SubstituteOutcome,
+    apply_collected_matches,
+    apply_substitute,
+    collect_substitute_matches,
+    parse_substitute,
 };
 pub use types::{
-    Attrs, BufferEdit, BufferId, Color, ContentEdit, Cursor, CursorShape, DefaultHost, Edit,
-    EditorSnapshot, EngineError, FoldOp, FoldProvider, Highlight, HighlightKind, Host,
-    Input as PlannedInput, Mode, Modifiers, MouseEvent, MouseKind, NoopFoldProvider, OptionValue,
-    Options, Pos, Query, RenderFrame, Search, Selection, SelectionKind, SelectionSet, SnapshotMode,
-    SpecialKey, Style, View, Viewport, WrapMode,
+    Attrs,
+    BufferEdit,
+    BufferId,
+    Color,
+    ContentEdit,
+    Cursor,
+    CursorShape,
+    DefaultHost,
+    Edit,
+    EditorSnapshot,
+    EngineError,
+    FoldOp,
+    FoldProvider,
+    Highlight,
+    HighlightKind,
+    Host,
+    Input as PlannedInput,
+    Mode,
+    Modifiers,
+    MouseEvent,
+    MouseKind,
+    NoopFoldProvider,
+    OptionValue,
+    Options,
+    Pos,
+    Query,
+    RenderFrame,
+    Search,
+    Selection,
+    SelectionKind,
+    SelectionSet,
+    SnapshotMode,
+    SpecialKey,
+    Style,
+    View,
+    Viewport,
+    WrapMode,
 };
 // The vim FSM itself now lives in `hjkl-vim` (#267). What stays here is the
 // engine-owned substrate it happens to use — abbreviations, the search prompt,
 // scroll/insert directions — plus the shared vocabulary types from
 // `hjkl-vim-types`, which both crates name and neither owns.
-pub use abbrev::{Abbrev, AbbrevTrigger};
+pub use abbrev::{
+    Abbrev,
+    AbbrevTrigger,
+};
 pub use search::SearchPrompt;
 pub use tag::matching_tag_pair;
-pub use types::{InsertDir, ScrollDir};
+pub use types::{
+    InsertDir,
+    ScrollDir,
+};
 
 pub use hjkl_vim_types::{
-    InsertEntry, InsertReason, InsertSession, LastChange, LastVisual, Motion, Operator, Pending,
+    InsertEntry,
+    InsertReason,
+    InsertSession,
+    LastChange,
+    LastVisual,
+    Motion,
+    Operator,
+    Pending,
     RangeKind,
 };
 

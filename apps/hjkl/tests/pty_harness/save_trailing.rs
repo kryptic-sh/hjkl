@@ -8,7 +8,10 @@
 //! (`!body.is_empty()`); this brings the TUI path in line.
 
 use super::harness::TerminalSession;
-use std::io::{Read, Write};
+use std::io::{
+    Read,
+    Write,
+};
 use std::path::PathBuf;
 
 /// Create a writable temp file seeded with `content` bytes.

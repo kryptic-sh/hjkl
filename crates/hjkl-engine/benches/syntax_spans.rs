@@ -23,12 +23,22 @@
 //! the span input is handed over as a borrowing iterator chain so the bench
 //! measures translation, not `Vec` construction.
 
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{
+    Criterion,
+    criterion_group,
+    criterion_main,
+};
 use std::hint::black_box;
 
 use hjkl_buffer::View;
 use hjkl_engine::Editor;
-use hjkl_engine::types::{Attrs, Color, DefaultHost, Options, Style};
+use hjkl_engine::types::{
+    Attrs,
+    Color,
+    DefaultHost,
+    Options,
+    Style,
+};
 
 const ROWS: usize = 10_000;
 const VIEWPORT: usize = 50;

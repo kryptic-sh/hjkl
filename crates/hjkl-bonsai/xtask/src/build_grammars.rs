@@ -17,9 +17,19 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{
+    Context,
+    Result,
+    bail,
+};
 use hjkl_bonsai::runtime::{
-    GrammarCompiler, GrammarLoader, LangSpec, Manifest, ManifestMeta, QuerySourceCache, SourceCache,
+    GrammarCompiler,
+    GrammarLoader,
+    LangSpec,
+    Manifest,
+    ManifestMeta,
+    QuerySourceCache,
+    SourceCache,
 };
 
 const MANIFEST: &str = include_str!("../../bonsai.toml");

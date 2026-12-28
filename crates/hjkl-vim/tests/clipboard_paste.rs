@@ -11,7 +11,11 @@
 //! whatever `write_clipboard` last stored, never an externally-set OS
 //! value) and can't simulate "something else copied text."
 
-use hjkl_engine::{Editor, Input, Key};
+use hjkl_engine::{
+    Editor,
+    Input,
+    Key,
+};
 use hjkl_vim::VimEditorExt;
 
 struct MockClipboardHost {

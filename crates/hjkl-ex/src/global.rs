@@ -42,7 +42,10 @@
 //! vim, and fixing the former "one undo step per matched line" divergence
 //! shared by the whole `:g` family.
 
-use crate::{effect::ExEffect, range::LineRange};
+use crate::{
+    effect::ExEffect,
+    range::LineRange,
+};
 use hjkl_engine::Host;
 
 /// Split `s` at the FIRST unescaped occurrence of `sep`, treating `\<sep>`
@@ -159,7 +162,10 @@ pub fn global_handler<H: Host>(
     };
     let cmd = cmd.trim().to_string();
 
-    use hjkl_engine::search::{CaseMode, resolve_case_mode};
+    use hjkl_engine::search::{
+        CaseMode,
+        resolve_case_mode,
+    };
     let s = editor.settings();
     let base = CaseMode::from_options(s.ignore_case, s.smartcase);
     let (stripped, mode) = resolve_case_mode(&pattern, base, &editor.last_substitute_replacement());
@@ -297,7 +303,10 @@ pub fn vglobal_handler<H: Host>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::{buf_lines, make_editor_with_lines};
+    use crate::test_util::{
+        buf_lines,
+        make_editor_with_lines,
+    };
 
     #[test]
     fn global_d_deletes_matching_lines() {

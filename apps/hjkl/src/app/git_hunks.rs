@@ -359,7 +359,10 @@ fn format_blame_date(time_unix: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_blame_date, format_blame_reltime};
+    use super::{
+        format_blame_date,
+        format_blame_reltime,
+    };
 
     #[test]
     fn format_blame_date_known_epochs() {

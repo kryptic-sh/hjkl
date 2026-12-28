@@ -36,7 +36,10 @@ pub(crate) mod osc52;
 pub(crate) mod reply;
 
 pub use backend::Backend;
-pub use capabilities::{BackendKind, Capabilities};
+pub use capabilities::{
+    BackendKind,
+    Capabilities,
+};
 pub use error::ClipboardError;
 pub use mime::MimeType;
 pub use selection::Selection;

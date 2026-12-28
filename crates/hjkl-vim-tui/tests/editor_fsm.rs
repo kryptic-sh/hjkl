@@ -2,9 +2,17 @@
 //! `hjkl_vim::feed_input`. Relocated from `hjkl-vim/tests/editor_fsm.rs` as
 //! part of #162 phase 3 (dropped `hjkl-vim`'s `crossterm` feature gate).
 
-use hjkl_engine::{Editor, Host, VimMode};
+use hjkl_engine::{
+    Editor,
+    Host,
+    VimMode,
+};
 use hjkl_vim::VimEditorExt;
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -83,7 +91,10 @@ fn with_options_constructs_from_spec_options() {
 
 #[test]
 fn feed_input_char_routes_through_handle_key() {
-    use hjkl_engine::{Modifiers, PlannedInput};
+    use hjkl_engine::{
+        Modifiers,
+        PlannedInput,
+    };
     let mut e = hjkl_vim::vim_editor(
         hjkl_buffer::View::new(),
         hjkl_engine::types::DefaultHost::new(),
@@ -100,7 +111,11 @@ fn feed_input_char_routes_through_handle_key() {
 
 #[test]
 fn feed_input_special_key_routes() {
-    use hjkl_engine::{Modifiers, PlannedInput, SpecialKey};
+    use hjkl_engine::{
+        Modifiers,
+        PlannedInput,
+        SpecialKey,
+    };
     let mut e = hjkl_vim::vim_editor(
         hjkl_buffer::View::new(),
         hjkl_engine::types::DefaultHost::new(),
@@ -118,7 +133,12 @@ fn feed_input_special_key_routes() {
 
 #[test]
 fn feed_input_mouse_paste_focus_resize_no_op() {
-    use hjkl_engine::{MouseEvent, MouseKind, PlannedInput, Pos};
+    use hjkl_engine::{
+        MouseEvent,
+        MouseKind,
+        PlannedInput,
+        Pos,
+    };
     let mut e = hjkl_vim::vim_editor(
         hjkl_buffer::View::new(),
         hjkl_engine::types::DefaultHost::new(),
@@ -263,7 +283,10 @@ fn highlights_empty_for_blank_prompt() {
 
 #[test]
 fn render_frame_reflects_mode_and_cursor() {
-    use hjkl_engine::types::{CursorShape, SnapshotMode};
+    use hjkl_engine::types::{
+        CursorShape,
+        SnapshotMode,
+    };
     let mut e = hjkl_vim::vim_editor(
         hjkl_buffer::View::new(),
         hjkl_engine::types::DefaultHost::new(),

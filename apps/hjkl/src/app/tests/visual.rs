@@ -197,7 +197,11 @@ fn gg_full_sequence_in_normal_mode_via_keymap() {
         "must be in Normal mode"
     );
 
-    use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent as CtKeyEvent,
+        KeyModifiers,
+    };
     let g_key = CtKeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE);
 
     // First `g` — Normal keymap sets pending_state to AfterG.

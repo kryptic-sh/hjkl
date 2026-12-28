@@ -13,8 +13,16 @@
 use std::path::Path;
 
 use hjkl_config::{
-    AppConfig, ConfigError, ConfigSource, Validate, ValidationError, ensure_non_empty_str,
-    ensure_one_of, ensure_range, load_layered, load_layered_from,
+    AppConfig,
+    ConfigError,
+    ConfigSource,
+    Validate,
+    ValidationError,
+    ensure_non_empty_str,
+    ensure_one_of,
+    ensure_range,
+    load_layered,
+    load_layered_from,
 };
 use serde::Deserialize;
 
@@ -281,7 +289,11 @@ impl OptionsConfig {
     /// to the offending key, so reaching a fallback here means validation was
     /// bypassed (a programmatic caller), not that a user typo went unnoticed.
     pub fn apply_to_options(&self, o: &mut hjkl_engine::types::Options) {
-        use hjkl_engine::types::{FoldMethod, SignColumnMode, WrapMode};
+        use hjkl_engine::types::{
+            FoldMethod,
+            SignColumnMode,
+            WrapMode,
+        };
 
         o.shiftwidth = self.shiftwidth;
         o.tabstop = self.tabstop;
@@ -457,7 +469,10 @@ pub fn persist_option(
     settings: &hjkl_engine::Settings,
 ) -> Result<(), ConfigError> {
     use hjkl_config::write_key_at;
-    use hjkl_engine::options_registry::{OptKind, lookup};
+    use hjkl_engine::options_registry::{
+        OptKind,
+        lookup,
+    };
     use hjkl_engine::types::OptionValue;
 
     let Some(key) = options_key_for_setting(set_name) else {

@@ -37,7 +37,12 @@
 //!   consulted.
 
 use crate::editor::Settings;
-use crate::types::{DiagInlineMode, FoldMethod, OptionValue, SignColumnMode};
+use crate::types::{
+    DiagInlineMode,
+    FoldMethod,
+    OptionValue,
+    SignColumnMode,
+};
 
 /// What kind of value an option holds, and what `:set` will accept for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -15,7 +15,11 @@ mod common;
 
 use hjkl_buffer::View;
 use hjkl_engine::rope_util::rope_to_lines_vec;
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 fn editor(lang: &str, content: &str) -> Editor<View, DefaultHost> {
     let buf = View::from_str(content);

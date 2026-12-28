@@ -14,7 +14,11 @@
 //! `filter_range`, ranges whose replacement has a different row count
 //! than the original range (a filter can add, remove, or keep lines).
 
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 fn rust_editor(content: &str) -> Editor<hjkl_buffer::View, DefaultHost> {
     let opts = Options {

@@ -19,7 +19,10 @@ use super::*;
 /// exactly what the window editor produced.
 #[test]
 fn window_edit_is_visible_and_drainable_through_slot_handle() {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "hello\nworld");

@@ -22,7 +22,10 @@
 
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{
+    Context,
+    Result,
+};
 use hjkl_bonsai::DotFallbackTheme;
 use ratatui::style::Color;
 use serde::Deserialize;

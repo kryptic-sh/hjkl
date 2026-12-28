@@ -18,7 +18,12 @@ pub use cmd::EngineCmd;
 pub use count::CountAccumulator;
 pub use editor_ext::VimEditorExt;
 pub use operator::OperatorKind;
-pub use pending::{Key, Outcome, PendingState, step};
+pub use pending::{
+    Key,
+    Outcome,
+    PendingState,
+    step,
+};
 /// The byte budget one `p` / `P` may insert. Public so a host can report the
 /// limit it just hit rather than restating the number.
 pub use vim::command::MAX_PASTE_BYTES;
@@ -32,7 +37,10 @@ pub use vim::visual_ops::charwise_visual_range;
 /// `Editor::new` leaves the discipline slot empty (the engine cannot name a
 /// concrete discipline), so an editor built through it ignores vim keys. Every
 /// vim-driven editor goes through one of these two (#267).
-pub use vim::{install as install_vim_discipline, vim_editor};
+pub use vim::{
+    install as install_vim_discipline,
+    vim_editor,
+};
 
 /// Mode discriminator for the hjkl editor stack.
 ///

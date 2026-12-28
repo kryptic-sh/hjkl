@@ -9,10 +9,20 @@
 //! - `q` / `Esc` — abort (keep any already-accepted matches).
 //! - `l` — accept current then finish ("last").
 
-use hjkl_engine::{Query, apply_collected_matches};
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+use hjkl_engine::{
+    Query,
+    apply_collected_matches,
+};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
-use super::{App, ConfirmingSubstitute};
+use super::{
+    App,
+    ConfirmingSubstitute,
+};
 
 impl App {
     /// Route a keypress to the confirm-substitute prompt.

@@ -18,8 +18,14 @@
 //! root). Where a path can simply be passed in — the trash root, the swap
 //! root, the anvil store — pass it in; see [`hjkl_app::trash::TrashRoot`].
 
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::sync::{
+    Mutex,
+    MutexGuard,
+};
 
 /// One lock for all process-global-state mutation in tests. A single guard must
 /// never be taken twice on the same thread (would deadlock); each guard type

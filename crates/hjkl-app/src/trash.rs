@@ -27,7 +27,10 @@
 //! failed delete, not as a silent overwrite of something the user still has.
 
 use std::fs::OpenOptions;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 // ── Where the trash lives ─────────────────────────────────────────────────────
 

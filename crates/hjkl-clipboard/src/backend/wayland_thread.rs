@@ -19,15 +19,38 @@
 
 use std::collections::HashMap;
 use std::ffi::c_int;
-use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::{
+    Arc,
+    Condvar,
+    Mutex,
+    OnceLock,
+    mpsc,
+};
+use std::time::{
+    Duration,
+    Instant,
+};
 
-use crate::{ClipboardError, MimeType, Selection};
+use crate::{
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
-use super::wake::{self, WakeReader, Waker};
+use super::wake::{
+    self,
+    WakeReader,
+    Waker,
+};
 use super::wayland::WaylandConnection;
 use super::wayland_socket::WaylandSocket;
-use super::wayland_wire::{encode_message, encode_string, encode_u32, parse_string, parse_u32};
+use super::wayland_wire::{
+    encode_message,
+    encode_string,
+    encode_u32,
+    parse_string,
+    parse_u32,
+};
 
 // ---------------------------------------------------------------------------
 // Wayland object IDs — well-known (from open()) and client-allocated.
@@ -1801,13 +1824,28 @@ pub mod tests {
     use std::collections::HashMap;
     use std::ffi::c_int;
     use std::os::unix::net::UnixListener;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use std::sync::{Arc, Mutex, OnceLock};
+    use std::path::{
+        Path,
+        PathBuf,
+    };
+    use std::sync::atomic::{
+        AtomicBool,
+        AtomicU32,
+        Ordering,
+    };
+    use std::sync::{
+        Arc,
+        Mutex,
+        OnceLock,
+    };
 
     use super::super::wayland_socket::WaylandSocket;
     use super::super::wayland_wire::{
-        encode_message, encode_string, encode_u32, parse_string, parse_u32,
+        encode_message,
+        encode_string,
+        encode_u32,
+        parse_string,
+        parse_u32,
     };
 
     // One mock compositor for all Wayland thread tests in this process.

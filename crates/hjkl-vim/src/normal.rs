@@ -2,13 +2,32 @@
 //!
 //! Dispatched by [`crate::dispatch_input`] for all non-insert,
 //! non-search-prompt modes (Normal, Visual, VisualLine, VisualBlock).
-use crate::vim::{op_is_change, parse_motion, search_selected_text, visual_selection_for_search};
+use crate::vim::{
+    op_is_change,
+    parse_motion,
+    search_selected_text,
+    visual_selection_for_search,
+};
 use hjkl_engine::{
-    FsmMode, Host, Input, Key, LastChange, Motion, Operator, Pending, ScrollDir, VimMode,
+    FsmMode,
+    Host,
+    Input,
+    Key,
+    LastChange,
+    Motion,
+    Operator,
+    Pending,
+    ScrollDir,
+    VimMode,
 };
 
 // Re-export sneak variants for shorter usage in this module.
-use hjkl_engine::Pending::{OpSneakFirst, OpSneakSecond, SneakFirst, SneakSecond};
+use hjkl_engine::Pending::{
+    OpSneakFirst,
+    OpSneakSecond,
+    SneakFirst,
+    SneakSecond,
+};
 
 use crate::VimEditorExt;
 

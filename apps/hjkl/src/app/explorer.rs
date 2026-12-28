@@ -7,8 +7,14 @@
 //! those for free because the explorer is now a real left window in the layout
 //! tree.
 
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::{
+    HashMap,
+    HashSet,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 // ── Tree model ─────────────────────────────────────────────────────────────────
 
@@ -854,7 +860,10 @@ impl super::App {
     /// every tab's `LayoutTree`, visible on every tab).
     fn open_explorer(&mut self) {
         use hjkl_buffer::View;
-        use hjkl_engine::{BufferEdit, Settings};
+        use hjkl_engine::{
+            BufferEdit,
+            Settings,
+        };
 
         // Capture the file the user was editing so we can reveal it.
         let active_file = self.active().filename.clone();
@@ -2154,7 +2163,10 @@ mod tests {
         // calls make_tree() share one directory, so one test's opening
         // remove_dir_all wiped another's tree mid-run (spurious failures under
         // `cargo test`'s thread pool). A per-call counter isolates them.
-        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::atomic::{
+            AtomicU64,
+            Ordering,
+        };
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let base =
@@ -2358,7 +2370,11 @@ mod tests {
     #[test]
     fn slash_in_explorer_opens_fuzzy_finder() {
         use crate::keymap_actions::AppAction;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.txt"), b"x").unwrap();
         let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
@@ -2430,7 +2446,11 @@ mod tests {
     #[test]
     fn explorer_o_type_esc_creates_file_real_flow() {
         use crate::keymap_actions::AppAction;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("existing.txt"), "hi").unwrap();
         let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
@@ -2526,7 +2546,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("victim.txt"), "bye").unwrap();
         let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
@@ -2745,7 +2769,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("existing.txt"), "hi").unwrap();
         let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
@@ -2788,7 +2816,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.txt"), "a").unwrap();
         std::fs::write(tmp.path().join("z.txt"), "z").unwrap();
@@ -2840,7 +2872,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir(tmp.path().join("sub")).unwrap();
         let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
@@ -2893,7 +2929,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir(tmp.path().join("aaa")).unwrap();
         std::fs::write(tmp.path().join("aaa").join("kid.txt"), b"").unwrap();
@@ -2943,7 +2983,11 @@ mod tests {
 
     #[test]
     fn buffer_line_click_maps_past_interleaved_explorer_slot() {
-        use crate::app::mouse::{Zone, buffer_line_x_ranges, hit_test_zone};
+        use crate::app::mouse::{
+            Zone,
+            buffer_line_x_ranges,
+            hit_test_zone,
+        };
         use crate::keymap_actions::AppAction;
         let pid = std::process::id();
         let f0 = std::env::temp_dir().join(format!("hjkl_bl_a_{pid}.txt"));
@@ -3317,7 +3361,10 @@ mod tests {
     fn explorer_keymap_ctrl_open_and_g_toggles() {
         use crate::app::keymap_build::build_explorer_keymap;
         use crate::keymap_actions::AppAction;
-        use hjkl_keymap::{KeyEvent as KmKeyEvent, KeyResolve};
+        use hjkl_keymap::{
+            KeyEvent as KmKeyEvent,
+            KeyResolve,
+        };
         use hjkl_vim::Mode;
 
         let now = std::time::Instant::now();
@@ -3389,7 +3436,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir(tmp.path().join("d")).unwrap();
         std::fs::write(tmp.path().join("d").join("a.rs"), b"a").unwrap();
@@ -3454,7 +3505,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir(tmp.path().join("mover")).unwrap();
         std::fs::write(tmp.path().join("mover").join("inner.txt"), b"CONTENT").unwrap();
@@ -3835,7 +3890,11 @@ mod tests {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.txt"), b"").unwrap();
         let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
@@ -3966,7 +4025,10 @@ mod tests {
     fn press(app: &mut super::super::App, code: ttyr::event::KeyCode) {
         use crate::app::event_loop::KeyOutcome;
         use hjkl_engine::VimMode;
-        use ttyr::event::{KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyEvent,
+            KeyModifiers,
+        };
         let key = KeyEvent::new(code, KeyModifiers::NONE);
         let consumed = matches!(
             app.handle_keypress(key.clone()),
@@ -4298,7 +4360,11 @@ mod tests {
     fn dd_u_then_ctrl_r_retrashes() {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("trashable.txt"), "yo").unwrap();
@@ -4386,7 +4452,11 @@ mod tests {
     fn ddu_then_redo_retrashes() {
         use crate::app::event_loop::KeyOutcome;
         use crate::keymap_actions::AppAction;
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("victim.txt"), "data").unwrap();
@@ -4484,7 +4554,10 @@ mod tests {
     fn scrolling_keeps_explorer_rows_aligned() {
         use crate::keymap_actions::AppAction;
         use ratatui::style::Modifier;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
         use ttyr::event::KeyCode;
 
         // A tree taller than the 23-row pane so `e` motions force a scroll.
@@ -4745,8 +4818,14 @@ mod tests {
         use crate::app::ScrollAnim;
         use crate::keymap_actions::AppAction;
         use ratatui::style::Modifier;
-        use ratatui::{Terminal, backend::TestBackend};
-        use std::time::{Duration, Instant};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
+        use std::time::{
+            Duration,
+            Instant,
+        };
         use ttyr::event::KeyCode;
 
         let tmp = tempfile::tempdir().unwrap();

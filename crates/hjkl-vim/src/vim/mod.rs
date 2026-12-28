@@ -41,14 +41,32 @@ pub(crate) mod visual;
 pub(crate) mod visual_ops;
 pub(crate) mod word_object;
 
-pub use hjkl_engine::abbrev::{Abbrev, AbbrevKind, AbbrevTrigger};
+pub use hjkl_engine::abbrev::{
+    Abbrev,
+    AbbrevKind,
+    AbbrevTrigger,
+};
 pub use hjkl_engine::search::SearchPrompt;
 pub use hjkl_engine::types::{
-    CHANGE_LIST_MAX, InsertDir, JUMPLIST_MAX, SEARCH_HISTORY_MAX, ScrollDir,
+    CHANGE_LIST_MAX,
+    InsertDir,
+    JUMPLIST_MAX,
+    SEARCH_HISTORY_MAX,
+    ScrollDir,
 };
 pub use hjkl_vim_types::{
-    InsertEntry, InsertReason, InsertSession, LastChange, LastHorizontalMotion, LastVisual, Mode,
-    Motion, Operator, Pending, RangeKind, TextObject,
+    InsertEntry,
+    InsertReason,
+    InsertSession,
+    LastChange,
+    LastHorizontalMotion,
+    LastVisual,
+    Mode,
+    Motion,
+    Operator,
+    Pending,
+    RangeKind,
+    TextObject,
 };
 
 // Flat intra-crate namespace: the FSM was one file until #267, and its
@@ -77,10 +95,16 @@ pub(crate) use word_object::*;
 
 // The vim discipline's actual public API.
 pub use motion::parse_motion;
-pub use state::{MAX_COUNT, VimState};
+pub use state::{
+    MAX_COUNT,
+    VimState,
+};
 // `matching_tag_pair` and the tag-matching group moved to `hjkl_engine::tag`
 // (#265): a pure buffer query any discipline can use, not vim grammar.
-pub use visual::{drop_blame_if_left_normal, op_is_change};
+pub use visual::{
+    drop_blame_if_left_normal,
+    op_is_change,
+};
 
 use hjkl_engine::Editor;
 

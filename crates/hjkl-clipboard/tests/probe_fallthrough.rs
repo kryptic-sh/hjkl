@@ -13,8 +13,14 @@ mod x11_test_server;
 use std::process::Command;
 
 use hjkl_clipboard::backend::x11_backend::X11Backend;
-use hjkl_clipboard::{Clipboard, ClipboardError};
-use test_process::{CHILD_MARKER, tie_to_this_thread};
+use hjkl_clipboard::{
+    Clipboard,
+    ClipboardError,
+};
+use test_process::{
+    CHILD_MARKER,
+    tie_to_this_thread,
+};
 
 /// The backend a fresh process picks with `display` as its only display, or
 /// `None`, with a `SKIP` line, where libxcb is missing.

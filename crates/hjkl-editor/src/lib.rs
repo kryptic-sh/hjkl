@@ -49,11 +49,25 @@ pub mod buffer {
     //! Re-export of [`hjkl_buffer`]'s public surface.
 
     pub use hjkl_buffer::{
-        Edit, Fold, MotionKind, Position, RowSpan, Selection, Span, View, Viewport, Wrap,
+        Edit,
+        Fold,
+        MotionKind,
+        Position,
+        RowSpan,
+        Selection,
+        Span,
+        View,
+        Viewport,
+        Wrap,
     };
 
     #[cfg(feature = "ratatui")]
-    pub use hjkl_buffer_tui::{BufferView, Gutter, Sign, StyleResolver};
+    pub use hjkl_buffer_tui::{
+        BufferView,
+        Gutter,
+        Sign,
+        StyleResolver,
+    };
 }
 
 pub mod runtime {
@@ -64,8 +78,20 @@ pub mod runtime {
     //! eventually replaces this surface; pre-1.0 churn means the swap
     //! can land on a patch bump.
 
-    pub use hjkl_engine::types::{DefaultHost, Options};
-    pub use hjkl_engine::{Editor, Input, Key, LspIntent, Registers, SearchPrompt, Slot, VimMode};
+    pub use hjkl_engine::types::{
+        DefaultHost,
+        Options,
+    };
+    pub use hjkl_engine::{
+        Editor,
+        Input,
+        Key,
+        LspIntent,
+        Registers,
+        SearchPrompt,
+        Slot,
+        VimMode,
+    };
 }
 
 pub mod spec {
@@ -76,12 +102,41 @@ pub mod spec {
     //! types support host-side prep (e.g., buffr-modal's `BuffrHost`).
 
     pub use hjkl_engine::types::{
-        Attrs, BufferEdit, BufferId, Color, Cursor, CursorShape, Edit, EngineError, FoldOp,
-        FoldProvider, Highlight, HighlightKind, Host, Input, Mode, Modifiers, MouseEvent,
-        MouseKind, NoopFoldProvider, Options, Pos, Query, Search, Selection, SelectionKind,
-        SelectionSet, SpecialKey, Style, View, Viewport,
+        Attrs,
+        BufferEdit,
+        BufferId,
+        Color,
+        Cursor,
+        CursorShape,
+        Edit,
+        EngineError,
+        FoldOp,
+        FoldProvider,
+        Highlight,
+        HighlightKind,
+        Host,
+        Input,
+        Mode,
+        Modifiers,
+        MouseEvent,
+        MouseKind,
+        NoopFoldProvider,
+        Options,
+        Pos,
+        Query,
+        Search,
+        Selection,
+        SelectionKind,
+        SelectionSet,
+        SpecialKey,
+        Style,
+        View,
+        Viewport,
     };
-    pub use hjkl_engine::{BufferFoldProvider, BufferFoldProviderMut};
+    pub use hjkl_engine::{
+        BufferFoldProvider,
+        BufferFoldProviderMut,
+    };
 }
 
 #[cfg(test)]

@@ -1,9 +1,15 @@
 //! `bonsai.toml` schema + parser.
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path};
+use std::path::{
+    Component,
+    Path,
+};
 
-use anyhow::{Context, Result};
+use anyhow::{
+    Context,
+    Result,
+};
 use serde::Deserialize;
 
 /// Which curated query source repo supplies highlights for this language.

@@ -11,10 +11,17 @@
 
 use hjkl_engine::VimMode;
 use hjkl_engine::rope_util::rope_to_lines_vec;
-use hjkl_engine::types::{DefaultHost, Options};
+use hjkl_engine::types::{
+    DefaultHost,
+    Options,
+};
 use hjkl_vim::VimEditorExt;
 use proptest::prelude::*;
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
 fn keycode_strategy() -> impl Strategy<Value = KeyCode> {
     prop_oneof![

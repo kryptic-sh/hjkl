@@ -27,8 +27,15 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::sync::{
+    Condvar,
+    Mutex,
+    OnceLock,
+};
 
 /// Who holds a path's in-process claim, and how many times over.
 #[derive(Debug)]
@@ -272,7 +279,10 @@ where
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{
+        AtomicUsize,
+        Ordering,
+    };
 
     #[test]
     fn lock_path_appends_suffix() {

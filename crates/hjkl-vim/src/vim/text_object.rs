@@ -2,16 +2,35 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_engine::abbrev::{Abbrev, AbbrevKind, AbbrevTrigger};
-use hjkl_vim_types::{RangeKind, TextObject};
+use hjkl_engine::abbrev::{
+    Abbrev,
+    AbbrevKind,
+    AbbrevTrigger,
+};
+use hjkl_vim_types::{
+    RangeKind,
+    TextObject,
+};
 
-use hjkl_engine::rope_util::{rope_line_to_str, rope_to_lines_vec};
+use hjkl_engine::rope_util::{
+    rope_line_to_str,
+    rope_to_lines_vec,
+};
 
-use super::vim_buf::{VimBuf, is_vim_white, walk_vim_buf, with_vim_buf};
+use super::vim_buf::{
+    VimBuf,
+    is_vim_white,
+    walk_vim_buf,
+    with_vim_buf,
+};
 use super::word_object::word_text_object;
 use crate::vim_state::vim;
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_cursor_pos, buf_line, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_cursor_pos,
+    buf_line,
+    buf_set_cursor_rc,
+};
 
 /// Cursor position as `(row, col)`.
 pub type Pos = (usize, usize);
@@ -1022,7 +1041,10 @@ pub fn check_and_apply_abbrev<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     trigger: AbbrevTrigger,
 ) -> bool {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
 
     // Collect the data we need without holding borrows.
     let cursor = buf_cursor_pos(ed.buffer());
@@ -1715,7 +1737,11 @@ pub fn paragraph_extend_landing<H: hjkl_engine::types::Host>(
 mod tests {
     use super::*;
     use hjkl_buffer::View;
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     fn make_editor(content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);

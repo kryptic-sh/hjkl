@@ -19,14 +19,37 @@
 //! reading.
 
 use std::collections::HashMap;
-use std::ffi::{c_int, c_void};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
-use std::time::{Duration, Instant};
+use std::ffi::{
+    c_int,
+    c_void,
+};
+use std::sync::{
+    Arc,
+    Condvar,
+    Mutex,
+    OnceLock,
+    mpsc,
+};
+use std::time::{
+    Duration,
+    Instant,
+};
 
-use crate::{ClipboardError, MimeType, Selection};
+use crate::{
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
-use super::wake::{self, WakeReader, Waker};
-use super::x11::{Atoms, X11Connection};
+use super::wake::{
+    self,
+    WakeReader,
+    Waker,
+};
+use super::x11::{
+    Atoms,
+    X11Connection,
+};
 
 // ---------------------------------------------------------------------------
 // XCB protocol constants
@@ -1676,14 +1699,23 @@ pub fn sel_to_atom(atoms: &Atoms, sel: Selection) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_process::{Reaped, tie_to_this_thread};
+    use super::super::test_process::{
+        Reaped,
+        tie_to_this_thread,
+    };
     use super::super::x11_test_server;
     use super::*;
     use std::io::Write;
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::{
+        Command,
+        Stdio,
+    };
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::{
+        Duration,
+        Instant,
+    };
 
     // Serializes all X11 thread tests — they share a singleton connection.
     static TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -2136,7 +2168,10 @@ mod tests {
 
     use std::collections::HashMap as TestHashMap;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{
+        AtomicBool,
+        Ordering,
+    };
 
     struct MockManager {
         handle: std::thread::JoinHandle<()>,

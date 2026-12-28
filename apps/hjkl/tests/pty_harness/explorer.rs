@@ -2,7 +2,10 @@
 //! operate on the file tree, and assert the resulting filesystem state.
 
 use super::harness::TerminalSession;
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 /// Poll `pred` until it returns true or ~3s elapses.
 fn wait_until(mut pred: impl FnMut() -> bool) -> bool {

@@ -35,12 +35,26 @@ pub mod resolve;
 pub mod value;
 
 pub use ast::{
-    Combinator, Declaration, Node, PseudoClass, Rule, Selector, SimpleSelector, Stylesheet,
+    Combinator,
+    Declaration,
+    Node,
+    PseudoClass,
+    Rule,
+    Selector,
+    SimpleSelector,
+    Stylesheet,
 };
 pub use error::ParseError;
 pub use parse::parse;
 pub use resolve::ResolvedStyle;
-pub use value::{Color, Length, SideValue, Value, expand_side_set, expand_sides};
+pub use value::{
+    Color,
+    Length,
+    SideValue,
+    Value,
+    expand_side_set,
+    expand_sides,
+};
 
 #[cfg(test)]
 mod tests {

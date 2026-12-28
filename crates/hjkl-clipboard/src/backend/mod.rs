@@ -38,7 +38,13 @@ pub(crate) mod x11_test_server;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_thread;
 
-use crate::{BackendKind, Capabilities, ClipboardError, MimeType, Selection};
+use crate::{
+    BackendKind,
+    Capabilities,
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 /// Cap on one clipboard read, on every backend, so a hostile or buggy owner
 /// cannot push unbounded data into memory. Generous — large images

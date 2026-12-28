@@ -21,7 +21,11 @@
 
 use hjkl_engine::Host;
 
-use super::{App, BufferId, window};
+use super::{
+    App,
+    BufferId,
+    window,
+};
 
 impl App {
     /// Install the focused window's fold snapshot into the shared buffer so

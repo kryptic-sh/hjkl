@@ -215,8 +215,15 @@ fn resolve_search_address<H: hjkl_engine::Host>(
     editor: &hjkl_engine::Editor<hjkl_buffer::View, H>,
     from_row: Option<usize>,
 ) -> Result<i64, String> {
-    use hjkl_engine::search::{CaseMode, resolve_case_mode};
-    use hjkl_engine::{Cursor, Query, Search};
+    use hjkl_engine::search::{
+        CaseMode,
+        resolve_case_mode,
+    };
+    use hjkl_engine::{
+        Cursor,
+        Query,
+        Search,
+    };
     if pattern.is_empty() {
         // vim reuses the last search pattern for a bare `//`/`??` address;
         // not implemented here (no pin requires it) — error cleanly rather
@@ -406,7 +413,10 @@ pub fn parse_dest_address<H: hjkl_engine::Host>(
 mod tests {
     use super::*;
     use crate::test_util::make_editor_with_lines;
-    use hjkl_engine::{DefaultHost, Editor};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+    };
 
     /// Five-line fixture — `range.rs`'s own default, not the crate-wide
     /// empty-buffer `test_util::make_editor`.
@@ -532,7 +542,10 @@ mod tests {
     #[test]
     fn mark_range() {
         use hjkl_buffer::View;
-        use hjkl_engine::{DefaultHost, Options};
+        use hjkl_engine::{
+            DefaultHost,
+            Options,
+        };
         let buf = View::from_str("a\nb\nc\nd\ne");
         let host = DefaultHost::new();
         let mut editor = hjkl_vim::vim_editor(buf, host, Options::default());
@@ -634,7 +647,10 @@ mod tests {
     #[test]
     fn backward_mark_range_returns_e493() {
         use hjkl_buffer::View;
-        use hjkl_engine::{DefaultHost, Options};
+        use hjkl_engine::{
+            DefaultHost,
+            Options,
+        };
         let buf = View::from_str("a\nb\nc\nd\ne");
         let host = DefaultHost::new();
         let mut editor = hjkl_vim::vim_editor(buf, host, Options::default());

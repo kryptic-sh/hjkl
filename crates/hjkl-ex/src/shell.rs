@@ -34,7 +34,10 @@
 //! does not (yet), so prefer the range-filter form or a dedicated command for
 //! interactive work.
 
-use crate::{effect::ExEffect, range::LineRange};
+use crate::{
+    effect::ExEffect,
+    range::LineRange,
+};
 use hjkl_engine::Host;
 
 /// `:[range]!cmd` — pipe range through shell command, or run bare.
@@ -171,7 +174,10 @@ pub fn shell_filter_handler<H: Host>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::{buf_lines, make_editor_with_lines};
+    use crate::test_util::{
+        buf_lines,
+        make_editor_with_lines,
+    };
 
     /// Prints rows `a` and `b` with CRLF endings, in each platform's shell
     /// (cmd.exe's `echo` always ends its line in CRLF).

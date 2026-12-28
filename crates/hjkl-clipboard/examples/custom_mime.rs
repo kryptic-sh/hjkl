@@ -2,7 +2,13 @@
 //!
 //! Run with: `cargo run --example custom_mime`
 
-use hjkl_clipboard::{Clipboard, ClipboardError, MimeType, Selection, Uri};
+use hjkl_clipboard::{
+    Clipboard,
+    ClipboardError,
+    MimeType,
+    Selection,
+    Uri,
+};
 use std::path::PathBuf;
 
 fn main() -> Result<(), ClipboardError> {

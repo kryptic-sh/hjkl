@@ -3,10 +3,23 @@
 //! Spawns the compiled binary, writes JSON-RPC requests to its stdin,
 //! reads newline-delimited responses from stdout.
 
-use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::io::{
+    BufRead,
+    BufReader,
+    BufWriter,
+    Write,
+};
+use std::process::{
+    Child,
+    ChildStdin,
+    ChildStdout,
+    Stdio,
+};
 
-use serde_json::{Value, json};
+use serde_json::{
+    Value,
+    json,
+};
 
 mod common;
 

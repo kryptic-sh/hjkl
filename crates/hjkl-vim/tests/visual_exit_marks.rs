@@ -10,7 +10,11 @@
 //! *reversed* selection, linewise ending on a *shorter* row (the char-column
 //! clamp), and block with reversed corners.
 
-use hjkl_engine::{Editor, Input, Key};
+use hjkl_engine::{
+    Editor,
+    Input,
+    Key,
+};
 use hjkl_vim::VimEditorExt;
 
 fn editor_with(content: &str) -> Editor {

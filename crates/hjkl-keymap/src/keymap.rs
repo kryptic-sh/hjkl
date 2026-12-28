@@ -2,13 +2,23 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 use thiserror::Error;
 
-use crate::chord::{Chord, ChordParseError};
+use crate::chord::{
+    Chord,
+    ChordParseError,
+};
 use crate::key::KeyEvent;
-use crate::trie::{Binding, Predicate, TrieNode};
+use crate::trie::{
+    Binding,
+    Predicate,
+    TrieNode,
+};
 
 /// Trait bound for editor-mode discriminators used as [`Keymap`] map keys.
 ///

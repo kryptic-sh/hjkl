@@ -41,11 +41,36 @@ pub mod manifest;
 pub mod registry;
 pub mod store;
 
-pub use installer::{Install, InstallError, InstallStatus, install_blocking};
-pub use job::{InstallHandle, InstallPool};
-pub use manifest::{
-    CargoMethod, GithubMethod, GoMethod, InstallMethod, Manifest, ManifestError, ManifestMeta,
-    NpmMethod, PipMethod, ScriptMethod, ToolCategory, ToolSpec,
+pub use installer::{
+    Install,
+    InstallError,
+    InstallStatus,
+    install_blocking,
 };
-pub use registry::{Registry, RegistryError};
-pub use store::{ChecksumSidecar, RevSidecar, StoreError};
+pub use job::{
+    InstallHandle,
+    InstallPool,
+};
+pub use manifest::{
+    CargoMethod,
+    GithubMethod,
+    GoMethod,
+    InstallMethod,
+    Manifest,
+    ManifestError,
+    ManifestMeta,
+    NpmMethod,
+    PipMethod,
+    ScriptMethod,
+    ToolCategory,
+    ToolSpec,
+};
+pub use registry::{
+    Registry,
+    RegistryError,
+};
+pub use store::{
+    ChecksumSidecar,
+    RevSidecar,
+    StoreError,
+};

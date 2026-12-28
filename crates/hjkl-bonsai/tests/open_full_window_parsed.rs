@@ -9,7 +9,12 @@ use std::sync::Arc;
 
 use hjkl_bonsai::Highlighter;
 use hjkl_bonsai::runtime::{
-    GrammarCompiler, GrammarLoader, GrammarRegistry, ManifestMeta, QuerySourceCache, SourceCache,
+    GrammarCompiler,
+    GrammarLoader,
+    GrammarRegistry,
+    ManifestMeta,
+    QuerySourceCache,
+    SourceCache,
 };
 
 fn make_loader(tmp: &tempfile::TempDir) -> (GrammarLoader, GrammarRegistry, ManifestMeta) {

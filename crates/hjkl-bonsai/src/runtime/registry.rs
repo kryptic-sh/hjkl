@@ -5,7 +5,10 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::manifest::{LangSpec, Manifest};
+use super::manifest::{
+    LangSpec,
+    Manifest,
+};
 
 /// Resolves a path or language name to a [`LangSpec`].
 ///

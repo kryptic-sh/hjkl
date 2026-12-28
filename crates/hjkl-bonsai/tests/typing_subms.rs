@@ -11,7 +11,12 @@ use std::time::Instant;
 
 use hjkl_bonsai::Highlighter;
 use hjkl_bonsai::runtime::{
-    GrammarCompiler, GrammarLoader, GrammarRegistry, ManifestMeta, QuerySourceCache, SourceCache,
+    GrammarCompiler,
+    GrammarLoader,
+    GrammarRegistry,
+    ManifestMeta,
+    QuerySourceCache,
+    SourceCache,
 };
 
 fn make_loader(tmp: &tempfile::TempDir) -> (GrammarLoader, GrammarRegistry, ManifestMeta) {

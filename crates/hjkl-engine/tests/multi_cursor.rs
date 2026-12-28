@@ -5,8 +5,18 @@
 //! — actually rewrites the secondary cursors, so a discipline that adds a caret
 //! gets one that tracks the text rather than a stale coordinate.
 
-use hjkl_buffer::{Edit, MotionKind, Position, View};
-use hjkl_engine::{DefaultHost, Editor, Options, Sel};
+use hjkl_buffer::{
+    Edit,
+    MotionKind,
+    Position,
+    View,
+};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+    Sel,
+};
 
 fn editor(content: &str) -> Editor<View, DefaultHost> {
     let mut e = Editor::new(View::new(), DefaultHost::new(), Options::default());

@@ -32,9 +32,17 @@
 
 use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
-use crate::atomic::{WriteOptions, copy_atomic, sync_parent, temp_path};
+use crate::atomic::{
+    WriteOptions,
+    copy_atomic,
+    sync_parent,
+    temp_path,
+};
 
 /// Find a staging/aside name beside `base` that nothing currently occupies.
 ///

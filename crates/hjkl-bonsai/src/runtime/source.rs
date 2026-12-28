@@ -17,16 +17,27 @@
 //! the crate-root docs for the full model.
 
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{
+    Context,
+    Result,
+    bail,
+};
 // Grammar names and `; inherits:` targets are joined into cache and query-repo
 // paths, so the same "exactly one path segment" guard the anvil store and
 // installer use applies here — one implementation, in `hjkl-fs`.
 pub use hjkl_fs::is_safe_component;
 
-use super::manifest::{LangSpec, ManifestMeta, QuerySource};
+use super::manifest::{
+    LangSpec,
+    ManifestMeta,
+    QuerySource,
+};
 use super::xdg;
 
 /// Populate a private staging directory and publish it to `dest`, with the
@@ -614,8 +625,14 @@ mod tests {
     ///    that no longer existed.
     #[test]
     fn stage_and_publish_never_runs_two_populates_at_once() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::{Arc, Mutex};
+        use std::sync::atomic::{
+            AtomicUsize,
+            Ordering,
+        };
+        use std::sync::{
+            Arc,
+            Mutex,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let base = tmp.path().join("cache");

@@ -1,6 +1,12 @@
 //! JSON-RPC framing: `Content-Length: N\r\n\r\n<payload>` over byte streams.
 
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{
+    AsyncBufRead,
+    AsyncBufReadExt,
+    AsyncReadExt,
+    AsyncWrite,
+    AsyncWriteExt,
+};
 
 /// Maximum message size accepted (16 MiB). Guards against runaway servers.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -100,7 +106,10 @@ pub async fn read_message<R: AsyncBufRead + Unpin>(r: &mut R) -> std::io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{BufReader, duplex};
+    use tokio::io::{
+        BufReader,
+        duplex,
+    };
 
     async fn roundtrip(payload: &[u8]) -> Vec<u8> {
         // Use a large duplex capacity so small payloads don't need a concurrent reader.

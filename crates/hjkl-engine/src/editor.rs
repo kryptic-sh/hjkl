@@ -6,7 +6,10 @@
 //! [`vim`] and communicates with Editor through a small internal API
 //! exposed via `pub(super)` fields and helper methods.
 
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{
+    AtomicU16,
+    Ordering,
+};
 use std::time::SystemTime;
 
 /// Map a [`hjkl_buffer::Edit`] to one or more SPEC
@@ -21,7 +24,10 @@ use std::time::SystemTime;
 /// Returns an empty vec when the edit isn't representable (no buffer
 /// variant currently fails this check).
 fn edit_to_editops(edit: &hjkl_buffer::Edit) -> Vec<crate::types::Edit> {
-    use crate::types::{Edit as Op, Pos};
+    use crate::types::{
+        Edit as Op,
+        Pos,
+    };
     use hjkl_buffer::Edit as B;
     let to_pos = |p: hjkl_buffer::Position| Pos {
         line: p.row as u32,
@@ -639,8 +645,15 @@ pub enum CursorScrollTarget {
 // `use` so the editor body keeps its terse call shape.
 
 use crate::buf_helpers::{
-    apply_buffer_edit, buf_cursor_pos, buf_cursor_rc, buf_cursor_row, buf_line, buf_line_bytes,
-    buf_line_chars, buf_row_count, buf_set_cursor_rc,
+    apply_buffer_edit,
+    buf_cursor_pos,
+    buf_cursor_rc,
+    buf_cursor_row,
+    buf_line,
+    buf_line_bytes,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
 };
 
 use hjkl_buffer::char_col_to_visual_col;
@@ -3978,7 +3991,11 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// Returns an empty vec when there is nothing to highlight or
     /// `line` is out of bounds.
     pub fn highlights_for_line(&mut self, line: u32) -> Vec<crate::types::Highlight> {
-        use crate::types::{Highlight, HighlightKind, Pos};
+        use crate::types::{
+            Highlight,
+            HighlightKind,
+            Pos,
+        };
         let row = line as usize;
         if row >= buf_row_count(&self.buffer) {
             return Vec::new();
@@ -3990,7 +4007,10 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
             if prompt.text.is_empty() {
                 return Vec::new();
             }
-            use crate::search::{CaseMode, resolve_case_mode};
+            use crate::search::{
+                CaseMode,
+                resolve_case_mode,
+            };
             let base =
                 CaseMode::from_options(self.settings().ignore_case, self.settings().smartcase);
             let last_sub = self.last_substitute_replacement();
@@ -4064,7 +4084,11 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// extraction routes them through `SelectionSet` and the
     /// `Highlight` pipeline.
     pub fn render_frame(&self) -> crate::types::RenderFrame {
-        use crate::types::{CursorShape, RenderFrame, SnapshotMode};
+        use crate::types::{
+            CursorShape,
+            RenderFrame,
+            SnapshotMode,
+        };
         let (cursor_row, cursor_col) = self.cursor();
         // Coarse, not vim: render output must not depend on which discipline
         // is installed (#265). CoarseMode is a bijection with SnapshotMode.
@@ -4098,7 +4122,10 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// returns `(Vec<String>, (usize, usize))`); host-facing
     /// persistence goes through this one.
     pub fn take_snapshot(&self) -> crate::types::EditorSnapshot {
-        use crate::types::{EditorSnapshot, SnapshotMode};
+        use crate::types::{
+            EditorSnapshot,
+            SnapshotMode,
+        };
         let mode = match self.coarse_mode() {
             crate::CoarseMode::Normal => SnapshotMode::Normal,
             crate::CoarseMode::Insert => SnapshotMode::Insert,
@@ -4616,7 +4643,11 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     }
 
     pub fn accept_completion(&mut self, completion: &str) {
-        use crate::types::{BufferEdit, Cursor as CursorTrait, Pos};
+        use crate::types::{
+            BufferEdit,
+            Cursor as CursorTrait,
+            Pos,
+        };
         let cursor_pos = CursorTrait::cursor(&self.buffer);
         let cursor_row = cursor_pos.line as usize;
         let cursor_col = cursor_pos.col as usize;
@@ -5594,7 +5625,10 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         let compiled = if pattern.is_empty() {
             None
         } else {
-            use crate::search::{CaseMode, resolve_case_mode};
+            use crate::search::{
+                CaseMode,
+                resolve_case_mode,
+            };
             let base =
                 CaseMode::from_options(self.settings().ignore_case, self.settings().smartcase);
             let last_sub = self.last_substitute_replacement();
@@ -5749,7 +5783,11 @@ fn visual_col_for_char(line: &str, char_col: usize, tab_width: usize) -> usize {
 #[cfg(test)]
 mod cursor_screen_pos_width_tests {
     use super::*;
-    use crate::types::{DefaultHost, Host, Options};
+    use crate::types::{
+        DefaultHost,
+        Host,
+        Options,
+    };
     use hjkl_buffer::View;
 
     /// The terminal cursor block must be placed at the cell the glyph is
@@ -5801,7 +5839,12 @@ mod cursor_screen_pos_width_tests {
 #[cfg(test)]
 mod shift_syntax_spans_tests {
     use super::*;
-    use crate::types::{ContentEdit, DefaultHost, Options, Style};
+    use crate::types::{
+        ContentEdit,
+        DefaultHost,
+        Options,
+        Style,
+    };
     use hjkl_buffer::View;
 
     fn ed_with_spans(line_count: usize) -> Editor<View, DefaultHost> {
@@ -6104,7 +6147,10 @@ mod shift_syntax_spans_tests {
     /// 6 M allocations, easily seconds even on release.
     #[test]
     fn push_undo_snapshot_arc_clone_is_under_100ms_for_100_snapshots() {
-        use crate::types::{DefaultHost, Options};
+        use crate::types::{
+            DefaultHost,
+            Options,
+        };
         let text = "x\n".repeat(60_000);
         let buf = hjkl_buffer::View::from_str(&text);
         let mut e = Editor::new(buf, DefaultHost::default(), Options::default());
@@ -6136,7 +6182,12 @@ mod content_edit_shape_tests {
     //! modified by the preceding edits in the batch.
 
     use super::*;
-    use hjkl_buffer::{Edit, MotionKind, Position, View};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+        View,
+    };
 
     /// Apply `edit` to a buffer built from `initial`, then replay the
     /// emitted `ContentEdit`s through a naive sequential splicer and
@@ -6712,9 +6763,15 @@ mod content_edit_shape_tests {
 #[cfg(test)]
 mod earlier_later_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
-    use std::time::{Duration, SystemTime};
+    use std::time::{
+        Duration,
+        SystemTime,
+    };
 
     fn make_ed(content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);
@@ -6816,7 +6873,10 @@ mod earlier_later_tests {
 #[cfg(test)]
 mod shared_registers_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
 
     #[test]
@@ -6904,7 +6964,10 @@ mod shared_registers_tests {
 #[cfg(test)]
 mod shared_global_marks_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
 
     #[test]
@@ -6935,7 +6998,10 @@ mod shared_global_marks_tests {
 #[cfg(test)]
 mod shared_last_substitute_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
 
     fn dummy_cmd(replacement: &str) -> crate::substitute::SubstituteCmd {
@@ -6975,7 +7041,10 @@ mod shared_last_substitute_tests {
 #[cfg(test)]
 mod shared_abbrevs_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
 
     #[test]
@@ -7009,7 +7078,10 @@ mod shared_abbrevs_tests {
 #[cfg(test)]
 mod shared_search_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
 
     #[test]
@@ -7047,8 +7119,15 @@ mod shared_search_tests {
 #[cfg(test)]
 mod shared_change_bank_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
-    use hjkl_buffer::{Edit, Position, View};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
+    use hjkl_buffer::{
+        Edit,
+        Position,
+        View,
+    };
 
     fn editor_with(content: &str) -> Editor<View, DefaultHost> {
         let mut e = Editor::new(View::new(), DefaultHost::default(), Options::default());
@@ -7147,7 +7226,11 @@ mod shared_change_bank_tests {
 #[cfg(test)]
 mod scroll_anim_tests {
     use super::*;
-    use crate::types::{DefaultHost, Host, Options};
+    use crate::types::{
+        DefaultHost,
+        Host,
+        Options,
+    };
     use hjkl_buffer::View;
 
     fn make_editor_with_content(content: &str) -> Editor<View, DefaultHost> {
@@ -7217,8 +7300,15 @@ mod scroll_anim_tests {
 #[cfg(test)]
 mod undo_group_tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
-    use hjkl_buffer::{Edit, Position, View};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
+    use hjkl_buffer::{
+        Edit,
+        Position,
+        View,
+    };
 
     fn make_ed(content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);
@@ -7383,7 +7473,13 @@ mod undo_group_tests {
 mod options_conversion_tests {
     use super::*;
     use crate::types::{
-        DefaultHost, DiagInlineMode, FoldMethod, ListChars, Options, SignColumnMode, WrapMode,
+        DefaultHost,
+        DiagInlineMode,
+        FoldMethod,
+        ListChars,
+        Options,
+        SignColumnMode,
+        WrapMode,
     };
     use hjkl_buffer::View;
 
@@ -7610,8 +7706,16 @@ mod options_conversion_tests {
 #[cfg(test)]
 mod scrolloff_wrap_tests {
     use super::*;
-    use crate::types::{DefaultHost, Host, Options};
-    use hjkl_buffer::{Position, View, Wrap};
+    use crate::types::{
+        DefaultHost,
+        Host,
+        Options,
+    };
+    use hjkl_buffer::{
+        Position,
+        View,
+        Wrap,
+    };
     use std::sync::Arc;
 
     /// Editor over a wrapped buffer with the viewport + scrolloff set up so

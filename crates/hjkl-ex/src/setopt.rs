@@ -8,7 +8,12 @@
 
 use crate::effect::ExEffect;
 use hjkl_engine::Host;
-use hjkl_engine::options_registry::{OPTIONS, OptKind, OptionDesc, lookup};
+use hjkl_engine::options_registry::{
+    OPTIONS,
+    OptKind,
+    OptionDesc,
+    lookup,
+};
 use hjkl_engine::types::OptionValue;
 
 /// Names the host intercepts before `:set` reaches the engine.

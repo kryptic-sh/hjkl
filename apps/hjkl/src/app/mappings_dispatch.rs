@@ -10,7 +10,10 @@ use hjkl_which_key::truncate_desc;
 
 use crate::keymap_actions::AppAction;
 
-use super::{App, keymap};
+use super::{
+    App,
+    keymap,
+};
 
 impl App {
     /// Try to handle a `:map`-family ex command.

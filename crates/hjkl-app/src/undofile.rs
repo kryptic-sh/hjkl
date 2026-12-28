@@ -36,8 +36,14 @@
 //! do **not** migrate old versions: a `format_version` bump makes old files
 //! parse as `Err` and be discarded.
 
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{
+    Read,
+    Write,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use hjkl_buffer::SerTree;
 
@@ -242,7 +248,11 @@ pub fn remove(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_buffer::{Delta, SerNode, SerTree};
+    use hjkl_buffer::{
+        Delta,
+        SerNode,
+        SerTree,
+    };
 
     /// Build a tiny 3-node projection: root "a" → n1 "ab" → n2 "abc", current
     /// on n1. Content-agnostic: the round-trip only needs a valid `SerTree`.

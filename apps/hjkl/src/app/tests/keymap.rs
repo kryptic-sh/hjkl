@@ -15,7 +15,11 @@ fn runtime_nmap_registers_on_trie_and_fires() {
         "record should be stored after nmap"
     );
 
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('x'), KmMods::NONE);
     let mut replay = Vec::new();
@@ -39,7 +43,11 @@ fn noremap_does_not_recurse_through_trie() {
     app.dispatch_ex("nmap b y"); // recursive binding for b
     app.dispatch_ex("nnoremap a b"); // non-recursive: a → b raw
 
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
@@ -60,7 +68,11 @@ fn imap_jj_enters_normal_mode() {
     hjkl_vim_tui::handle_key(app.active_editor_mut(), &key(KeyCode::Char('i')));
     assert_eq!(app.active_editor().vim_mode(), VimMode::Insert);
 
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     use hjkl_vim::Mode;
     let j_ev = KmEvent::new(KmCode::Char('j'), KmMods::NONE);
     let mut replay = Vec::new();
@@ -121,7 +133,11 @@ fn cyclic_recursive_map_bails_without_stack_overflow() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("nmap a a");
 
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
@@ -145,7 +161,11 @@ fn unmap_removes_from_trie() {
     app.dispatch_ex("nmap a b");
     app.dispatch_ex("nunmap a");
 
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
@@ -167,7 +187,11 @@ fn colon_nmap_via_extracted_handler() {
         "record should be stored after nmap via extracted handler"
     );
     // Verify the trie picked it up: build the leader+x chord and look it up.
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     use hjkl_vim::Mode;
     let leader = app.config.editor.leader;
     let leader_ev = KmEvent::new(KmCode::Char(leader), KmMods::NONE);
@@ -191,7 +215,11 @@ fn colon_unmap_via_extracted_handler() {
     app.dispatch_ex("nmap a b");
     app.dispatch_ex("unmap a");
 
-    use hjkl_keymap::{KeyCode as KmCode, KeyEvent as KmEvent, KeyModifiers as KmMods};
+    use hjkl_keymap::{
+        KeyCode as KmCode,
+        KeyEvent as KmEvent,
+        KeyModifiers as KmMods,
+    };
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
@@ -3311,7 +3339,11 @@ fn visual_block_h_l_extend_selection() {
 
     // Enter VisualBlock mode (Ctrl-V). Engine handles the mode entry.
     {
-        use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent as CtKeyEvent,
+            KeyModifiers,
+        };
         hjkl_vim_tui::handle_key(
             app.active_editor_mut(),
             &CtKeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
@@ -3382,7 +3414,11 @@ fn gg_via_pending_state_in_visual_mode() {
 
     // Enter Visual mode.
     {
-        use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent as CtKeyEvent,
+            KeyModifiers,
+        };
         hjkl_vim_tui::handle_key(
             app.active_editor_mut(),
             &CtKeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE),
@@ -3422,7 +3458,11 @@ fn gg_via_pending_state_in_visual_line_mode() {
 
     // Enter VisualLine mode.
     {
-        use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent as CtKeyEvent,
+            KeyModifiers,
+        };
         hjkl_vim_tui::handle_key(
             app.active_editor_mut(),
             &CtKeyEvent::new(KeyCode::Char('V'), KeyModifiers::NONE),
@@ -3460,7 +3500,11 @@ fn gg_via_pending_state_in_visual_block_mode() {
 
     // Enter VisualBlock mode.
     {
-        use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent as CtKeyEvent,
+            KeyModifiers,
+        };
         hjkl_vim_tui::handle_key(
             app.active_editor_mut(),
             &CtKeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
@@ -3509,7 +3553,11 @@ fn gg_full_sequence_in_visual_line_via_keymap() {
     app.active_editor_mut().jump_cursor(20, 0);
     app.sync_viewport_from_editor();
 
-    use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent as CtKeyEvent,
+        KeyModifiers,
+    };
 
     // Enter VisualLine via `V`.
     hjkl_vim_tui::handle_key(
@@ -3561,7 +3609,11 @@ fn gg_full_sequence_in_visual_mode_via_keymap() {
     app.active_editor_mut().jump_cursor(20, 0);
     app.sync_viewport_from_editor();
 
-    use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent as CtKeyEvent,
+        KeyModifiers,
+    };
 
     // Enter Visual via `v`.
     hjkl_vim_tui::handle_key(
@@ -3611,7 +3663,11 @@ fn gg_full_sequence_in_visual_block_mode_via_keymap() {
     app.active_editor_mut().jump_cursor(20, 0);
     app.sync_viewport_from_editor();
 
-    use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+    use ttyr::event::{
+        KeyCode,
+        KeyEvent as CtKeyEvent,
+        KeyModifiers,
+    };
 
     // Enter VisualBlock via Ctrl-V.
     hjkl_vim_tui::handle_key(
@@ -5297,7 +5353,13 @@ fn mark_jump_resets_sticky_through_event_loop() {
 /// Split window, move cursor independently in each, verify they don't share state.
 #[test]
 fn split_then_independent_cursors() {
-    use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+    use crate::app::window::{
+        LayoutRect,
+        LayoutTree,
+        SplitDir,
+        Tab,
+        Window,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "line one\nline two\nline three");
@@ -5351,7 +5413,13 @@ fn split_then_independent_cursors() {
 /// Edits in win0 must not silently move win1's cursor snapshot.
 #[test]
 fn split_then_edit_in_one_window_snapshot_stable_in_other() {
-    use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+    use crate::app::window::{
+        LayoutRect,
+        LayoutTree,
+        SplitDir,
+        Tab,
+        Window,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "line one\nline two\nline three");
@@ -5400,7 +5468,13 @@ fn split_then_edit_in_one_window_snapshot_stable_in_other() {
 /// line.
 #[test]
 fn edit_in_one_window_rebases_sibling_cursor_below() {
-    use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+    use crate::app::window::{
+        LayoutRect,
+        LayoutTree,
+        SplitDir,
+        Tab,
+        Window,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "l0\nl1\nl2\nl3");
@@ -5447,7 +5521,13 @@ fn edit_in_one_window_rebases_sibling_cursor_below() {
 /// loaded into the editor.
 #[test]
 fn close_window_keeps_buffer_for_other_window() {
-    use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+    use crate::app::window::{
+        LayoutRect,
+        LayoutTree,
+        SplitDir,
+        Tab,
+        Window,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "line one\nline two\nline three");
@@ -5658,7 +5738,10 @@ fn parse_shift_tab_produces_shifted_tab() {
 /// could never match a real Shift-Tab (the terminal's `BackTab` → Tab + SHIFT).
 #[test]
 fn parse_shift_tab_differs_from_plain_tab() {
-    use super::super::keymap::{input_to_km_event, parse_key_sequence};
+    use super::super::keymap::{
+        input_to_km_event,
+        parse_key_sequence,
+    };
     use hjkl_keymap::KeyModifiers as KmMods;
 
     let shifted = parse_key_sequence("<S-Tab>", '\\').unwrap();

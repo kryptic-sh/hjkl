@@ -29,8 +29,16 @@
 //! Divergences are printed corpus-TOML-ready (initial_buffer /
 //! initial_cursor / keys / expected_*), like difffuzz's report.
 
-use hjkl_compat_oracle::{OracleCase, hjkl_driver::HjklOutcome, nvim_driver, test_host::TestHost};
-use hjkl_engine::{Options, VimMode};
+use hjkl_compat_oracle::{
+    OracleCase,
+    hjkl_driver::HjklOutcome,
+    nvim_driver,
+    test_host::TestHost,
+};
+use hjkl_engine::{
+    Options,
+    VimMode,
+};
 use hjkl_vim::VimEditorExt;
 
 // ── tiny deterministic PRNG (no dep; same xorshift64* as difffuzz) ──────────

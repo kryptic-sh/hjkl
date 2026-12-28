@@ -13,7 +13,10 @@
 //! `Pos { line: u32, col: u32 }` ⇄ `Position { row: usize, col: usize }`
 //! cast lives at the boundary so call sites stay terse.
 
-use crate::types::{Cursor, Query};
+use crate::types::{
+    Cursor,
+    Query,
+};
 
 /// Read the cursor as a `(row, col)` `usize` tuple — the shape every
 /// editor / vim free fn body expects. One inline cast at the trait

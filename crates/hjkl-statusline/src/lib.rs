@@ -10,7 +10,10 @@
 
 use std::borrow::Cow;
 
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::{
+    UnicodeWidthChar,
+    UnicodeWidthStr,
+};
 
 /// Truncate `s` to at most `max` display columns, dropping trailing chars that
 /// would overflow. A wide (2-col) char at the boundary is dropped whole so the

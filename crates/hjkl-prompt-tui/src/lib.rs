@@ -14,15 +14,30 @@
 //! ```
 
 use hjkl_form::CoarseMode;
-use hjkl_prompt::{PromptKind, PromptState};
+use hjkl_prompt::{
+    PromptKind,
+    PromptState,
+};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Style},
-    text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    style::{
+        Color,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Clear,
+        Paragraph,
+    },
 };
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::{
+    UnicodeWidthChar,
+    UnicodeWidthStr,
+};
 
 /// Compute a horizontally-scrolled window of `content` whose display width is
 /// at most `body_width` cells and which keeps the char at index `cursor_char`
@@ -339,7 +354,11 @@ pub fn is_search_prompt(prompt: &PromptState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_prompt::{CommandCompletion, PromptKind, PromptState};
+    use hjkl_prompt::{
+        CommandCompletion,
+        PromptKind,
+        PromptState,
+    };
 
     #[test]
     fn theme_default_constructs() {
@@ -398,7 +417,10 @@ mod tests {
 
     #[test]
     fn wildmenu_counts_hidden_last_candidate() {
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         // Regression: when the candidate that fails to fit was the LAST one,
         // the strip used to render no "+N more" indicator at all (and always
@@ -430,7 +452,10 @@ mod tests {
 
     #[test]
     fn render_prompt_line_huge_input_does_not_panic() {
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         // Regression: a 65535-char prompt line used to overflow the
         // `1u16 + ccol as u16` cursor math in debug builds.

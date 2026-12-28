@@ -2,7 +2,10 @@
 
 use std::fs::Metadata;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::time::SystemTime;
 
 use super::explorer_reconcile::is_same_file;

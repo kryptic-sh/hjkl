@@ -32,7 +32,10 @@
 //! directly, without the clamp, where the byte/char distinction DOES show up
 //! in the raw return value.
 
-use super::harness::{TerminalSession, wait_for_contents};
+use super::harness::{
+    TerminalSession,
+    wait_for_contents,
+};
 use std::io::Write;
 use std::path::PathBuf;
 

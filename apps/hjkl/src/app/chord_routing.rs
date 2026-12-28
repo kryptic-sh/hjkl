@@ -338,7 +338,10 @@ impl App {
     /// Inner implementation of `route_chord_key`. Returns `true` if the key
     /// was consumed. The public wrapper adds the recorder hook on top.
     fn route_chord_key_inner(&mut self, key: ttyr::event::KeyEvent) -> bool {
-        use hjkl_vim::{Key as VimKey, Outcome};
+        use hjkl_vim::{
+            Key as VimKey,
+            Outcome,
+        };
         use ttyr::event::KeyCode;
 
         // (1) pending_state reducer — fires in all modes when state is Some.

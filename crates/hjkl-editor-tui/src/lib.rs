@@ -37,8 +37,16 @@ pub mod form;
 pub mod prompt;
 pub mod spinner;
 
-use hjkl_engine::{Attrs, Color, Style};
-use ratatui::style::{Color as RColor, Modifier as RMod, Style as RStyle};
+use hjkl_engine::{
+    Attrs,
+    Color,
+    Style,
+};
+use ratatui::style::{
+    Color as RColor,
+    Modifier as RMod,
+    Style as RStyle,
+};
 use unicode_width::UnicodeWidthChar;
 
 /// Display width, in terminal cells, of the characters on `line` in the

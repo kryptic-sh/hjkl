@@ -25,7 +25,10 @@ use tree_sitter::Language;
 use tree_sitter_language::LanguageFn;
 
 use super::loader::GrammarLoader;
-use super::manifest::{LangSpec, ManifestMeta};
+use super::manifest::{
+    LangSpec,
+    ManifestMeta,
+};
 
 /// A loaded tree-sitter grammar — parser shared library + highlights query.
 pub struct Grammar {
@@ -308,7 +311,10 @@ mod tests {
     #[ignore = "network + compiler: clones tree-sitter-c + helix queries, builds, installs, dlopens"]
     fn load_real_grammar_end_to_end() {
         use super::super::compile::GrammarCompiler;
-        use super::super::source::{QuerySourceCache, SourceCache};
+        use super::super::source::{
+            QuerySourceCache,
+            SourceCache,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let sources = SourceCache::new(tmp.path().join("cache"));

@@ -75,8 +75,15 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::{FieldMeta, SubmitField, TextFieldEditor};
-    use hjkl_engine::{Input, Key};
+    use crate::field::{
+        FieldMeta,
+        SubmitField,
+        TextFieldEditor,
+    };
+    use hjkl_engine::{
+        Input,
+        Key,
+    };
 
     fn key(c: char) -> Input {
         Input {

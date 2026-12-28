@@ -20,7 +20,10 @@
 //! (sorted `BTreeMap` by default, insertion-ordered `IndexMap` with the
 //! `preserve_order` feature). The tests below assert exactly that.
 
-use serde_json::{Map, Value};
+use serde_json::{
+    Map,
+    Value,
+};
 
 use crate::event::TextChange;
 

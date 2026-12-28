@@ -4,8 +4,17 @@
 //! nvim-compatible method calls, and asserts on the resulting state.
 
 use async_trait::async_trait;
-use nvim_rs::{Handler, Neovim, Value, compat::tokio::Compat, create::tokio as create};
-use tokio::process::{ChildStdin, Command};
+use nvim_rs::{
+    Handler,
+    Neovim,
+    Value,
+    compat::tokio::Compat,
+    create::tokio as create,
+};
+use tokio::process::{
+    ChildStdin,
+    Command,
+};
 
 mod common;
 

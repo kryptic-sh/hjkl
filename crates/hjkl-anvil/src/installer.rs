@@ -27,15 +27,34 @@
 //! Script installs are intentionally **not** implemented here — they require a
 //! security review before execution (sandboxing, hash pinning, etc.).
 
-use std::io::{self, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::io::{
+    self,
+    Read,
+    Write,
+};
+use std::path::{
+    Component,
+    Path,
+    PathBuf,
+};
 use std::process::Command;
 
 use hjkl_fs::is_safe_component;
-use sha2::{Digest, Sha256};
+use sha2::{
+    Digest,
+    Sha256,
+};
 
-use crate::manifest::{GithubMethod, InstallMethod, ToolSpec};
-use crate::store::{self, ChecksumSidecar, RevSidecar};
+use crate::manifest::{
+    GithubMethod,
+    InstallMethod,
+    ToolSpec,
+};
+use crate::store::{
+    self,
+    ChecksumSidecar,
+    RevSidecar,
+};
 
 // ── Error ─────────────────────────────────────────────────────────────────────
 
@@ -304,7 +323,10 @@ pub fn safe_join(root: &Path, entry: &Path) -> Result<PathBuf, InstallError> {
 /// TODO: expose an opt-in env var or config key (e.g. `ANVIL_MUSL=1`) that
 /// overrides the result to `x86_64-unknown-linux-musl` on Linux/x86_64.
 pub fn host_triple() -> Result<&'static str, InstallError> {
-    use std::env::consts::{ARCH, OS};
+    use std::env::consts::{
+        ARCH,
+        OS,
+    };
     Ok(match (OS, ARCH) {
         ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
         ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
@@ -1303,7 +1325,10 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    use crate::manifest::{GithubMethod, ToolCategory};
+    use crate::manifest::{
+        GithubMethod,
+        ToolCategory,
+    };
 
     #[test]
     fn prebuilt_binaries_are_refused_on_nixos_without_nix_ld() {
@@ -1635,7 +1660,12 @@ mod tests {
 
     #[test]
     fn subprocess_installers_reject_option_like_package_ids() {
-        use crate::manifest::{CargoMethod, GoMethod, NpmMethod, PipMethod};
+        use crate::manifest::{
+            CargoMethod,
+            GoMethod,
+            NpmMethod,
+            PipMethod,
+        };
         let mk = |method: InstallMethod| ToolSpec {
             category: ToolCategory::Lsp,
             description: "test".to_string(),
@@ -2207,7 +2237,10 @@ mod tests {
 
     #[allow(dead_code)]
     fn make_cargo_spec(bin: &str) -> ToolSpec {
-        use crate::manifest::{CargoMethod, ToolCategory};
+        use crate::manifest::{
+            CargoMethod,
+            ToolCategory,
+        };
         ToolSpec {
             category: ToolCategory::Lsp,
             description: "test".to_string(),

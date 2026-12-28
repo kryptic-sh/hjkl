@@ -1,17 +1,34 @@
 use anyhow::Result;
-use hjkl_engine::{CursorShape, Host, VimMode};
-use hjkl_keymap::{Chord as KmChord, KeyEvent as KmKeyEvent};
+use hjkl_engine::{
+    CursorShape,
+    Host,
+    VimMode,
+};
+use hjkl_keymap::{
+    Chord as KmChord,
+    KeyEvent as KmKeyEvent,
+};
 use hjkl_vim::VimEditorExt;
 use ratatui::Terminal;
 use std::io::Stdout;
 use std::time::Duration;
 use ttyr::backend::TtyrBackend;
 use ttyr::cursor::SetCursorStyle;
-use ttyr::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ttyr::event::{
+    Event,
+    KeyCode,
+    KeyEvent,
+    KeyEventKind,
+    KeyModifiers,
+};
 use ttyr::execute;
 use ttyr::reader::Reader;
 
-use super::{App, STATUS_LINE_HEIGHT, prompt_cursor_shape};
+use super::{
+    App,
+    STATUS_LINE_HEIGHT,
+    prompt_cursor_shape,
+};
 use crate::render;
 
 /// How long the mouse must rest on a Code zone before the LSP hover RPC fires.
@@ -118,7 +135,10 @@ impl App {
     /// flips back to Insert.
     pub(crate) fn dispatch_insert_key(&mut self, key: KeyEvent) {
         use hjkl_engine::InsertDir;
-        use ttyr::event::{KeyCode, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyModifiers,
+        };
 
         // Macro recording for keys that reach this dispatcher happens upstream
         // in `handle_keypress`'s Insert-mode block (the single hook there
@@ -1351,7 +1371,10 @@ impl App {
     /// Handle a single mouse event. Returns a [`MouseOutcome`] indicating
     /// whether the loop should `continue` or fall through.
     pub(crate) fn handle_mouse(&mut self, me: ttyr::event::MouseEvent) -> MouseOutcome {
-        use ttyr::event::{MouseButton, MouseEventKind};
+        use ttyr::event::{
+            MouseButton,
+            MouseEventKind,
+        };
         // Skip while these overlays are active — no mouse handling exists
         // for them yet.
         if self.command_field.is_some() || self.search_field.is_some() || self.info_popup.is_some()
@@ -1808,7 +1831,10 @@ impl App {
             MouseEventKind::Down(MouseButton::Right) => {
                 use crate::app::mouse;
                 use crate::menu::{
-                    ContextMenu, build_code_menu, build_split_border_menu, build_status_line_menu,
+                    ContextMenu,
+                    build_code_menu,
+                    build_split_border_menu,
+                    build_status_line_menu,
                     build_tab_menu,
                 };
 
@@ -1976,7 +2002,10 @@ impl App {
     ///   the window/editor behind the overlay.
     pub(crate) fn handle_picker_mouse(&mut self, me: ttyr::event::MouseEvent) -> MouseOutcome {
         use crate::app::mouse;
-        use ttyr::event::{MouseButton, MouseEventKind};
+        use ttyr::event::{
+            MouseButton,
+            MouseEventKind,
+        };
 
         match me.kind {
             MouseEventKind::Down(MouseButton::Left) => {
@@ -1987,7 +2016,10 @@ impl App {
                 }
             }
             MouseEventKind::Down(MouseButton::Right) => {
-                use crate::menu::{ContextMenu, build_picker_menu};
+                use crate::menu::{
+                    ContextMenu,
+                    build_picker_menu,
+                };
                 if let mouse::Zone::PickerRow { row_idx } =
                     mouse::hit_test_zone(self, me.column, me.row)
                 {

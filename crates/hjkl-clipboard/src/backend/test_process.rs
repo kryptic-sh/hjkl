@@ -4,7 +4,10 @@
 
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command};
+use std::process::{
+    Child,
+    Command,
+};
 
 /// Set on a test binary that a test starts again as its own child, so that the
 /// `#[ignore]`d test meant for it does nothing when run by hand.

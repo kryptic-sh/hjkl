@@ -38,13 +38,30 @@
 //! parser + .scm pair under one of `system_dirs`. `cargo xtask
 //! build-grammars` does exactly this (and writes the sidecar too).
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{
+    Context,
+    Result,
+    bail,
+};
 
-use super::compile::{GrammarCompiler, shared_lib_ext};
-use super::manifest::{LangSpec, ManifestMeta};
-use super::source::{QuerySourceCache, SourceCache, is_safe_component};
+use super::compile::{
+    GrammarCompiler,
+    shared_lib_ext,
+};
+use super::manifest::{
+    LangSpec,
+    ManifestMeta,
+};
+use super::source::{
+    QuerySourceCache,
+    SourceCache,
+    is_safe_component,
+};
 use super::xdg;
 
 /// Configurable grammar resolver. Construct once, reuse across lookups.

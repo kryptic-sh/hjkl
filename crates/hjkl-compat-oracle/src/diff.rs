@@ -1,6 +1,12 @@
 //! Compare hjkl and neovim outcomes for each corpus case.
 
-use crate::{Corpus, OracleCase, hjkl_driver, nvim_driver, nvim_driver::nvim_available};
+use crate::{
+    Corpus,
+    OracleCase,
+    hjkl_driver,
+    nvim_driver,
+    nvim_driver::nvim_available,
+};
 
 /// Per-case oracle result.
 pub struct CaseResult {

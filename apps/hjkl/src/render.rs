@@ -6,28 +6,85 @@
 
 use std::borrow::Cow;
 
-use hjkl_buffer::{FoldIndex, Viewport};
-use hjkl_buffer_tui::{BufferView, DiagOverlay, Gutter, GutterNumbers};
-use hjkl_engine::{Host, Query};
+use hjkl_buffer::{
+    FoldIndex,
+    Viewport,
+};
+use hjkl_buffer_tui::{
+    BufferView,
+    DiagOverlay,
+    Gutter,
+    GutterNumbers,
+};
+use hjkl_engine::{
+    Host,
+    Query,
+};
 use hjkl_statusline::{
-    Bar, Color as SlColor, Segment as SlSegment, StatusTheme, Style as SlStyle, StyleExt,
-    dirty_segment, filename_segment, loading_segment, mode_segment, pending_segment,
-    search_count_segment, truncate_filename,
+    Bar,
+    Color as SlColor,
+    Segment as SlSegment,
+    StatusTheme,
+    Style as SlStyle,
+    StyleExt,
+    dirty_segment,
+    filename_segment,
+    loading_segment,
+    mode_segment,
+    pending_segment,
+    search_count_segment,
+    truncate_filename,
 };
 use hjkl_vim::VimEditorExt;
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
+    layout::{
+        Constraint,
+        Direction,
+        Layout,
+        Rect,
+    },
+    style::{
+        Color,
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Block,
+        Borders,
+        Clear,
+        List,
+        ListItem,
+        ListState,
+        Paragraph,
+    },
 };
 
-use crate::app::{App, DiagSeverity, DiskState, STATUS_LINE_HEIGHT, TOP_BAR_HEIGHT, window};
-use hjkl_holler_tui::{HollerLayout, render_active};
-use hjkl_prompt_tui::{PromptTheme, build_prompt_line};
+use crate::app::{
+    App,
+    DiagSeverity,
+    DiskState,
+    STATUS_LINE_HEIGHT,
+    TOP_BAR_HEIGHT,
+    window,
+};
+use hjkl_holler_tui::{
+    HollerLayout,
+    render_active,
+};
+use hjkl_prompt_tui::{
+    PromptTheme,
+    build_prompt_line,
+};
 use hjkl_tabs::TabBar;
-use hjkl_tabs_tui::{TabBarTheme, build_line as build_tab_line};
+use hjkl_tabs_tui::{
+    TabBarTheme,
+    build_line as build_tab_line,
+};
 
 // ── Explorer color constants ──────────────────────────────────────────────────
 
@@ -3207,7 +3264,10 @@ mod tests {
     #[test]
     fn buffer_background_honours_transparent_flag() {
         use crate::app::App;
-        use ratatui::style::{Color, Style};
+        use ratatui::style::{
+            Color,
+            Style,
+        };
 
         // Opaque (default): the base background carries the theme's editor bg.
         let mut cfg = hjkl_app::config::Config::default();
@@ -3246,7 +3306,10 @@ mod tests {
     fn explorer_file_name_coloring_is_uniform() {
         use crate::app::App;
         use crate::keymap_actions::AppAction;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(tmp.path().join("a").join("b").join("c")).unwrap();
@@ -3312,7 +3375,10 @@ mod tests {
         use crate::app::App;
         use crate::keymap_actions::AppAction;
         use hjkl_engine::BufferEdit;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("existing.txt"), "hi").unwrap();
@@ -3403,7 +3469,10 @@ mod tests {
     #[test]
     fn diffsplit_paints_change_band_and_difftext() {
         use crate::app::App;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let a = tmp.path().join("a.txt");
@@ -3449,7 +3518,10 @@ mod tests {
     #[test]
     fn diffsplit_filler_aligns_shared_line() {
         use crate::app::App;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let a = tmp.path().join("a.txt");
@@ -3525,7 +3597,10 @@ mod tests {
     /// by the overlay `.map()`.
     #[test]
     fn build_diag_overlays_clips_to_viewport() {
-        use crate::app::{App, LspDiag};
+        use crate::app::{
+            App,
+            LspDiag,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("diag_clip.txt");
@@ -3582,8 +3657,14 @@ mod tests {
     /// defaults to `all`, so no config is needed to enable the hint.
     #[test]
     fn visible_diagnostic_eol_hint_still_renders() {
-        use crate::app::{App, LspDiag};
-        use ratatui::{Terminal, backend::TestBackend};
+        use crate::app::{
+            App,
+            LspDiag,
+        };
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("diag_eol.rs");
@@ -3650,8 +3731,14 @@ mod tests {
     /// or misplaced overlay.
     #[test]
     fn diag_overlay_underline_lands_on_the_diag_span_after_precompute() {
-        use crate::app::{App, LspDiag};
-        use ratatui::{Terminal, backend::TestBackend};
+        use crate::app::{
+            App,
+            LspDiag,
+        };
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("diag_overlay.rs");
@@ -3725,7 +3812,10 @@ mod tests {
     #[ignore = "network + compiler: fetches the markdown grammar"]
     fn markdown_code_block_tint_covers_whole_lines_and_yields_to_cursorline() {
         use crate::app::App;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("block.md");
@@ -3826,7 +3916,10 @@ mod tests {
     fn matchparen_partner_is_muted_next_to_the_cursor_block() {
         use crate::app::App;
         use hjkl_buffer::Position;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("pair.txt");
@@ -3885,7 +3978,10 @@ mod tests {
     #[test]
     fn nofoldenable_renders_folded_lines_without_discarding_the_fold() {
         use crate::app::App;
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("fold.txt");
@@ -3941,7 +4037,10 @@ mod tests {
 
     /// Render `app` at 60x12 and return the drawn buffer.
     fn draw_frame(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         // Twice: the first frame settles window rects / viewports.
         terminal.draw(|f| frame(f, app)).unwrap();
@@ -4164,8 +4263,14 @@ mod tests {
     #[test]
     fn screen_rect_is_real_terminal_rect_with_split() {
         use crate::app::App;
-        use crate::app::mouse::{Zone, hit_test_zone};
-        use ratatui::{Terminal, backend::TestBackend};
+        use crate::app::mouse::{
+            Zone,
+            hit_test_zone,
+        };
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("split_screen_rect.txt");
@@ -4217,8 +4322,14 @@ mod tests {
     #[test]
     fn completion_popup_anchors_to_scrolled_window_not_stale_slot_viewport() {
         use crate::app::App;
-        use crate::completion::{Completion, CompletionItem};
-        use ratatui::{Terminal, backend::TestBackend};
+        use crate::completion::{
+            Completion,
+            CompletionItem,
+        };
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("completion_scroll.txt");
@@ -4303,9 +4414,18 @@ mod tests {
     /// (strictly between 0 and 100), not `line100` (the target).
     #[test]
     fn scroll_anim_render_top_reaches_the_text_renderer() {
-        use crate::app::{App, ScrollAnim};
-        use ratatui::{Terminal, backend::TestBackend};
-        use std::time::{Duration, Instant};
+        use crate::app::{
+            App,
+            ScrollAnim,
+        };
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
+        use std::time::{
+            Duration,
+            Instant,
+        };
 
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("scroll_anim.txt");
@@ -4390,8 +4510,14 @@ mod tests {
         fixed: hjkl_layout::Fixed,
     ) -> (crate::app::App, ratatui::buffer::Buffer) {
         use crate::app::App;
-        use crate::app::window::{LayoutTree, Tab};
-        use ratatui::{Terminal, backend::TestBackend};
+        use crate::app::window::{
+            LayoutTree,
+            Tab,
+        };
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
 
         let mut app = App::new(None, false, None, None).unwrap();
         // Skip the splash screen — it short-circuits `frame` before the tree
@@ -4534,7 +4660,10 @@ mod tests {
     /// Draw `app` twice (the first frame settles window rects) on an 80x24
     /// backend and return the final buffer.
     fn draw_twice(app: &mut crate::app::App) -> ratatui::buffer::Buffer {
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| frame(f, app)).unwrap();
         terminal.draw(|f| frame(f, app)).unwrap();
@@ -4611,7 +4740,10 @@ mod tests {
         assert!(text.contains("caf\u{e9} \u{65e5}"), "{text:?}");
 
         // The same frame drawn by the unwrapped drawing code is identical.
-        use ratatui::{Terminal, backend::TestBackend};
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+        };
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| draw(f, &mut app)).unwrap();
         assert_eq!(terminal.backend().buffer().content, buf.content);

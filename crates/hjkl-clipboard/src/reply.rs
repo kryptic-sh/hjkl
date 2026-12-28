@@ -3,7 +3,11 @@
 // Used by X11/Wayland backends on Linux; macOS/Windows dispatch is direct.
 #![allow(dead_code)]
 
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{
+    Arc,
+    Condvar,
+    Mutex,
+};
 
 use crate::oneshot::Oneshot;
 
@@ -38,7 +42,10 @@ impl<T> Reply<T> {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::task::{Context, Poll};
+    use std::task::{
+        Context,
+        Poll,
+    };
 
     /// `Sync` variant: condvar wakeup delivers value to a waiting thread.
     #[test]

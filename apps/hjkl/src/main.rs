@@ -33,18 +33,37 @@ mod theme;
 #[cfg(test)]
 pub(crate) mod test_cwd;
 
-use anyhow::{Context, Result};
-use clap::{CommandFactory, Parser};
+use anyhow::{
+    Context,
+    Result,
+};
+use clap::{
+    CommandFactory,
+    Parser,
+};
 use clap_complete::Shell;
 use ratatui::Terminal;
 use std::fmt::Write as _;
-use std::io::{self, Stdout, Write as _, stdout};
+use std::io::{
+    self,
+    Stdout,
+    Write as _,
+    stdout,
+};
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 use ttyr::backend::TtyrBackend;
-use ttyr::event::{KeyCode, KeyEvent, KeyModifiers, KeyboardEnhancementFlags};
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+    KeyboardEnhancementFlags,
+};
 use ttyr::reader::Reader;
-use ttyr::terminal::{self, Mode};
+use ttyr::terminal::{
+    self,
+    Mode,
+};
 
 /// ASCII-art banner. Regenerate with:
 ///

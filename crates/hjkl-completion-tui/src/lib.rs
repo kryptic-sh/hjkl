@@ -29,9 +29,22 @@ use hjkl_theme_tui::ToRatatui;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Clear, List, ListItem, ListState},
+    style::{
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Block,
+        Borders,
+        Clear,
+        List,
+        ListItem,
+        ListState,
+    },
 };
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
@@ -268,8 +281,14 @@ pub fn popup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_completion::{Completion, CompletionItem};
-    use ratatui::{Terminal, backend::TestBackend};
+    use hjkl_completion::{
+        Completion,
+        CompletionItem,
+    };
+    use ratatui::{
+        Terminal,
+        backend::TestBackend,
+    };
 
     fn make_item(label: &str) -> CompletionItem {
         CompletionItem::new(label)

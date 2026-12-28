@@ -10,7 +10,10 @@
 //! permissive default to the restrictive state — never back — so a plain
 //! `Relaxed` atomic is sufficient.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{
+    AtomicBool,
+    Ordering,
+};
 
 /// When `true`, shell-out commands (`:!cmd`, `:[range]!cmd`, `:r !cmd`, and the
 /// engine range filter) are refused. Default `false` (allowed, as in vim).

@@ -1,13 +1,26 @@
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::{self, JoinHandle};
+use std::sync::atomic::{
+    AtomicBool,
+    Ordering,
+};
+use std::thread::{
+    self,
+    JoinHandle,
+};
 
 use hjkl_buffer::View;
 
-use crate::logic::{PickerAction, PickerLogic, RequeryMode};
+use crate::logic::{
+    PickerAction,
+    PickerLogic,
+    RequeryMode,
+};
 use crate::preview::load_preview;
 
 /// One ripgrep match result.

@@ -3,7 +3,11 @@
 //! instead of being duplicated verbatim in four files.
 #![cfg(test)]
 
-use crate::runtime::{LangSpec, ManifestMeta, QuerySource};
+use crate::runtime::{
+    LangSpec,
+    ManifestMeta,
+    QuerySource,
+};
 
 /// The pinned manifest revisions every network-touching test installs against
 /// (the helix and nvim-treesitter query repos).

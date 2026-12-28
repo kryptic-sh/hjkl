@@ -4,7 +4,11 @@
 //! (empty or seeded from lines) and a way to read the buffer back as strings.
 //! They used to be re-declared verbatim in eight files; they live here now.
 
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 /// Editor over an empty buffer with default options.
 pub fn make_editor() -> Editor<hjkl_buffer::View, DefaultHost> {

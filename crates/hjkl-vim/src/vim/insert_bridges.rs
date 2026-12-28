@@ -4,23 +4,41 @@
 
 use hjkl_engine::abbrev::AbbrevTrigger;
 use hjkl_engine::types::InsertDir;
-use hjkl_vim_types::{InsertReason, Mode};
+use hjkl_vim_types::{
+    InsertReason,
+    Mode,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
 use hjkl_engine::buf_helpers::{
-    buf_cursor_pos, buf_line, buf_line_bytes, buf_line_chars, buf_row_count, buf_set_cursor_pos,
+    buf_cursor_pos,
+    buf_line,
+    buf_line_bytes,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_pos,
     buf_set_cursor_rc,
 };
-use hjkl_engine::tag::{is_html_filetype, scan_tag_opener, sync_paired_tag_on_exit};
+use hjkl_engine::tag::{
+    is_html_filetype,
+    scan_tag_opener,
+    sync_paired_tag_on_exit,
+};
 
 /// Insert `text` at the cursor the way typing it would: under
 /// `'formatoptions'` `t` each character goes through [`auto_wrap_before`]
 /// first, so a repeated insert wraps where its own text reaches the margin,
 /// as vim's redo does when it retypes the keys.
 pub fn type_text<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>, text: &str) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let wraps = ed.settings().textwidth > 0 && ed.settings().formatoptions.contains('t');
     let chunks: Vec<String> = if wraps {
         text.chars().map(String::from).collect()
@@ -51,7 +69,10 @@ pub fn auto_wrap_before<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     ch: char,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     let textwidth = ed.settings().textwidth;
     if !ed.settings().auto_wrap || textwidth == 0 || ch.is_whitespace() {
         return;
@@ -150,7 +171,11 @@ pub fn insert_char_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     ch: char,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let in_replace = matches!(
         vim(ed).insert_session.as_ref().map(|s| &s.reason),
@@ -582,7 +607,11 @@ fn count_backspace_past_start<H: hjkl_engine::types::Host>(
 pub fn generic_backspace<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     let cursor = buf_cursor_pos(ed.buffer());
 
     // Comment-continuation backspace: if the line is just the prefix (with no
@@ -674,7 +703,11 @@ pub fn generic_backspace<H: hjkl_engine::types::Host>(
 /// [`generic_backspace`] at column 0 (BOL-join with the previous line is
 /// unrelated to overtype/restore and behaves the same in both modes).
 fn replace_backspace<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     let cursor = buf_cursor_pos(ed.buffer());
     if cursor.col == 0 {
         return generic_backspace(ed);
@@ -720,7 +753,11 @@ fn replace_backspace<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::V
 pub fn insert_delete_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let cursor = buf_cursor_pos(ed.buffer());
     let line_chars = buf_line_chars(ed.buffer(), cursor.row);
@@ -847,7 +884,10 @@ pub fn insert_pagedown_bridge<H: hjkl_engine::types::Host>(
 pub fn insert_ctrl_w_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+    };
     ed.sync_buffer_content_from_textarea();
     let cursor = buf_cursor_pos(ed.buffer());
     if cursor.row == 0 && cursor.col == 0 {
@@ -915,7 +955,11 @@ pub fn insert_ctrl_w_bridge<H: hjkl_engine::types::Host>(
 pub fn insert_ctrl_u_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let cursor = buf_cursor_pos(ed.buffer());
     if cursor.col == 0 {
@@ -962,7 +1006,11 @@ pub fn insert_ctrl_h_bridge<H: hjkl_engine::types::Host>(
 
 /// The `<C-h>` body: delete one character back, or join at column 0.
 fn ctrl_h_backspace<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     let cursor = buf_cursor_pos(ed.buffer());
     if cursor.col > 0 {
         ed.mutate_edit(Edit::DeleteRange {

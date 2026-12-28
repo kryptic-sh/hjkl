@@ -28,11 +28,17 @@
 //!    `with_lock_exclusive` in `swap::write_swap_full` and the swap mutates
 //!    under a held lock.
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::process::Command;
 use std::time::Duration;
 
-use hjkl_app::swap::{self, SwapHeader};
+use hjkl_app::swap::{
+    self,
+    SwapHeader,
+};
 use ropey::Rope;
 
 const CHILD_ENV: &str = "HJKL_APP_SWAP_CHILD";

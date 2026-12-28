@@ -8,7 +8,10 @@
 //! line). Both resolvers now speak char columns end to end.
 
 use hjkl_engine::Editor;
-use hjkl_engine::types::{DefaultHost, Options};
+use hjkl_engine::types::{
+    DefaultHost,
+    Options,
+};
 use hjkl_vim::VimEditorExt;
 use hjkl_vim::vim::Operator;
 

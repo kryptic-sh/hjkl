@@ -4,7 +4,10 @@
 //! the file to disk and exit the process, without a single interactive
 //! keystroke sent over the pty.
 
-use super::harness::{TerminalSession, wait_for_contents};
+use super::harness::{
+    TerminalSession,
+    wait_for_contents,
+};
 use std::io::Write;
 use std::path::PathBuf;
 

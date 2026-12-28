@@ -12,7 +12,10 @@
 
 use std::path::Path;
 
-use crate::{Theme, ThemeError};
+use crate::{
+    Theme,
+    ThemeError,
+};
 
 /// Built-in minimal dark theme source embedded at compile time.
 const DEFAULT_THEME_TOML: &str = include_str!("../themes/default.toml");

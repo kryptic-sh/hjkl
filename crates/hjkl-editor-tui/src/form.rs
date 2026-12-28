@@ -6,14 +6,29 @@
 
 use crate::col_span_width;
 use hjkl_engine::Host;
-use hjkl_form::{Field, Form, FormMode, TextFieldEditor};
+use hjkl_form::{
+    Field,
+    Form,
+    FormMode,
+    TextFieldEditor,
+};
 use ratatui::{
     Frame,
     buffer::Buffer as RBuffer,
     layout::Rect,
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Paragraph, Widget},
+    style::{
+        Color,
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Paragraph,
+        Widget,
+    },
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -334,7 +349,13 @@ fn cursor_xy(f: &TextFieldEditor, rect: Rect) -> Option<(u16, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_form::{CheckboxField, FieldMeta, SelectField, SubmitField, TextFieldEditor};
+    use hjkl_form::{
+        CheckboxField,
+        FieldMeta,
+        SelectField,
+        SubmitField,
+        TextFieldEditor,
+    };
     use ratatui::backend::TestBackend;
 
     fn render_to_buffer(form: &mut Form) -> (RBuffer, FormRenderResult) {

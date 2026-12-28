@@ -11,7 +11,11 @@
 //! in the setup closure and not timed) so they measure exactly the same work
 //! apart from the copy.
 
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{
+    Criterion,
+    criterion_group,
+    criterion_main,
+};
 use hjkl_lsp::event::TextChange;
 use hjkl_lsp::params;
 use serde_json::json;

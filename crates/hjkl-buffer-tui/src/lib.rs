@@ -23,5 +23,12 @@
 pub mod render;
 
 pub use render::{
-    BufferView, Conceal, DiagOverlay, Gutter, GutterNumbers, SearchRanges, Sign, StyleResolver,
+    BufferView,
+    Conceal,
+    DiagOverlay,
+    Gutter,
+    GutterNumbers,
+    SearchRanges,
+    Sign,
+    StyleResolver,
 };

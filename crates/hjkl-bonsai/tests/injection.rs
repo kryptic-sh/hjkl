@@ -12,7 +12,12 @@ use std::sync::Arc;
 use hjkl_bonsai::Highlighter;
 use hjkl_bonsai::runtime::Grammar;
 use hjkl_bonsai::runtime::{
-    GrammarCompiler, GrammarLoader, GrammarRegistry, ManifestMeta, QuerySourceCache, SourceCache,
+    GrammarCompiler,
+    GrammarLoader,
+    GrammarRegistry,
+    ManifestMeta,
+    QuerySourceCache,
+    SourceCache,
 };
 
 // ---------------------------------------------------------------------------

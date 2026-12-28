@@ -12,10 +12,16 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::{App, DiffCacheEntry};
+use super::{
+    App,
+    DiffCacheEntry,
+};
 use crate::app::window::WindowId;
 use hjkl_app::diff::DiffRowKind;
-use hjkl_engine::{Host, Query};
+use hjkl_engine::{
+    Host,
+    Query,
+};
 
 /// Per-line diff classification for one window, consumed by the renderer.
 pub enum DiffBand {

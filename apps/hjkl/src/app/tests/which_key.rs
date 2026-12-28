@@ -1,7 +1,10 @@
 use super::*;
 
 use hjkl_vim::Mode;
-use hjkl_which_key::{Entry, entries_for};
+use hjkl_which_key::{
+    Entry,
+    entries_for,
+};
 
 // ── entries_for integration tests (app + engine merge) ────────────────────────
 

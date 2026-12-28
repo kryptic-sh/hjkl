@@ -1,7 +1,17 @@
 use std::io::Write as _;
 
-use hjkl_config::{AppConfig, ConfigError, ConfigSource, Validate, load_from, load_layered_from};
-use serde::{Deserialize, Serialize};
+use hjkl_config::{
+    AppConfig,
+    ConfigError,
+    ConfigSource,
+    Validate,
+    load_from,
+    load_layered_from,
+};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 use tempfile::NamedTempFile;
 
 #[derive(Debug, Default, Deserialize, Serialize, PartialEq)]

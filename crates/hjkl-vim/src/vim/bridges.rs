@@ -2,13 +2,26 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{InsertEntry, InsertReason, LastChange, Motion, Operator};
+use hjkl_vim_types::{
+    InsertEntry,
+    InsertReason,
+    LastChange,
+    Motion,
+    Operator,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
 use hjkl_engine::buf_helpers::{
-    buf_cursor_pos, buf_line, buf_line_chars, buf_row_count, buf_set_cursor_rc,
+    buf_cursor_pos,
+    buf_line,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
 };
 
 /// `i` — begin Insert at the cursor. `count` is stored in the session for
@@ -52,7 +65,10 @@ pub fn open_line_below_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     count: usize,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     move_to_closed_fold_edge(ed, false);
     ed.push_undo();
     begin_insert_noundo(ed, count.max(1), InsertReason::Open { above: false });
@@ -121,7 +137,10 @@ pub fn open_line_above_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     count: usize,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     move_to_closed_fold_edge(ed, true);
     ed.push_undo();
     begin_insert_noundo(ed, count.max(1), InsertReason::Open { above: true });
@@ -234,7 +253,11 @@ fn substitute_chars<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     count: usize,
 ) {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.push_undo();
     ed.sync_buffer_content_from_textarea();
     // vim's `s` is `cl`: the deleted text lands in the unnamed register, so
@@ -623,7 +646,12 @@ pub fn word_search_bridge<H: hjkl_engine::types::Host>(
 #[cfg(test)]
 mod substitute_char_tests {
     use hjkl_buffer::View;
-    use hjkl_engine::{DefaultHost, Input, Key, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Input,
+        Key,
+        Options,
+    };
 
     fn inp(key: Key) -> Input {
         Input {

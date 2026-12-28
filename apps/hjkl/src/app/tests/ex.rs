@@ -1733,7 +1733,10 @@ fn anvil_update_all_with_zero_installed_tools() {
 
 #[test]
 fn anvil_picker_source_builds_from_registry() {
-    use crate::picker_sources::{AnvilPickerSource, AnvilState};
+    use crate::picker_sources::{
+        AnvilPickerSource,
+        AnvilState,
+    };
 
     let registry = hjkl_anvil::Registry::embedded().expect("embedded registry must load");
     let source = AnvilPickerSource::from_registry(&registry);

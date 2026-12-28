@@ -17,9 +17,16 @@ pub mod hjkl_driver;
 pub mod nvim_driver;
 pub mod test_host;
 
-pub use diff::{CaseResult, CaseStatus, run_oracle};
+pub use diff::{
+    CaseResult,
+    CaseStatus,
+    run_oracle,
+};
 pub use hjkl_driver::HjklOutcome;
-pub use nvim_driver::{NvimOutcome, nvim_available};
+pub use nvim_driver::{
+    NvimOutcome,
+    nvim_available,
+};
 
 /// A single vim-compatibility test case.
 ///

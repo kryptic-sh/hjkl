@@ -1,4 +1,7 @@
-use anyhow::{Context, Result};
+use anyhow::{
+    Context,
+    Result,
+};
 
 pub use hjkl_theme::StyleSpec;
 

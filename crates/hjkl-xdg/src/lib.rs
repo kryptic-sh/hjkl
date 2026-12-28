@@ -8,7 +8,10 @@
 //! so we deliberately *do not* use platform-native dirs
 //! (`~/Library/Application Support`, `%APPDATA%`).
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use thiserror::Error;
 

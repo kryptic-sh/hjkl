@@ -3,7 +3,14 @@
 use crate::host::FormFieldHost;
 use crate::validate::Validator;
 use hjkl_buffer::View;
-use hjkl_engine::{CoarseMode, Editor, Host, Input, Key, Options};
+use hjkl_engine::{
+    CoarseMode,
+    Editor,
+    Host,
+    Input,
+    Key,
+    Options,
+};
 use hjkl_vim::VimEditorExt;
 
 /// Metadata shared by every field variant. Holds the label,

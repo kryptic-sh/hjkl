@@ -22,14 +22,31 @@
 //!   Regions are memoised by content ([`InjectedFoldCache`]) so an edit
 //!   re-parses only the region it touched.
 
-use std::collections::{BTreeMap, HashMap};
-use std::hash::{DefaultHasher, Hasher};
+use std::collections::{
+    BTreeMap,
+    HashMap,
+};
+use std::hash::{
+    DefaultHasher,
+    Hasher,
+};
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{
+    Arc,
+    LazyLock,
+    RwLock,
+};
 
-use tree_sitter::{Query, QueryCursor, StreamingIterator as _};
+use tree_sitter::{
+    Query,
+    QueryCursor,
+    StreamingIterator as _,
+};
 
-use crate::highlighter::{INJ_CONTENT_CAPTURE, INJ_LANG_CAPTURE};
+use crate::highlighter::{
+    INJ_CONTENT_CAPTURE,
+    INJ_LANG_CAPTURE,
+};
 use crate::runtime::Grammar;
 
 // ---------------------------------------------------------------------------
@@ -1061,7 +1078,10 @@ mod tests {
     #[test]
     #[ignore = "network + compiler: clones tree-sitter-rust then builds it"]
     fn rust_fold_query_extracts_fn_range() {
-        use crate::runtime::{GrammarLoader, GrammarRegistry};
+        use crate::runtime::{
+            GrammarLoader,
+            GrammarRegistry,
+        };
         use std::sync::Arc;
 
         // This test mirrors the end-to-end grammar load pattern.
@@ -1103,7 +1123,10 @@ mod tests {
     #[test]
     #[ignore = "network + compiler: clones tree-sitter-markdown then builds it"]
     fn injection_regions_apply_the_offset_directive() {
-        use crate::runtime::{GrammarLoader, GrammarRegistry};
+        use crate::runtime::{
+            GrammarLoader,
+            GrammarRegistry,
+        };
 
         let registry = GrammarRegistry::embedded().expect("embedded registry");
         let loader = GrammarLoader::user_default(registry.meta()).expect("user loader");
@@ -1147,7 +1170,10 @@ mod tests {
     #[test]
     #[ignore = "network + compiler: clones tree-sitter-rust then builds it"]
     fn rust_fold_extraction_is_idempotent() {
-        use crate::runtime::{GrammarLoader, GrammarRegistry};
+        use crate::runtime::{
+            GrammarLoader,
+            GrammarRegistry,
+        };
         use std::sync::Arc;
 
         let registry = GrammarRegistry::embedded().expect("embedded registry");
@@ -1179,7 +1205,10 @@ mod tests {
     #[test]
     #[ignore = "network + compiler: clones each grammar then builds it"]
     fn all_bundled_fold_queries_compile() {
-        use crate::runtime::{GrammarLoader, GrammarRegistry};
+        use crate::runtime::{
+            GrammarLoader,
+            GrammarRegistry,
+        };
 
         let langs = [
             "rust",

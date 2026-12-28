@@ -33,9 +33,17 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::{Field, FieldMeta, SubmitField, TextFieldEditor};
+    use crate::field::{
+        Field,
+        FieldMeta,
+        SubmitField,
+        TextFieldEditor,
+    };
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{
+        AtomicUsize,
+        Ordering,
+    };
 
     #[test]
     fn successful_submit_consumes_fn() {

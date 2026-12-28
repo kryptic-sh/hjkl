@@ -1,5 +1,12 @@
-use hjkl_splash::start_screen::{StartScreen as SplashStartScreen, StartScreenTheme};
-use ratatui::{Frame, layout::Rect, style::Color};
+use hjkl_splash::start_screen::{
+    StartScreen as SplashStartScreen,
+    StartScreenTheme,
+};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::Color,
+};
 
 pub use hjkl_splash::start_screen::StartScreen;
 

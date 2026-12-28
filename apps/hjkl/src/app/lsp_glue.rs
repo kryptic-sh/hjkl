@@ -4,12 +4,25 @@ use std::path::PathBuf;
 
 use hjkl_buffer::floor_char_boundary;
 use hjkl_buffer_tui::Sign;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{
+    Color,
+    Modifier,
+    Style,
+};
 use serde_json::json;
 
-use crate::completion::{Completion, item_from_lsp};
+use crate::completion::{
+    Completion,
+    item_from_lsp,
+};
 
-use super::{App, DiagSeverity, LspDiag, LspPendingRequest, LspServerInfo};
+use super::{
+    App,
+    DiagSeverity,
+    LspDiag,
+    LspPendingRequest,
+    LspServerInfo,
+};
 
 /// Default timeout before the sweep drops an unanswered pending request
 /// (clearing the status spinner). Generous enough for a cold rust-analyzer
@@ -2687,7 +2700,10 @@ impl App {
         // Without this, accepting a completion left the parse tree and the LSP
         // server with stale text — diagnostics / parse-error gutter signs for
         // the now-fixed line lingered until the next manual edit (#143).
-        use hjkl_buffer::{Edit, Position};
+        use hjkl_buffer::{
+            Edit,
+            Position,
+        };
         self.active_editor_mut().mutate_edit(Edit::Replace {
             start: Position::new(row, anchor_col),
             end: Position::new(row, cur_col),
@@ -2848,7 +2864,10 @@ impl App {
 
 #[cfg(test)]
 mod position_encoding_tests {
-    use super::{col_to_wire, wire_to_col};
+    use super::{
+        col_to_wire,
+        wire_to_col,
+    };
     use hjkl_lsp::PositionEncoding;
 
     // ── col_to_wire (internal char index -> wire units) ────────────────────
@@ -3028,7 +3047,10 @@ mod position_encoding_tests {
 
 #[cfg(test)]
 mod lsp_glue_tests {
-    use super::{build_text_changes, floor_char_boundary};
+    use super::{
+        build_text_changes,
+        floor_char_boundary,
+    };
 
     /// Apply a single-row `TextChange` (row 0 only — sufficient for these
     /// single-line fixtures) to `doc`, replacing the byte range

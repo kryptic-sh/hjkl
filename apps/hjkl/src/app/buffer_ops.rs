@@ -1,10 +1,18 @@
 use hjkl_buffer::View;
-use hjkl_engine::{Host, MarkJump, Settings};
+use hjkl_engine::{
+    Host,
+    MarkJump,
+    Settings,
+};
 use hjkl_vim::VimEditorExt;
 use std::path::PathBuf;
 
 use super::disk_baseline::DiskBaseline;
-use super::{App, DiskState, STATUS_LINE_HEIGHT};
+use super::{
+    App,
+    DiskState,
+    STATUS_LINE_HEIGHT,
+};
 
 impl App {
     /// Reset slot `idx`'s document to a fresh, empty, unnamed scratch

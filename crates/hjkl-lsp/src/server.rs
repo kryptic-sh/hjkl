@@ -1,18 +1,35 @@
 //! LSP server actor — owns the child process and JSON-RPC I/O tasks.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 
-use anyhow::{Context, bail};
+use anyhow::{
+    Context,
+    bail,
+};
 use crossbeam_channel::Sender;
-use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncWrite, BufReader};
+use serde_json::{
+    Value,
+    json,
+};
+use tokio::io::{
+    AsyncRead,
+    AsyncWrite,
+    BufReader,
+};
 use tokio::process::Child;
 use tokio::sync::mpsc;
 
 use crate::codec;
 use crate::config::ServerConfig;
-use crate::event::{LspEvent, RpcError, ServerKey};
+use crate::event::{
+    LspEvent,
+    RpcError,
+    ServerKey,
+};
 
 /// Shared map from JSON-RPC id → app-allocated request id.
 /// Inserted by `Server::send_request`; consumed by the stdout dispatch task
@@ -631,7 +648,11 @@ fn send_error_response(
 /// chunks), and non-UTF-8 output is logged lossily instead of killing the
 /// logger task.
 async fn stderr_task<R: tokio::io::AsyncRead + Unpin>(stderr: R, lang: String) {
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+    use tokio::io::{
+        AsyncBufReadExt,
+        AsyncReadExt,
+        BufReader,
+    };
     const MAX_LINE_BYTES: u64 = 8 * 1024;
     let mut reader = BufReader::new(stderr);
     let mut buf = Vec::new();

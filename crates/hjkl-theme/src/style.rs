@@ -1,10 +1,16 @@
 use std::collections::HashMap;
 
-use serde::{Deserialize, Deserializer};
+use serde::{
+    Deserialize,
+    Deserializer,
+};
 
 use crate::{
     ThemeError,
-    color::{Color, ColorRef},
+    color::{
+        Color,
+        ColorRef,
+    },
 };
 
 // ---------------------------------------------------------------------------

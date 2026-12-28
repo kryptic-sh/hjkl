@@ -325,7 +325,10 @@ pub fn apply_substitute<H: crate::types::Host>(
 
     // Case-sensitivity. Inline `\c` / `\C` overrides `/i` and `/I`.
     let effective_pattern = {
-        use crate::search::{CaseMode, resolve_case_mode};
+        use crate::search::{
+            CaseMode,
+            resolve_case_mode,
+        };
         let base = if cmd.flags.case_sensitive {
             CaseMode::Sensitive
         } else if cmd.flags.ignore_case {
@@ -549,7 +552,10 @@ pub fn collect_substitute_matches<H: crate::types::Host>(
     let prev_replacement = ed.last_substitute_replacement();
 
     let effective_pattern = {
-        use crate::search::{CaseMode, resolve_case_mode};
+        use crate::search::{
+            CaseMode,
+            resolve_case_mode,
+        };
         let base = if cmd.flags.case_sensitive {
             CaseMode::Sensitive
         } else if cmd.flags.ignore_case {
@@ -929,7 +935,10 @@ fn do_replace(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{DefaultHost, Options};
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_buffer::View;
 
     fn editor_with(content: &str) -> Editor<View, DefaultHost> {

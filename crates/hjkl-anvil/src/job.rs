@@ -24,12 +24,22 @@
 //! a fresh job.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 use std::thread;
 
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{
+    Receiver,
+    Sender,
+    bounded,
+};
 
-use crate::installer::{InstallStatus, install_blocking};
+use crate::installer::{
+    InstallStatus,
+    install_blocking,
+};
 use crate::manifest::ToolSpec;
 
 // ── Internal types ────────────────────────────────────────────────────────────
@@ -205,7 +215,10 @@ fn broadcast(in_flight: &InFlight, key: &str, status: InstallStatus) {
 mod tests {
     use super::*;
 
-    use crate::manifest::{GithubMethod, ToolCategory};
+    use crate::manifest::{
+        GithubMethod,
+        ToolCategory,
+    };
 
     // ── in_flight_names ───────────────────────────────────────────────────────
 

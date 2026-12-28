@@ -13,7 +13,12 @@
 //! assert!(events.iter().any(|e| matches!(e, Event::Heading { level: 1, .. })));
 //! ```
 
-use pulldown_cmark::{Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    Options,
+    Parser,
+    Tag,
+    TagEnd,
+};
 
 // ── Public event type ─────────────────────────────────────────────────────────
 

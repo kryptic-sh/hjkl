@@ -23,7 +23,10 @@
 //!
 //! Total header: 20 bytes (5 × 4-byte fields).
 
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use crate::ClipboardError;
 

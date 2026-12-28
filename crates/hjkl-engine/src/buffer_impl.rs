@@ -31,7 +31,16 @@ use hjkl_buffer::View as RopeBuffer;
 use regex::Regex;
 
 use crate::types::sealed::Sealed;
-use crate::types::{BufferEdit, Cursor, FoldOp, FoldProvider, Pos, Query, Search, View};
+use crate::types::{
+    BufferEdit,
+    Cursor,
+    FoldOp,
+    FoldProvider,
+    Pos,
+    Query,
+    Search,
+    View,
+};
 
 // ── Pos ⇄ Position conversion ──────────────────────────────────────
 

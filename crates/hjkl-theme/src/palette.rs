@@ -1,6 +1,10 @@
 use std::collections::HashMap;
 
-use crate::color::{Color, LiteralColor, RawPalette};
+use crate::color::{
+    Color,
+    LiteralColor,
+    RawPalette,
+};
 
 /// Resolved palette: name -> `Color`.
 #[derive(Clone, Default, Debug)]

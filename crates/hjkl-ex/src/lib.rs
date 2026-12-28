@@ -9,18 +9,45 @@
 //! `:undo`, `:redo`, `:qall`, `:qall!`, `:wqall`, `:wqall!`).
 
 pub use complete::{
-    ArgSources, CommandCandidate, CompletionKind, Completions, arg_kind_usage,
-    collect_host_registry_names, collect_registry_names, complete, complete_arg,
-    complete_command_from_names, complete_command_meta, first_word_end, longest_common_prefix,
-    merged_command_names, range_prefix_len,
+    ArgSources,
+    CommandCandidate,
+    CompletionKind,
+    Completions,
+    arg_kind_usage,
+    collect_host_registry_names,
+    collect_registry_names,
+    complete,
+    complete_arg,
+    complete_command_from_names,
+    complete_command_meta,
+    first_word_end,
+    longest_common_prefix,
+    merged_command_names,
+    range_prefix_len,
 };
-pub use effect::{ExEffect, QfCommand};
+pub use effect::{
+    ExEffect,
+    QfCommand,
+};
 pub use expand::{
-    ExpandContext, big_word_under_cursor, expand_args, expand_filename, filename_under_cursor,
+    ExpandContext,
+    big_word_under_cursor,
+    expand_args,
+    expand_filename,
+    filename_under_cursor,
     word_under_cursor,
 };
-pub use range::{LineRange, parse_range};
-pub use registry::{ArgKind, ExCommand, HostCmd, HostRegistry, Registry};
+pub use range::{
+    LineRange,
+    parse_range,
+};
+pub use registry::{
+    ArgKind,
+    ExCommand,
+    HostCmd,
+    HostRegistry,
+    Registry,
+};
 
 mod builtins;
 mod complete;
@@ -38,7 +65,10 @@ mod shell;
 mod test_util;
 
 pub use setopt::{
-    all_setting_names, apply_set_token, boolean_setting_names, query_option_value,
+    all_setting_names,
+    apply_set_token,
+    boolean_setting_names,
+    query_option_value,
     setting_value_candidates,
 };
 
@@ -164,7 +194,10 @@ fn handle_search_address<H: hjkl_engine::Host>(
         s => s.to_string(),
     };
     let s = editor.settings();
-    use hjkl_engine::search::{CaseMode, resolve_case_mode};
+    use hjkl_engine::search::{
+        CaseMode,
+        resolve_case_mode,
+    };
     let base = CaseMode::from_options(s.ignore_case, s.smartcase);
     let (stripped, mode) = resolve_case_mode(&pat_str, base, &editor.last_substitute_replacement());
     let compile_src = if mode == CaseMode::Insensitive {
@@ -257,7 +290,12 @@ pub fn default_registry<H: hjkl_engine::Host>() -> Registry<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::{buf_line, buf_lines, make_editor, make_editor_with_lines};
+    use crate::test_util::{
+        buf_line,
+        buf_lines,
+        make_editor,
+        make_editor_with_lines,
+    };
     use hjkl_engine::DefaultHost;
 
     // ---- Phase 1 tests (kept) ----------------------------------------------

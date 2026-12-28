@@ -13,13 +13,29 @@
 //! // frame and area come from your ratatui setup
 //! ```
 
-use hjkl_holler::{HollerBus, Severity};
+use hjkl_holler::{
+    HollerBus,
+    Severity,
+};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    style::{
+        Color,
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Block,
+        Borders,
+        Clear,
+        Paragraph,
+        Wrap,
+    },
 };
 use std::time::SystemTime;
 
@@ -251,7 +267,10 @@ fn wrap_text(text: &str, max_cols: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_holler::{HollerBus, Severity};
+    use hjkl_holler::{
+        HollerBus,
+        Severity,
+    };
 
     #[test]
     fn holler_layout_default() {

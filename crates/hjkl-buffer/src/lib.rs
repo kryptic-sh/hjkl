@@ -58,24 +58,68 @@ mod viewport;
 pub mod wrap;
 
 pub use buffer::View;
-pub use buffer::{floor_char_boundary, rope_line_bytes, rope_line_str};
-pub use content::Buffer;
-pub use edit::{Edit, MotionKind};
-pub use engine_types::{ContentEdit, EngineEdit, FoldOp, Pos};
-pub use folds::{Fold, FoldIndex, invalidate_folds, shift_fold, shift_folds_after_edit};
-pub use geom::{
-    char_col_to_visual_col, cursor_visual_col, leading_visual_width, visual_col_to_char_col,
+pub use buffer::{
+    floor_char_boundary,
+    rope_line_bytes,
+    rope_line_str,
 };
-pub use listchars::{ListChars, apply_listchars};
-pub use motion::{KeywordSpec, is_keyword_char};
+pub use content::Buffer;
+pub use edit::{
+    Edit,
+    MotionKind,
+};
+pub use engine_types::{
+    ContentEdit,
+    EngineEdit,
+    FoldOp,
+    Pos,
+};
+pub use folds::{
+    Fold,
+    FoldIndex,
+    invalidate_folds,
+    shift_fold,
+    shift_folds_after_edit,
+};
+pub use geom::{
+    char_col_to_visual_col,
+    cursor_visual_col,
+    leading_visual_width,
+    visual_col_to_char_col,
+};
+pub use listchars::{
+    ListChars,
+    apply_listchars,
+};
+pub use motion::{
+    KeywordSpec,
+    is_keyword_char,
+};
 pub use position::Position;
 pub use search::search_match_ranges;
-pub use selection::{RowSpan, Selection};
+pub use selection::{
+    RowSpan,
+    Selection,
+};
 pub use span::Span;
 pub(crate) use undo::UndoTree;
-pub use undo::{Delta, MarkSnapshot, SerNode, SerTree, UndoEntry};
-pub use viewport::{Viewport, is_big_viewport_jump};
-pub use wrap::{Wrap, char_col_for_visual_offset, visual_offset_for_char_col, wrap_segments};
+pub use undo::{
+    Delta,
+    MarkSnapshot,
+    SerNode,
+    SerTree,
+    UndoEntry,
+};
+pub use viewport::{
+    Viewport,
+    is_big_viewport_jump,
+};
+pub use wrap::{
+    Wrap,
+    char_col_for_visual_offset,
+    visual_offset_for_char_col,
+    wrap_segments,
+};
 
 /// Stable per-buffer identifier carried through async pipelines
 /// (syntax, git-signs, format-worker) so workers can multiplex per-buffer

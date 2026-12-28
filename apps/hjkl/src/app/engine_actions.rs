@@ -21,7 +21,10 @@
 use crate::keymap_actions::AppAction;
 use hjkl_vim::VimEditorExt;
 
-use super::{App, IndentFlash};
+use super::{
+    App,
+    IndentFlash,
+};
 
 use std::time::Instant;
 
@@ -71,7 +74,10 @@ impl App {
                 //     row linewise, so FSM fallback for d/y/c is removed
                 //   - VisualBlock: delete_block / yank_block / change_block / indent_block
                 //     now exposed (gap fixed), FSM fallback removed
-                use hjkl_engine::{RangeKind, VimMode};
+                use hjkl_engine::{
+                    RangeKind,
+                    VimMode,
+                };
                 let vim_mode = self.active_editor().vim_mode();
                 // Read the user's pending register selection BEFORE the match so all
                 // three mode arms can use it. pending_register() does not clear the
@@ -138,7 +144,11 @@ impl App {
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-block !: filter the row range through a shell command.
                                 // Exit visual mode first, then open the filter prompt.
-                                use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                                use ttyr::event::{
+                                    KeyCode,
+                                    KeyEvent as CtKeyEvent,
+                                    KeyModifiers,
+                                };
                                 hjkl_vim_tui::handle_key(
                                     self.active_editor_mut(),
                                     &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -154,7 +164,11 @@ impl App {
                             _ => return,
                         }
                         // Exit visual mode after the op (except Change above).
-                        use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                        use ttyr::event::{
+                            KeyCode,
+                            KeyEvent as CtKeyEvent,
+                            KeyModifiers,
+                        };
                         hjkl_vim_tui::handle_key(
                             self.active_editor_mut(),
                             &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -219,7 +233,11 @@ impl App {
                                 // Visual-charwise !: filter the row range through a shell command.
                                 let (min_r, max_r) = (start.0.min(end.0), start.0.max(end.0));
                                 // Exit visual mode first, then open the filter prompt.
-                                use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                                use ttyr::event::{
+                                    KeyCode,
+                                    KeyEvent as CtKeyEvent,
+                                    KeyModifiers,
+                                };
                                 hjkl_vim_tui::handle_key(
                                     self.active_editor_mut(),
                                     &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -236,7 +254,11 @@ impl App {
                         }
                         // Exit visual mode after the op (except Change, which already
                         // transitioned to Insert above).
-                        use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                        use ttyr::event::{
+                            KeyCode,
+                            KeyEvent as CtKeyEvent,
+                            KeyModifiers,
+                        };
                         hjkl_vim_tui::handle_key(
                             self.active_editor_mut(),
                             &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -321,7 +343,11 @@ impl App {
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-line !: filter the row range through a shell command.
                                 // Exit visual mode first, then open the filter prompt.
-                                use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                                use ttyr::event::{
+                                    KeyCode,
+                                    KeyEvent as CtKeyEvent,
+                                    KeyModifiers,
+                                };
                                 hjkl_vim_tui::handle_key(
                                     self.active_editor_mut(),
                                     &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -337,7 +363,11 @@ impl App {
                             _ => return,
                         }
                         // Exit visual mode after the op (except Change above).
-                        use ttyr::event::{KeyCode, KeyEvent as CtKeyEvent, KeyModifiers};
+                        use ttyr::event::{
+                            KeyCode,
+                            KeyEvent as CtKeyEvent,
+                            KeyModifiers,
+                        };
                         hjkl_vim_tui::handle_key(
                             self.active_editor_mut(),
                             &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),

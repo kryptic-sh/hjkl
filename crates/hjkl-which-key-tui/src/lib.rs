@@ -25,9 +25,20 @@ use hjkl_which_key::PopupLayout;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    style::{
+        Modifier,
+        Style,
+    },
+    text::{
+        Line,
+        Span,
+    },
+    widgets::{
+        Block,
+        Borders,
+        Clear,
+        Paragraph,
+    },
 };
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
@@ -132,7 +143,10 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hjkl_which_key::{Entry, layout};
+    use hjkl_which_key::{
+        Entry,
+        layout,
+    };
 
     #[test]
     fn smoke_theme_default_constructs() {

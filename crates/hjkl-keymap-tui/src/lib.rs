@@ -7,8 +7,16 @@
 //! Unsupported ttyr key codes (e.g. media keys, modifier-only events)
 //! are mapped to `None` so callers can skip them.
 
-use hjkl_keymap::{KeyCode, KeyEvent, KeyModifiers};
-use ttyr::event::{KeyCode as TtKeyCode, KeyEvent as TtKeyEvent, KeyModifiers as TtKeyMods};
+use hjkl_keymap::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
+use ttyr::event::{
+    KeyCode as TtKeyCode,
+    KeyEvent as TtKeyEvent,
+    KeyModifiers as TtKeyMods,
+};
 
 /// Convert a ttyr `KeyEvent` to a `hjkl_keymap::KeyEvent`.
 ///
@@ -152,7 +160,11 @@ pub fn to_ttyr(ev: &KeyEvent) -> TtKeyEvent {
 mod tests {
     use super::*;
     use ttyr::event::{
-        KeyCode as CK, KeyEncoding, KeyEvent as CKE, KeyEventKind, KeyModifiers as CM,
+        KeyCode as CK,
+        KeyEncoding,
+        KeyEvent as CKE,
+        KeyEventKind,
+        KeyModifiers as CM,
     };
 
     fn ct_key(code: CK, mods: CM) -> CKE {

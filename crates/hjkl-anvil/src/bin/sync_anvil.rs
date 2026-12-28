@@ -12,7 +12,10 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::{Cursor, Read as _};
+use std::io::{
+    Cursor,
+    Read as _,
+};
 use std::path::PathBuf;
 
 use clap::Parser;

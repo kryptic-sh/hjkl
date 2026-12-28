@@ -16,9 +16,17 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{
+    Arc,
+    LazyLock,
+    RwLock,
+};
 
-use tree_sitter::{Query, QueryCursor, StreamingIterator as _};
+use tree_sitter::{
+    Query,
+    QueryCursor,
+    StreamingIterator as _,
+};
 
 use crate::HighlightSpan;
 use crate::predicate::MetaValue;

@@ -8,7 +8,12 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use crate::predicate::{
-    Directive, MatchContext, MatchMetadata, MetaValue, PredicateArg, PredicateRegistry,
+    Directive,
+    MatchContext,
+    MatchMetadata,
+    MetaValue,
+    PredicateArg,
+    PredicateRegistry,
 };
 
 // ---------------------------------------------------------------------------
@@ -518,7 +523,12 @@ pub fn register_builtins(registry: &mut PredicateRegistry) {
 mod tests {
     use super::*;
     use crate::predicate::{
-        Directive, MatchContext, MatchMetadata, MetaValue, Predicate, PredicateArg,
+        Directive,
+        MatchContext,
+        MatchMetadata,
+        MetaValue,
+        Predicate,
+        PredicateArg,
     };
 
     // ── helpers ──────────────────────────────────────────────────────────────

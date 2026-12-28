@@ -70,9 +70,15 @@ pub fn pid_liveness(pid: u32) -> Option<bool> {
     }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, WAIT_OBJECT_0};
+        use windows_sys::Win32::Foundation::{
+            CloseHandle,
+            GetLastError,
+            WAIT_OBJECT_0,
+        };
         use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+            OpenProcess,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE,
             WaitForSingleObject,
         };
         const ERROR_ACCESS_DENIED: u32 = 5;

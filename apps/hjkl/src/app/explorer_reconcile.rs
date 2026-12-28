@@ -17,8 +17,14 @@
 //! line, index 0 = root.  Produced by [`crate::app::explorer::ExplorerTree`]
 //! and snapshotted when the buffer is built.
 
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::{
+    HashMap,
+    HashSet,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 /// Unit-separator character used to delimit the name from the id in each
 /// non-root explorer buffer line.  Defined here and re-exported so `explorer.rs`

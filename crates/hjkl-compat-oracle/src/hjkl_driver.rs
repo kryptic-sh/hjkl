@@ -7,8 +7,16 @@
 //!   and drives it over msgpack-rpc using the same protocol as nvim-rs.
 //!   Enabled by setting `HJKL_ORACLE_NVIM_API=1`.
 
-use crate::{OracleCase, test_host::TestHost};
-use hjkl_engine::{Host, Options, VimMode, decode_macro};
+use crate::{
+    OracleCase,
+    test_host::TestHost,
+};
+use hjkl_engine::{
+    Host,
+    Options,
+    VimMode,
+    decode_macro,
+};
 use hjkl_vim::VimEditorExt;
 
 /// State snapshot produced after replaying a case's keystrokes through the
@@ -168,7 +176,13 @@ pub fn run_case(case: &OracleCase) -> anyhow::Result<HjklOutcome> {
 // ── nvim-api subprocess driver ─────────────────────────────────────────────────
 
 use async_trait::async_trait;
-use nvim_rs::{Handler, Neovim, Value, compat::tokio::Compat, create::tokio as create};
+use nvim_rs::{
+    Handler,
+    Neovim,
+    Value,
+    compat::tokio::Compat,
+    create::tokio as create,
+};
 use tokio::process::ChildStdin;
 
 /// Noop handler — we only send requests to hjkl.

@@ -2,12 +2,28 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{InsertReason, LastChange, Mode, Motion, Operator, RangeKind, TextObject};
+use hjkl_vim_types::{
+    InsertReason,
+    LastChange,
+    Mode,
+    Motion,
+    Operator,
+    RangeKind,
+    TextObject,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line, buf_line_chars, buf_row_count, buf_set_cursor_rc};
+use hjkl_engine::buf_helpers::{
+    buf_line,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_rc,
+};
 
 pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
@@ -724,7 +740,11 @@ pub fn change_linewise_rows<H: hjkl_engine::types::Host>(
     end_row: usize,
     col: usize,
 ) {
-    use hjkl_buffer::{Edit, MotionKind as BufKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind as BufKind,
+        Position,
+    };
     // Vim `:h '[`: stash change start for `]` deferral on insert-exit.
     vim_mut(ed).change_mark_start = Some((top_row, 0));
     if end_row > top_row {
@@ -992,10 +1012,21 @@ fn operator_over_range_body<H: hjkl_engine::types::Host>(
 
 #[cfg(test)]
 mod fold_charwise_tests {
-    use hjkl_buffer::{View, rope_line_str};
+    use hjkl_buffer::{
+        View,
+        rope_line_str,
+    };
     use hjkl_engine::types::FoldOp;
-    use hjkl_engine::{DefaultHost, Editor, Options};
-    use hjkl_vim_types::{Mode, Motion, Operator};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
+    use hjkl_vim_types::{
+        Mode,
+        Motion,
+        Operator,
+    };
 
     use super::apply_op_with_motion;
 

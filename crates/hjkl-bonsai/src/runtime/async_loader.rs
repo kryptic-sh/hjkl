@@ -56,14 +56,24 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{
+    self,
+    Receiver,
+    Sender,
+};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 use std::thread;
 
 use tracing::debug;
 
 use super::loader::GrammarLoader;
-use super::manifest::{LangSpec, ManifestMeta};
+use super::manifest::{
+    LangSpec,
+    ManifestMeta,
+};
 
 /// Error type for async grammar loads.
 ///
@@ -292,10 +302,17 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{
+        AtomicUsize,
+        Ordering,
+    };
     use std::time::Duration;
 
-    use crate::runtime::manifest::{LangSpec, ManifestMeta, QuerySource};
+    use crate::runtime::manifest::{
+        LangSpec,
+        ManifestMeta,
+        QuerySource,
+    };
 
     // ── mock infrastructure ────────────────────────────────────────────────
 

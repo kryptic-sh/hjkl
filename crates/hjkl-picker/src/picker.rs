@@ -10,15 +10,31 @@
 //! source spawns one) to stream candidates in.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{
+    AtomicBool,
+    AtomicU64,
+    Ordering,
+};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 use hjkl_buffer::View;
-use hjkl_engine::{Input, Key};
+use hjkl_engine::{
+    Input,
+    Key,
+};
 use hjkl_form::TextFieldEditor;
 
-use crate::logic::{FilteredEntry, PickerAction, PickerEvent, PickerLogic, RequeryMode};
+use crate::logic::{
+    FilteredEntry,
+    PickerAction,
+    PickerEvent,
+    PickerLogic,
+    RequeryMode,
+};
 use hjkl_fuzzy::score_into;
 
 /// Debounce delay for `RequeryMode::Spawn` sources (milliseconds).
@@ -655,7 +671,11 @@ impl Drop for Picker {
 #[cfg(test)]
 mod filter_tests {
     use super::*;
-    use crate::logic::{PickerAction, PickerLogic, RequeryMode};
+    use crate::logic::{
+        PickerAction,
+        PickerLogic,
+        RequeryMode,
+    };
 
     struct OneItem(String);
 
@@ -902,7 +922,10 @@ mod filter_tests {
 #[cfg(test)]
 mod preview_generation_tests {
     use super::*;
-    use crate::logic::{PickerAction, PickerLogic};
+    use crate::logic::{
+        PickerAction,
+        PickerLogic,
+    };
 
     /// Two items with distinct preview content, both previewable.
     struct TwoFiles;
@@ -984,7 +1007,10 @@ mod preview_generation_tests {
 #[cfg(test)]
 mod drop_tests {
     use super::*;
-    use crate::logic::{PickerAction, PickerLogic};
+    use crate::logic::{
+        PickerAction,
+        PickerLogic,
+    };
 
     struct CancelProbe {
         seen: Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>>,

@@ -17,7 +17,14 @@
 
 use std::path::Path;
 
-use git2::{BlameOptions, DiffOptions, ErrorCode, Patch, Repository, StatusOptions};
+use git2::{
+    BlameOptions,
+    DiffOptions,
+    ErrorCode,
+    Patch,
+    Repository,
+    StatusOptions,
+};
 
 // ── Explorer git status ────────────────────────────────────────────────────────
 
@@ -641,7 +648,10 @@ pub fn unstage_hunk(path: &Path, hunk: &Hunk) -> Result<(), HunkApplyError> {
 /// Run `git <args>` in `cwd`, feeding `patch` on stdin.
 fn run_git_apply(cwd: &Path, args: &[&str], patch: &str) -> Result<(), HunkApplyError> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::{
+        Command,
+        Stdio,
+    };
 
     let mut child = Command::new("git")
         .args(args)
@@ -698,7 +708,10 @@ pub fn repo_root(path: &Path) -> Option<std::path::PathBuf> {
 ///
 /// Returns `Ok(())` on exit-code 0 and `Err(stderr)` otherwise.
 fn run_git_cmd(root: &Path, args: &[&str], path: &Path) -> Result<(), String> {
-    use std::process::{Command, Stdio};
+    use std::process::{
+        Command,
+        Stdio,
+    };
 
     let out = Command::new("git")
         .arg("-C")
@@ -753,7 +766,10 @@ pub fn discard_path(root: &Path, path: &Path) -> Result<(), String> {
 /// On non-zero exit returns `Err(stderr trimmed)`, falling back to stdout when
 /// stderr is empty (git sometimes writes the abort message to stdout).
 pub fn commit_with_file(root: &Path, msg_file: &Path) -> Result<String, String> {
-    use std::process::{Command, Stdio};
+    use std::process::{
+        Command,
+        Stdio,
+    };
 
     let out = Command::new("git")
         .arg("-C")
@@ -782,7 +798,10 @@ pub fn commit_with_file(root: &Path, msg_file: &Path) -> Result<String, String> 
 /// Runs `git -C root rev-parse --absolute-git-dir` to handle `.git`-as-file
 /// worktrees correctly. Returns `None` when not in a repo or the command fails.
 pub fn commit_edit_path(root: &Path) -> Option<std::path::PathBuf> {
-    use std::process::{Command, Stdio};
+    use std::process::{
+        Command,
+        Stdio,
+    };
 
     let out = Command::new("git")
         .arg("-C")
@@ -813,7 +832,10 @@ pub fn commit_edit_path(root: &Path) -> Option<std::path::PathBuf> {
 /// with each line prefixed by `# `. If the status command fails the section is
 /// omitted. Trailing newline included.
 pub fn commit_template(root: &Path) -> String {
-    use std::process::{Command, Stdio};
+    use std::process::{
+        Command,
+        Stdio,
+    };
 
     let mut out = String::new();
     out.push('\n');

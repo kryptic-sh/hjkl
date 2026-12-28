@@ -11,11 +11,21 @@
 //! `~/.local/state`. No `%APPDATA%`, no `~/Library/Application Support`.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 pub use hjkl_xdg::{
-    Error as XdgError, cache_dir, cache_home, config_dir, config_home, data_dir, data_home,
-    state_dir, state_home,
+    Error as XdgError,
+    cache_dir,
+    cache_home,
+    config_dir,
+    config_home,
+    data_dir,
+    data_home,
+    state_dir,
+    state_home,
 };
 
 /// Map an XDG resolution failure into an `io::Error`, so callers deal in one

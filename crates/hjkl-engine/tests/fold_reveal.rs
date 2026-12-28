@@ -8,9 +8,17 @@
 //!     the innermost fold's start_row isn't enough if that row is itself
 //!     hidden by an OUTER closed fold.
 
-use hjkl_buffer::{Edit, Position, View};
+use hjkl_buffer::{
+    Edit,
+    Position,
+    View,
+};
 use hjkl_engine::types::FoldOp;
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 fn editor(content: &str) -> Editor<View, DefaultHost> {
     let mut e = Editor::new(View::new(), DefaultHost::new(), Options::default());

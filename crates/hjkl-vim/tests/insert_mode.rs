@@ -13,7 +13,11 @@ mod insert_mode_scrolloff_tests {
     use hjkl_buffer::View;
     use hjkl_engine::Editor;
     use hjkl_engine::FsmMode as Mode;
-    use hjkl_engine::types::{DefaultHost, Host, Options};
+    use hjkl_engine::types::{
+        DefaultHost,
+        Host,
+        Options,
+    };
     use hjkl_vim::VimEditorExt;
 
     fn ed_with_lines(line_count: usize) -> Editor<View, DefaultHost> {
@@ -199,7 +203,10 @@ mod insert_mode_scrolloff_tests {
 mod modifiable_readonly_tests {
     use hjkl_buffer::View;
     use hjkl_engine::Editor;
-    use hjkl_engine::types::{DefaultHost, Options};
+    use hjkl_engine::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_vim::VimEditorExt;
 
     fn make_ed(content: &str) -> Editor<View, DefaultHost> {
@@ -310,7 +317,10 @@ mod undo_granularity_tests {
     use hjkl_buffer::View;
     use hjkl_engine::Editor;
     use hjkl_engine::UndoGranularity;
-    use hjkl_engine::types::{DefaultHost, Options};
+    use hjkl_engine::types::{
+        DefaultHost,
+        Options,
+    };
     use hjkl_vim::VimEditorExt;
 
     fn make_ed(content: &str) -> Editor<View, DefaultHost> {
@@ -470,7 +480,10 @@ mod undo_granularity_tests {
 mod scan_tag_opener_multibyte_tests {
     use hjkl_buffer::View;
     use hjkl_engine::types::Options;
-    use hjkl_engine::{DefaultHost, Editor};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+    };
     use hjkl_vim::VimEditorExt;
 
     fn html_editor(content: &str) -> Editor<View, DefaultHost> {
@@ -545,7 +558,10 @@ mod scan_tag_opener_multibyte_tests {
 mod prev_chars_multibyte_tests {
     use hjkl_buffer::View;
     use hjkl_engine::types::Options;
-    use hjkl_engine::{DefaultHost, Editor};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+    };
     use hjkl_vim::VimEditorExt;
 
     fn autopair_editor(content: &str) -> Editor<View, DefaultHost> {
@@ -609,7 +625,10 @@ mod prev_chars_multibyte_tests {
 mod autoindent_enter_tests {
     use hjkl_buffer::View;
     use hjkl_engine::types::Options;
-    use hjkl_engine::{DefaultHost, Editor};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+    };
     use hjkl_vim::VimEditorExt;
 
     fn ed(content: &str, autoindent: bool) -> Editor<View, DefaultHost> {

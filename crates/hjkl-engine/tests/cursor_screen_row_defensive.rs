@@ -5,7 +5,11 @@
 //! is `pub` and defensive against a `0`-height textarea (e.g. a window
 //! resized to nothing), so it must not panic or misbehave in that case.
 
-use hjkl_engine::{DefaultHost, Editor, Options};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
 
 fn editor(content: &str) -> Editor<hjkl_buffer::View, DefaultHost> {
     let mut e = Editor::new(

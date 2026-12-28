@@ -21,7 +21,10 @@
 //! ```
 
 use std::collections::VecDeque;
-use std::time::{Duration, SystemTime};
+use std::time::{
+    Duration,
+    SystemTime,
+};
 
 // ── Severity ──────────────────────────────────────────────────────────────────
 

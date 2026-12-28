@@ -131,7 +131,11 @@ fn mouse_flags_as_flags_str_roundtrip() {
 
 #[test]
 fn shift_click_enters_visual_and_extends_selection() {
-    use ttyr::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ttyr::event::{
+        MouseButton,
+        MouseEvent,
+        MouseEventKind,
+    };
 
     let mut app = App::new(None, false, None, None).unwrap();
 
@@ -221,11 +225,21 @@ fn shift_click_enters_visual_and_extends_selection() {
 mod border_drag_tests {
     use super::*;
     use crate::app::mouse::SplitOrientation;
-    use crate::app::{App, SPLIT_MIN_SIZE_COLS, SPLIT_MIN_SIZE_ROWS};
+    use crate::app::{
+        App,
+        SPLIT_MIN_SIZE_COLS,
+        SPLIT_MIN_SIZE_ROWS,
+    };
 
     /// Set up a VSplit app with `last_rect` pre-filled so resize_split_to works.
     fn make_vsplit_with_rect(ratio: f32, total_w: u16, total_h: u16) -> App {
-        use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            SplitDir,
+            Tab,
+            Window,
+        };
         let mut app = App::new(None, false, None, None).unwrap();
         let win1 = app.next_window_id;
         app.next_window_id += 1;
@@ -256,7 +270,13 @@ mod border_drag_tests {
 
     /// Set up an HSplit app with `last_rect` pre-filled.
     fn make_hsplit_with_rect(ratio: f32, total_w: u16, total_h: u16) -> App {
-        use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            SplitDir,
+            Tab,
+            Window,
+        };
         let mut app = App::new(None, false, None, None).unwrap();
         let win1 = app.next_window_id;
         app.next_window_id += 1;
@@ -357,7 +377,13 @@ mod border_drag_tests {
     /// persisted config value instead.
     #[test]
     fn border_drag_on_fixed_split_is_refused() {
-        use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            SplitDir,
+            Tab,
+            Window,
+        };
         use hjkl_layout::Fixed;
 
         let mut app = App::new(None, false, None, None).unwrap();
@@ -397,7 +423,13 @@ mod border_drag_tests {
     /// finds no resizable ancestor and leaves the tree alone.
     #[test]
     fn keyboard_resize_inside_a_fixed_split_is_refused() {
-        use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            SplitDir,
+            Tab,
+            Window,
+        };
         use hjkl_layout::Fixed;
 
         let mut app = App::new(None, false, None, None).unwrap();
@@ -731,7 +763,11 @@ mod border_drag_tests {
     /// was a no-op, and the user had to press Esc explicitly.
     #[test]
     fn backspace_on_empty_command_prompt_dismisses() {
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let mut app = App::new(None, false, None, None).unwrap();
         app.open_command_prompt();
         assert!(app.command_field.is_some(), "prompt should be open");
@@ -754,7 +790,11 @@ mod border_drag_tests {
     /// Same behavior for the `/` and `?` search prompts.
     #[test]
     fn backspace_on_empty_forward_search_prompt_dismisses() {
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let mut app = App::new(None, false, None, None).unwrap();
         app.open_search_prompt(SearchDir::Forward);
         assert!(app.search_field.is_some(), "search prompt should be open");
@@ -771,7 +811,11 @@ mod border_drag_tests {
 
     #[test]
     fn backspace_on_empty_backward_search_prompt_dismisses() {
-        use ttyr::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent,
+            KeyModifiers,
+        };
         let mut app = App::new(None, false, None, None).unwrap();
         app.open_search_prompt(SearchDir::Backward);
         assert!(app.search_field.is_some());
@@ -887,8 +931,15 @@ mod border_drag_tests {
     /// text the user couldn't even see.
     #[test]
     fn tick_hover_timer_suppressed_while_context_menu_open() {
-        use crate::menu::{ContextMenu, MenuAction, MenuItem};
-        use std::time::{Duration, Instant};
+        use crate::menu::{
+            ContextMenu,
+            MenuAction,
+            MenuItem,
+        };
+        use std::time::{
+            Duration,
+            Instant,
+        };
 
         let mut app = App::new(None, false, None, None).unwrap();
 
@@ -926,7 +977,11 @@ mod border_drag_tests {
     /// must be dropped — otherwise the popup paints over the menu.
     #[test]
     fn handle_hover_at_mouse_response_dropped_under_overlay() {
-        use crate::menu::{ContextMenu, MenuAction, MenuItem};
+        use crate::menu::{
+            ContextMenu,
+            MenuAction,
+            MenuItem,
+        };
         use std::time::Instant;
 
         let mut app = App::new(None, false, None, None).unwrap();
@@ -989,7 +1044,12 @@ mod border_drag_tests {
 
     /// Synthesise a left-click `MouseEvent` at `(col, row)` with no modifiers.
     fn left_down(col: u16, row: u16) -> ttyr::event::MouseEvent {
-        use ttyr::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        use ttyr::event::{
+            KeyModifiers,
+            MouseButton,
+            MouseEvent,
+            MouseEventKind,
+        };
         MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: col,
@@ -1046,7 +1106,12 @@ mod border_drag_tests {
     /// toggle any fold (guards the P10 arm against over-firing).
     /// Build a right-button Down event at (col, row).
     fn right_down(col: u16, row: u16) -> ttyr::event::MouseEvent {
-        use ttyr::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        use ttyr::event::{
+            KeyModifiers,
+            MouseButton,
+            MouseEvent,
+            MouseEventKind,
+        };
         MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Right),
             column: col,
@@ -1059,7 +1124,10 @@ mod border_drag_tests {
     /// context menu led by "Show Diagnostic".
     #[test]
     fn gutter_right_click_with_diagnostic_offers_show_diagnostic() {
-        use crate::app::types::{DiagSeverity, LspDiag};
+        use crate::app::types::{
+            DiagSeverity,
+            LspDiag,
+        };
         use crate::menu::MenuAction;
 
         let mut app = make_app_with_window(

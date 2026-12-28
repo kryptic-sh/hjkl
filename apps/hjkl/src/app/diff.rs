@@ -14,9 +14,16 @@ impl App {
     /// `:DiffOrig` — open a read-only split with the unified diff of the active
     /// buffer vs its on-disk file.
     pub(crate) fn diff_orig(&mut self) {
-        use crate::app::window::{LayoutTree, SplitDir, Window};
+        use crate::app::window::{
+            LayoutTree,
+            SplitDir,
+            Window,
+        };
         use hjkl_buffer::View;
-        use hjkl_engine::{BufferEdit, Settings};
+        use hjkl_engine::{
+            BufferEdit,
+            Settings,
+        };
 
         // Must be a real on-disk file (not a scratch / explorer buffer).
         let Some(path) = self.active().filename.clone() else {

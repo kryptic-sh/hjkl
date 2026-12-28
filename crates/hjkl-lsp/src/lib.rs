@@ -11,9 +11,18 @@ mod server;
 pub mod uri;
 pub mod workspace;
 
-pub use config::{LspConfig, ServerConfig};
+pub use config::{
+    LspConfig,
+    ServerConfig,
+};
 pub use encoding::PositionEncoding;
-pub use event::{LspCommand, LspEvent, RpcError, ServerKey, TextChange};
+pub use event::{
+    LspCommand,
+    LspEvent,
+    RpcError,
+    ServerKey,
+    TextChange,
+};
 pub use manager::LspManager;
 pub use server::Server;
 
@@ -22,9 +31,15 @@ pub type BufferId = u64;
 /// Test helpers exposed for integration tests in `tests/`.
 pub mod testing {
     use crossbeam_channel::Sender;
-    use tokio::io::{AsyncRead, AsyncWrite};
+    use tokio::io::{
+        AsyncRead,
+        AsyncWrite,
+    };
 
-    use crate::event::{LspEvent, ServerKey};
+    use crate::event::{
+        LspEvent,
+        ServerKey,
+    };
     use crate::server;
 
     /// Spawn a `Server` using arbitrary I/O instead of a real child process.

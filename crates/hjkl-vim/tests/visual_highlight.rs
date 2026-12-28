@@ -6,7 +6,10 @@
 
 use hjkl_buffer::View;
 use hjkl_engine::Editor;
-use hjkl_engine::types::{DefaultHost, Options};
+use hjkl_engine::types::{
+    DefaultHost,
+    Options,
+};
 use hjkl_vim::VimEditorExt;
 
 /// Helper: create an editor in Insert mode with `content`.
@@ -152,7 +155,10 @@ fn range_exclusive_empty_returns_none() {
 
 #[test]
 fn buffer_selection_exclusive_drops_head_cell() {
-    use hjkl_buffer::{Position, Selection};
+    use hjkl_buffer::{
+        Position,
+        Selection,
+    };
     // "hello", caret at col 5, select left to col 3 → exclusive chars [3,5).
     // The renderer paints row_span inclusively, so buffer_selection must
     // return head = col 4 (one back) so cols 3..=4 = "lo" highlight.
@@ -172,7 +178,10 @@ fn buffer_selection_exclusive_drops_head_cell() {
 
 #[test]
 fn buffer_selection_inclusive_keeps_head_cell() {
-    use hjkl_buffer::{Position, Selection};
+    use hjkl_buffer::{
+        Position,
+        Selection,
+    };
     // Vim default: head stays at the cursor cell (inclusive).
     let mut ed = make_ed("hello");
     ed.exit_visual_to_normal();

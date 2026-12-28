@@ -10,7 +10,11 @@
 //! All expected values were captured from real nvim; these unit-level tests
 //! re-assert them without needing nvim installed.
 
-use hjkl_engine::{Editor, Input, Key};
+use hjkl_engine::{
+    Editor,
+    Input,
+    Key,
+};
 
 fn editor_with(content: &str) -> Editor {
     let opts = hjkl_engine::Options::default();

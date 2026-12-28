@@ -51,19 +51,42 @@
 
 use std::{
     collections::HashMap,
-    fmt, io,
-    path::{Path, PathBuf},
+    fmt,
+    io,
+    path::{
+        Path,
+        PathBuf,
+    },
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{
+            AtomicBool,
+            Ordering,
+        },
     },
-    time::{Duration, Instant},
+    time::{
+        Duration,
+        Instant,
+    },
 };
 
-use crossbeam_channel::{Receiver, Sender, bounded, select, tick};
+use crossbeam_channel::{
+    Receiver,
+    Sender,
+    bounded,
+    select,
+    tick,
+};
 use notify::{
-    Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as NotifyWatcher,
-    event::{ModifyKind, RenameMode},
+    Event,
+    EventKind,
+    RecommendedWatcher,
+    RecursiveMode,
+    Watcher as NotifyWatcher,
+    event::{
+        ModifyKind,
+        RenameMode,
+    },
 };
 
 /// Type alias for the path filter closure to keep signatures readable.

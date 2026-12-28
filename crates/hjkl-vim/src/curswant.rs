@@ -13,11 +13,17 @@
 //! `#[cfg(debug_assertions)]` and both of its hooks in [`crate::dispatch_input`]
 //! are gated the same way.
 
-use crate::vim::{Mode, Pending};
+use crate::vim::{
+    Mode,
+    Pending,
+};
 use crate::vim_state::vim;
 use hjkl_buffer::char_col_to_visual_col;
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::{buf_line, buf_line_chars};
+use hjkl_engine::buf_helpers::{
+    buf_line,
+    buf_line_chars,
+};
 
 /// Pre-keystroke state, captured before the FSM runs.
 pub struct Pre {

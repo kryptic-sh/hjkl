@@ -19,9 +19,16 @@
 //! call sites — e.g. the buffer's own tests — depend on them). 0.1.0
 //! removes the buffer-side copies once every consumer migrates.
 
-use hjkl_buffer::{Viewport, Wrap};
+use hjkl_buffer::{
+    Viewport,
+    Wrap,
+};
 
-use crate::types::{Cursor, FoldProvider, Query};
+use crate::types::{
+    Cursor,
+    FoldProvider,
+    Query,
+};
 
 /// No-alloc-when-possible borrow of row `r`'s content (trailing separator
 /// excluded) — [`hjkl_buffer::rope_line_str`]'s slice, minus the
@@ -216,7 +223,11 @@ where
 mod tests {
     use std::sync::Arc;
 
-    use hjkl_buffer::{Position, View, Wrap};
+    use hjkl_buffer::{
+        Position,
+        View,
+        Wrap,
+    };
 
     use super::*;
     use crate::types::NoopFoldProvider;

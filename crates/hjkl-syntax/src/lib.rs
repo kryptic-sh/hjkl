@@ -14,16 +14,39 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use hjkl_bonsai::runtime::{Grammar, LoadHandle};
+use hjkl_bonsai::runtime::{
+    Grammar,
+    LoadHandle,
+};
 use hjkl_bonsai::{
-    CommentMarkerPass, DotFallbackTheme, HEX_BG_KEY, HEX_COLOR_CAPTURE, HEX_FG_KEY, HexColorPass,
-    Highlighter, InjectedFoldCache, InputEdit, MetaValue, Point, RAINBOW_BRACKET_CAPTURE,
-    RAINBOW_DEPTH_KEY, Theme, extract_fold_ranges_rope_with_injections, rainbow_spans_rope,
+    CommentMarkerPass,
+    DotFallbackTheme,
+    HEX_BG_KEY,
+    HEX_COLOR_CAPTURE,
+    HEX_FG_KEY,
+    HexColorPass,
+    Highlighter,
+    InjectedFoldCache,
+    InputEdit,
+    MetaValue,
+    Point,
+    RAINBOW_BRACKET_CAPTURE,
+    RAINBOW_DEPTH_KEY,
+    Theme,
+    extract_fold_ranges_rope_with_injections,
+    rainbow_spans_rope,
 };
 use hjkl_engine::Query;
-use hjkl_lang::{GrammarRequest, LanguageDirectory};
+use hjkl_lang::{
+    GrammarRequest,
+    LanguageDirectory,
+};
 
-pub use hjkl_theme::{Color, Modifiers, StyleSpec};
+pub use hjkl_theme::{
+    Color,
+    Modifiers,
+    StyleSpec,
+};
 
 /// Stable identifier for an open buffer.
 ///

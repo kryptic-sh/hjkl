@@ -23,11 +23,21 @@
 //! assert_eq!(got, b"hello");
 //! ```
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    Mutex,
+};
 
 use async_trait::async_trait;
 
-use crate::{Backend, BackendKind, Capabilities, ClipboardError, MimeType, Selection};
+use crate::{
+    Backend,
+    BackendKind,
+    Capabilities,
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 type GetEntry = ((Selection, MimeType), Result<Vec<u8>, ClipboardError>);
 type AvailableEntry = (Selection, Result<Vec<MimeType>, ClipboardError>);

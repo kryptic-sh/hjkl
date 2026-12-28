@@ -141,15 +141,23 @@ fn link_count(path: &Path) -> io::Result<u64> {
 #[cfg(windows)]
 mod win {
     use super::FileId;
-    use std::fs::{File, OpenOptions};
+    use std::fs::{
+        File,
+        OpenOptions,
+    };
     use std::io;
     use std::mem::MaybeUninit;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION,
+        FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE,
+        FILE_SHARE_READ,
+        FILE_SHARE_WRITE,
+        GetFileInformationByHandle,
     };
 
     /// One `GetFileInformationByHandle` call — the volume serial, the file index

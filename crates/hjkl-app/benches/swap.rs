@@ -32,13 +32,32 @@
 //! take shared references and cannot perturb it. The timed closure contains
 //! nothing but the write / serialize call.
 
-use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use hjkl_app::swap::{SwapHeader, SwapUndo, write_swap_full};
-use hjkl_buffer::{Edit, MarkSnapshot, Position, UndoEntry, View};
+use criterion::{
+    BatchSize,
+    BenchmarkId,
+    Criterion,
+    criterion_group,
+    criterion_main,
+};
+use hjkl_app::swap::{
+    SwapHeader,
+    SwapUndo,
+    write_swap_full,
+};
+use hjkl_buffer::{
+    Edit,
+    MarkSnapshot,
+    Position,
+    UndoEntry,
+    View,
+};
 use ropey::Rope;
 use std::hint::black_box;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::{
+    Duration,
+    SystemTime,
+};
 
 /// Line width for the synthetic document — realistic prose-ish.
 const WIDTH: usize = 60;

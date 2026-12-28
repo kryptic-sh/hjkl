@@ -1,5 +1,8 @@
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 fn make_app() -> App {
     App::new(None, false, None, None).unwrap()

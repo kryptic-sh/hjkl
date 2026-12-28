@@ -38,7 +38,11 @@ fn buffer_source_new_produces_n_entries() {
 
 #[test]
 fn buffer_source_select_returns_switch_buffer() {
-    use crate::picker::{BufferSource, PickerAction, PickerLogic};
+    use crate::picker::{
+        BufferSource,
+        PickerAction,
+        PickerLogic,
+    };
     use crate::picker_action::AppAction;
     let path = std::env::temp_dir().join("hjkl_d4_sel.txt");
     std::fs::write(&path, "x\n").unwrap();

@@ -2,15 +2,30 @@
 //!
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
-use hjkl_vim_types::{LastChange, Mode, RangeKind};
+use hjkl_vim_types::{
+    LastChange,
+    Mode,
+    RangeKind,
+};
 
-use hjkl_engine::rope_util::{rope_line_to_str, rope_row_range_str};
+use hjkl_engine::rope_util::{
+    rope_line_to_str,
+    rope_row_range_str,
+};
 
 use super::*;
-use crate::vim_state::{vim, vim_mut};
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
 use hjkl_engine::buf_helpers::{
-    buf_cursor_pos, buf_line, buf_line_chars, buf_row_count, buf_set_cursor_pos, buf_set_cursor_rc,
+    buf_cursor_pos,
+    buf_line,
+    buf_line_chars,
+    buf_row_count,
+    buf_set_cursor_pos,
+    buf_set_cursor_rc,
 };
 
 /// Read the text in a vim-shaped range without mutating. Used by
@@ -93,7 +108,11 @@ pub(super) fn cut_vim_range_inner<H: hjkl_engine::types::Host>(
     kind: RangeKind,
     record: bool,
 ) -> String {
-    use hjkl_buffer::{Edit, MotionKind as BufKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind as BufKind,
+        Position,
+    };
     let (top, bot) = order(start, end);
     ed.sync_buffer_content_from_textarea();
     let (buf_start, buf_end, buf_kind) = match kind {
@@ -180,7 +199,11 @@ fn linewise_payload(text: &str) -> &str {
 /// path is ported). Cursor lands at the deletion start so the caller
 /// can decide whether to step it left (`D`) or open insert mode (`C`).
 pub fn delete_to_eol<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>) {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let cursor = buf_cursor_pos(ed.buffer());
     let line_chars = buf_line_chars(ed.buffer(), cursor.row);
@@ -235,7 +258,11 @@ pub fn do_char_delete<H: hjkl_engine::types::Host>(
     forward: bool,
     count: usize,
 ) {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     if refuse_read_only_register(ed) {
         return;
     }
@@ -430,7 +457,11 @@ pub fn adjust_number<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     delta: i64,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let cursor = buf_cursor_pos(ed.buffer());
     let row = cursor.row;
@@ -468,7 +499,11 @@ pub fn replace_char<H: hjkl_engine::types::Host>(
     ch: char,
     count: usize,
 ) {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     // Vim aborts `r{count}{char}` entirely — replacing nothing — when fewer
     // than `count` characters remain from the cursor to end-of-line, rather
@@ -520,7 +555,11 @@ pub fn replace_char<H: hjkl_engine::types::Host>(
 pub fn toggle_case_at_cursor<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
 ) -> bool {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let cursor = buf_cursor_pos(ed.buffer());
     let Some(c) = buf_line(ed.buffer(), cursor.row).and_then(|l| l.chars().nth(cursor.col)) else {
@@ -586,7 +625,10 @@ pub(crate) fn join_next_line<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     run: &mut JoinRun,
 ) -> bool {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let row = buf_cursor_pos(ed.buffer()).row;
     if !has_line_to_join(ed, row) {
@@ -942,7 +984,10 @@ pub fn do_paste<H: hjkl_engine::types::Host>(
     cursor_after: bool,
     reindent: bool,
 ) -> bool {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     // Resolve the source register: `"reg` prefix (consumed) or the
     // unnamed register otherwise. Read text + linewise from the
     // selected slot rather than the global `vim.yank_linewise` so
@@ -1141,7 +1186,10 @@ fn do_block_paste<H: hjkl_engine::types::Host>(
     width: usize,
     yank: &str,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let cursor = buf_cursor_pos(ed.buffer());
     let start_row = cursor.row;
@@ -1223,7 +1271,10 @@ pub fn visual_paste<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     before: bool,
 ) {
-    use hjkl_buffer::{Edit, Position};
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
 
     // Resolve the source register (selector or unnamed) BEFORE the delete
@@ -1412,7 +1463,11 @@ pub fn adjust_number_visual<H: hjkl_engine::types::Host>(
     delta: i64,
     sequential: bool,
 ) {
-    use hjkl_buffer::{Edit, MotionKind, Position};
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
     ed.sync_buffer_content_from_textarea();
     let mode = vim(ed).mode;
     let cursor = buf_cursor_pos(ed.buffer());
@@ -1491,8 +1546,15 @@ pub fn adjust_number_visual<H: hjkl_engine::types::Host>(
 }
 #[cfg(test)]
 mod replace_char_tests {
-    use hjkl_buffer::{View, rope_line_str};
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_buffer::{
+        View,
+        rope_line_str,
+    };
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     fn line(ed: &Editor<View, DefaultHost>, row: usize) -> String {
         rope_line_str(&ed.buffer().rope(), row)
@@ -1520,8 +1582,15 @@ mod replace_char_tests {
 #[cfg(test)]
 mod g_ampersand_tests {
     use super::*;
-    use hjkl_buffer::{View, rope_line_str};
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_buffer::{
+        View,
+        rope_line_str,
+    };
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     fn make_editor(content: &str) -> Editor<View, DefaultHost> {
         let buf = View::from_str(content);
@@ -1574,9 +1643,16 @@ mod g_ampersand_tests {
 
 #[cfg(test)]
 mod fold_char_delete_tests {
-    use hjkl_buffer::{View, rope_line_str};
+    use hjkl_buffer::{
+        View,
+        rope_line_str,
+    };
     use hjkl_engine::types::FoldOp;
-    use hjkl_engine::{DefaultHost, Editor, Options};
+    use hjkl_engine::{
+        DefaultHost,
+        Editor,
+        Options,
+    };
 
     use super::do_char_delete;
 

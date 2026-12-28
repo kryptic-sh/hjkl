@@ -991,7 +991,10 @@ fn running_another_command_after_a_preview_restores_the_theme() {
 /// <C-c> abandons the prompt outright; the preview goes with it.
 #[test]
 fn ctrl_c_on_the_prompt_restores_the_pre_preview_theme() {
-    use ttyr::event::{KeyEvent, KeyModifiers};
+    use ttyr::event::{
+        KeyEvent,
+        KeyModifiers,
+    };
     let mut app = App::new(None, false, None, None).unwrap();
     let before = app.colorscheme.clone();
     preview_a_different_scheme(&mut app);

@@ -8,7 +8,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use hjkl_bonsai::{DotFallbackTheme, Theme};
+use hjkl_bonsai::{
+    DotFallbackTheme,
+    Theme,
+};
 use hjkl_buffer_tui::Sign;
 use hjkl_engine::Query;
 use hjkl_syntax_tui::render_output_ref_to_tui;
@@ -17,7 +20,12 @@ use hjkl_lang::LanguageDirectory;
 
 // Re-export agnostic types used by app/mod.rs and syntax_glue.rs.
 pub use hjkl_lang::detect::DetectOptions;
-pub use hjkl_syntax::{BufferId, LoadEvent, LoadEventKind, SetLanguageOutcome};
+pub use hjkl_syntax::{
+    BufferId,
+    LoadEvent,
+    LoadEventKind,
+    SetLanguageOutcome,
+};
 
 // ---------------------------------------------------------------------------
 // TUI-typed RenderOutput (wiring shim)

@@ -31,7 +31,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use hjkl_xdg::{cache_home, data_home};
+use hjkl_xdg::{
+    cache_home,
+    data_home,
+};
 use thiserror::Error;
 
 // ── Error ────────────────────────────────────────────────────────────────────

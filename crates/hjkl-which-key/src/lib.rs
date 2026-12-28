@@ -10,10 +10,19 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
-use hjkl_keymap::{Chord, KeyEvent};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use hjkl_keymap::{
+    Chord,
+    KeyEvent,
+};
+use unicode_width::{
+    UnicodeWidthChar,
+    UnicodeWidthStr,
+};
 
 // ── Public types ──────────────────────────────────────────────────────────────
 

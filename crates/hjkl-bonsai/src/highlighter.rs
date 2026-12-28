@@ -4,22 +4,49 @@
 //! keeps a reference to the [`Grammar`] alive (so the underlying `dlopen`-ed
 //! shared library outlives any tree the parser produces).
 
-use std::collections::{HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::{
+    HashMap,
+    HashSet,
+};
+use std::hash::{
+    DefaultHasher,
+    Hash,
+    Hasher,
+};
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, OnceLock, RwLock};
+use std::sync::{
+    Arc,
+    LazyLock,
+    OnceLock,
+    RwLock,
+};
 use std::time::Instant;
 
-use anyhow::{Context, Result};
+use anyhow::{
+    Context,
+    Result,
+};
 use tree_sitter::{
-    ParseOptions, Parser, Query, QueryCursor, QueryPredicateArg, StreamingIterator as _,
+    ParseOptions,
+    Parser,
+    Query,
+    QueryCursor,
+    QueryPredicateArg,
+    StreamingIterator as _,
 };
 
 use crate::predicate::{
-    MatchContext, MatchMetadata, MetaValue, PredicateArg, PredicateRegistry, Source,
+    MatchContext,
+    MatchMetadata,
+    MetaValue,
+    PredicateArg,
+    PredicateRegistry,
+    Source,
 };
 use crate::query_sanitize::{
-    CaptureSetDirective, extract_capture_set_directives, sanitize_highlights,
+    CaptureSetDirective,
+    extract_capture_set_directives,
+    sanitize_highlights,
 };
 use crate::runtime::Grammar;
 
@@ -2065,7 +2092,12 @@ fn collect_parse_errors(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::{GrammarCompiler, GrammarLoader, QuerySourceCache, SourceCache};
+    use crate::runtime::{
+        GrammarCompiler,
+        GrammarLoader,
+        QuerySourceCache,
+        SourceCache,
+    };
 
     fn span(start: usize, end: usize, capture: &str) -> HighlightSpan {
         HighlightSpan {

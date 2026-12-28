@@ -8,7 +8,10 @@
 //! config. Expected outputs were captured from `nvim --headless` with the same
 //! settings (see `crates/hjkl-compat-oracle/corpus/tier2_indent_count.toml`).
 
-use super::harness::{TerminalSession, wait_for_contents};
+use super::harness::{
+    TerminalSession,
+    wait_for_contents,
+};
 use std::io::Write;
 use std::path::PathBuf;
 

@@ -31,10 +31,24 @@
 
 #![cfg(unix)]
 
-use hjkl_engine::{DefaultHost, Editor, Options};
-use hjkl_ex::{ExEffect, default_registry, try_dispatch};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use hjkl_engine::{
+    DefaultHost,
+    Editor,
+    Options,
+};
+use hjkl_ex::{
+    ExEffect,
+    default_registry,
+    try_dispatch,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::sync::{
+    Mutex,
+    MutexGuard,
+};
 
 /// Serializes the cwd-dependent tests in this binary and restores the previous
 /// working directory on drop. Hold it for the whole test body.

@@ -1,6 +1,11 @@
 //! Buffers whose lines are records, a command or a file name, never wrap them.
 
-use super::quit::{esc, explorer_setup, keys, open_explorer};
+use super::quit::{
+    esc,
+    explorer_setup,
+    keys,
+    open_explorer,
+};
 use super::*;
 use tempfile::TempDir;
 

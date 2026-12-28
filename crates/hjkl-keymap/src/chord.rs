@@ -5,7 +5,11 @@
 
 use std::fmt;
 
-use crate::key::{KeyCode, KeyEvent, KeyModifiers};
+use crate::key::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 use thiserror::Error;
 
 /// An ordered sequence of key events forming a multi-key binding.

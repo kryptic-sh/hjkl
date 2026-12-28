@@ -1,16 +1,42 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::sync::atomic::{
+    AtomicBool,
+    Ordering,
+};
+use std::sync::{
+    Arc,
+    Mutex,
+};
+use std::thread::{
+    self,
+    JoinHandle,
+};
 
 use git2::{
-    BranchType, Commit, DiffFormat, DiffOptions, ObjectType, Repository, Sort, Status,
-    StatusOptions, Time,
+    BranchType,
+    Commit,
+    DiffFormat,
+    DiffOptions,
+    ObjectType,
+    Repository,
+    Sort,
+    Status,
+    StatusOptions,
+    Time,
 };
 use hjkl_buffer::View;
-use hjkl_engine::types::{Attrs, Color as EngineColor, Style as EngineStyle};
-use hjkl_picker::{PickerAction, PickerLogic, RequeryMode, load_preview};
+use hjkl_engine::types::{
+    Attrs,
+    Color as EngineColor,
+    Style as EngineStyle,
+};
+use hjkl_picker::{
+    PickerAction,
+    PickerLogic,
+    RequeryMode,
+    load_preview,
+};
 
 use crate::picker_action::AppAction;
 

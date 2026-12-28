@@ -8,7 +8,11 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::BufferId;
 use crate::config::LspConfig;
-use crate::event::{LspCommand, LspEvent, TextChange};
+use crate::event::{
+    LspCommand,
+    LspEvent,
+    TextChange,
+};
 use crate::runtime;
 
 /// Owned handle to the background LSP thread and its channels.

@@ -21,12 +21,21 @@
 //! as in vim. See the `hjkl_buffer::geom` module docs for the two deliberate
 //! divergences from vim (control chars, emoji presentation sequences).
 
-use hjkl_engine::{Host, Query};
+use hjkl_engine::{
+    Host,
+    Query,
+};
 use hjkl_vim::VimEditorExt;
 use ratatui::layout::Rect;
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
-use super::{App, window};
+use super::{
+    App,
+    window,
+};
 
 // ── Phase 9: border hit-testing ───────────────────────────────────────────────
 
@@ -1204,7 +1213,11 @@ impl App {
     /// of [`Self::middle_click`] so the Code-zone path is independently
     /// expressible (and so the X11/Wayland-only branch is grep-able).
     pub(crate) fn middle_click_paste_primary(&mut self, col: u16, row: u16) {
-        use hjkl_clipboard::{Capabilities, MimeType, Selection};
+        use hjkl_clipboard::{
+            Capabilities,
+            MimeType,
+            Selection,
+        };
 
         let Some(win_id) = hit_test_window(self, col, row) else {
             return;
@@ -1679,7 +1692,10 @@ mod tests {
     }
 
     fn rand_suffix() -> String {
-        use std::time::{SystemTime, UNIX_EPOCH};
+        use std::time::{
+            SystemTime,
+            UNIX_EPOCH,
+        };
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -1838,7 +1854,10 @@ mod tests {
         // open second tab using `tabnew` then bdelete the anon slot.
         // Simplest: just use make_app_with_n_slots(1) + manually inject a second tab
         // pointing to the same slot.
-        use crate::app::window::{LayoutTree, Tab};
+        use crate::app::window::{
+            LayoutTree,
+            Tab,
+        };
         let mut app = App::new(None, false, None, None).unwrap();
         // Manually add a second tab pointing to slot 0 (same as first tab).
         let new_win_id = app.next_window_id;
@@ -1905,7 +1924,12 @@ mod tests {
     /// Helper: build an app with two windows in a VSplit, pre-fill last_rects
     /// so hit_test_border can operate without a live renderer.
     fn make_vsplit_app() -> App {
-        use crate::app::window::{LayoutRect, LayoutTree, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            Tab,
+            Window,
+        };
 
         let mut app = App::new(None, false, None, None).unwrap();
 
@@ -1942,7 +1966,12 @@ mod tests {
 
     /// Helper: build an app with two windows in an HSplit, pre-fill last_rects.
     fn make_hsplit_app() -> App {
-        use crate::app::window::{LayoutRect, LayoutTree, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            Tab,
+            Window,
+        };
 
         let mut app = App::new(None, false, None, None).unwrap();
 
@@ -2011,7 +2040,12 @@ mod tests {
     /// the post-scroll `top_row` and every such click came out offset.
     #[test]
     fn click_into_unfocused_pane_not_offset_by_focus_scroll() {
-        use ttyr::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        use ttyr::event::{
+            KeyModifiers,
+            MouseButton,
+            MouseEvent,
+            MouseEventKind,
+        };
 
         let mut app = make_vsplit_app();
         // Tall shared buffer (both windows view slot 0).
@@ -2072,7 +2106,12 @@ mod tests {
     /// split until #63 Phase 3, so the hit-test can only be exercised against
     /// a hand-planted one.
     fn make_fixed_split_app(dir: crate::app::window::SplitDir, fixed: hjkl_layout::Fixed) -> App {
-        use crate::app::window::{LayoutRect, LayoutTree, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            Tab,
+            Window,
+        };
 
         let mut app = App::new(None, false, None, None).unwrap();
         let win1 = app.next_window_id;
@@ -2173,7 +2212,13 @@ mod tests {
 
     #[test]
     fn hit_test_border_with_nested_splits() {
-        use crate::app::window::{LayoutRect, LayoutTree, SplitDir, Tab, Window};
+        use crate::app::window::{
+            LayoutRect,
+            LayoutTree,
+            SplitDir,
+            Tab,
+            Window,
+        };
 
         // Layout: HSplit(
         //   a = VSplit(Leaf(0), Leaf(1))   — top row, two columns
@@ -2338,7 +2383,11 @@ mod tests {
     #[test]
     fn hit_test_zone_picker_is_exclusive() {
         use crate::picker::Picker;
-        use hjkl_picker::{PickerAction, PickerLogic, RequeryMode};
+        use hjkl_picker::{
+            PickerAction,
+            PickerLogic,
+            RequeryMode,
+        };
         use std::sync::Arc;
         use std::sync::atomic::AtomicBool;
 
@@ -2571,7 +2620,12 @@ mod tests {
     /// `hit_test_zone`, so `picker.selected` stayed at its initial value 0.
     #[test]
     fn handle_mouse_picker_left_click_selects_row() {
-        use ttyr::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        use ttyr::event::{
+            KeyModifiers,
+            MouseButton,
+            MouseEvent,
+            MouseEventKind,
+        };
 
         let (mut app, col, row) = make_app_with_open_picker();
         assert_eq!(app.picker.as_ref().unwrap().selected, 0, "starts at row 0");
@@ -2599,7 +2653,12 @@ mod tests {
     /// this whole zone was unreachable — `context_menu` stayed `None`.
     #[test]
     fn handle_mouse_picker_right_click_opens_menu() {
-        use ttyr::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        use ttyr::event::{
+            KeyModifiers,
+            MouseButton,
+            MouseEvent,
+            MouseEventKind,
+        };
 
         let (mut app, col, row) = make_app_with_open_picker();
 
@@ -2628,7 +2687,11 @@ mod tests {
     /// moved.
     #[test]
     fn handle_mouse_picker_scroll_moves_selection() {
-        use ttyr::event::{KeyModifiers, MouseEvent, MouseEventKind};
+        use ttyr::event::{
+            KeyModifiers,
+            MouseEvent,
+            MouseEventKind,
+        };
 
         let (mut app, col, row) = make_app_with_open_picker();
         assert_eq!(app.picker.as_ref().unwrap().selected, 0);

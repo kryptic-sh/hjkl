@@ -18,7 +18,11 @@
 use hjkl_buffer::rope_line_str;
 use hjkl_engine_tui::EditorRatatuiExt;
 use hjkl_ex::QfCommand;
-use hjkl_quickfix::{QfEntry, QfKind, QfList};
+use hjkl_quickfix::{
+    QfEntry,
+    QfKind,
+    QfList,
+};
 use ratatui::style::Style as RStyle;
 
 use crate::app::types::DiagSeverity;
@@ -681,7 +685,11 @@ impl crate::app::App {
             return;
         }
         use hjkl_picker::source::rg::{
-            GrepBackend, detect_grep_backend, findstr_argv, parse_grep_line, parse_rg_json_line,
+            GrepBackend,
+            detect_grep_backend,
+            findstr_argv,
+            parse_grep_line,
+            parse_rg_json_line,
         };
         const MAX_ENTRIES: usize = 10_000;
         let root = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
@@ -1241,7 +1249,11 @@ fn parse_expr_text(text: &str) -> String {
 mod tests {
     use super::resolve_make_argv;
     use crate::app::App;
-    use hjkl_quickfix::{QfEntry, QfKind, QfList};
+    use hjkl_quickfix::{
+        QfEntry,
+        QfKind,
+        QfList,
+    };
     use std::path::PathBuf;
 
     #[test]

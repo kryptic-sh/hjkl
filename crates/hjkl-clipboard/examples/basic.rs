@@ -4,7 +4,12 @@
 //!
 //! Requires a display server (Wayland, X11) or falls back to OSC 52 (SSH).
 
-use hjkl_clipboard::{Clipboard, ClipboardError, MimeType, Selection};
+use hjkl_clipboard::{
+    Clipboard,
+    ClipboardError,
+    MimeType,
+    Selection,
+};
 
 fn main() -> Result<(), ClipboardError> {
     let cb = Clipboard::new()?;

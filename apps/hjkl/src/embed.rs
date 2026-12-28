@@ -4,16 +4,32 @@
 //! Errors follow JSON-RPC 2.0: `{"jsonrpc":"2.0","error":{"code":-32601,"message":"..."},"id":...}`.
 //! See `docs/embed-rpc.md` for what a client may and may not do.
 
-use std::io::{BufRead, Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{
+    BufRead,
+    Read,
+    Write,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use anyhow::Result;
 use hjkl_buffer::View;
 use hjkl_editor::buffer::Position;
-use hjkl_engine::{BufferEdit, DefaultHost, Editor, Options, VimMode};
+use hjkl_engine::{
+    BufferEdit,
+    DefaultHost,
+    Editor,
+    Options,
+    VimMode,
+};
 use hjkl_ex::ExEffect;
 use hjkl_vim::VimEditorExt;
-use serde_json::{Value, json};
+use serde_json::{
+    Value,
+    json,
+};
 
 // ---------------------------------------------------------------------------
 // JSON-RPC 2.0 error codes
