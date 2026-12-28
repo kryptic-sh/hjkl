@@ -1693,3 +1693,173 @@ fn window_cursor_column_diverges_from_the_slot_buffer_cursor() {
          renderer would then paint the right column by accident"
     );
 }
+
+#[test]
+fn window_local_options_survive_buffer_switch_and_stay_independent_across_splits() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.txt");
+    let b = dir.path().join("b.txt");
+    std::fs::write(&a, "alpha\n").unwrap();
+    std::fs::write(&b, "bravo\n").unwrap();
+
+    let mut app = App::new(Some(a), false, None, None).unwrap();
+    app.dispatch_ex(&format!("e {}", b.display()));
+    // Focus back on buffer 1 (a.txt).
+    app.dispatch_ex("bp");
+    assert_eq!(app.focused_slot_idx(), 0);
+
+    // Toggle cursorline off first so `:set nonumber cursorline` exercises
+    // changing both options from their prior state.
+    app.dispatch_ex("set nocursorline");
+    assert!(!app.active_editor().settings().cursorline);
+    app.dispatch_ex("set nonumber cursorline");
+    assert!(!app.active_editor().settings().number);
+    assert!(app.active_editor().settings().cursorline);
+
+    // Rendered gutter width for the focused window reflects `:set nonu` (0),
+    // and in a split where the sibling sets `nuw=8`, `max_lnum_width` grows to 8.
+    assert_eq!(
+        crate::render::rendered_gutter_width(&app, app.focused_window()),
+        0
+    );
+
+    // Switching away and back in the same window preserves window-local options.
+    app.dispatch_ex("bn");
+    assert_eq!(app.focused_slot_idx(), 1);
+    assert!(!app.active_editor().settings().number);
+    assert!(app.active_editor().settings().cursorline);
+
+    app.dispatch_ex("bp");
+    assert_eq!(app.focused_slot_idx(), 0);
+    assert!(!app.active_editor().settings().number);
+    assert!(app.active_editor().settings().cursorline);
+
+    // Open a split on the same buffer: the new window stays independent.
+    let w0 = app.focused_window();
+    app.dispatch_ex("sp");
+    let w1 = app.focused_window();
+    assert_ne!(w0, w1);
+    assert!(
+        app.window_editor(w1).settings().number,
+        "new split starts with the slot's number=true"
+    );
+    app.dispatch_ex("set nocursorline nuw=8");
+    assert!(!app.window_editor(w1).settings().cursorline);
+    assert_eq!(app.window_editor(w1).settings().numberwidth, 8);
+    assert_eq!(crate::render::max_lnum_width(&app), 8);
+    assert!(
+        app.window_editor(w0).settings().cursorline,
+        "changing cursorline in split w1 must not affect w0"
+    );
+    assert!(
+        !app.window_editor(w0).settings().number,
+        "w0 must keep nonumber when w1 changes options"
+    );
+}
+
+#[test]
+fn buffer_local_options_sync_across_splits_and_do_not_leak_to_other_buffers() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.txt");
+    let b = dir.path().join("b.txt");
+    std::fs::write(&a, "alpha\n").unwrap();
+    std::fs::write(&b, "bravo\n").unwrap();
+
+    let mut app = App::new(Some(a), false, None, None).unwrap();
+    app.dispatch_ex(&format!("e {}", b.display()));
+    app.dispatch_ex("bp");
+    assert_eq!(app.focused_slot_idx(), 0);
+
+    app.dispatch_ex("sp");
+    let w1 = app.focused_window();
+    let wids = app.windows_for_slot(0);
+    assert_eq!(wids.len(), 2);
+    let w0 = wids.into_iter().find(|&id| id != w1).unwrap();
+
+    app.dispatch_ex("set readonly sw=2");
+    assert!(app.slots[0].is_readonly());
+    assert_eq!(app.slots[0].settings().shiftwidth, 2);
+    assert!(app.window_editor(w1).is_readonly());
+    assert_eq!(app.window_editor(w1).settings().shiftwidth, 2);
+    assert!(
+        app.window_editor(w0).is_readonly(),
+        "sibling split on the same buffer must receive readonly"
+    );
+    assert_eq!(
+        app.window_editor(w0).settings().shiftwidth,
+        2,
+        "sibling split on the same buffer must receive sw=2"
+    );
+
+    // Buffer 2 must remain unaffected.
+    assert!(!app.slots[1].is_readonly());
+    assert_eq!(app.slots[1].settings().shiftwidth, 4);
+    app.dispatch_ex("bn");
+    assert_eq!(app.focused_slot_idx(), 1);
+    assert!(!app.active_editor().is_readonly());
+    assert_eq!(app.active_editor().settings().shiftwidth, 4);
+}
+
+#[test]
+fn global_options_propagate_to_all_open_buffers_and_newly_opened_buffers() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.txt");
+    let b = dir.path().join("b.txt");
+    let c = dir.path().join("c.txt");
+    std::fs::write(&a, "alpha\n").unwrap();
+    std::fs::write(&b, "bravo\n").unwrap();
+    std::fs::write(&c, "charlie\n").unwrap();
+
+    let mut app = App::new(Some(a), false, None, None).unwrap();
+    app.dispatch_ex(&format!("sp {}", b.display()));
+    assert_eq!(app.slots.len(), 2);
+    assert_eq!(app.window_editors.len(), 2);
+
+    assert!(app.active_editor().settings().ignore_case);
+    app.dispatch_ex("set noignorecase");
+
+    for (idx, slot) in app.slots().iter().enumerate() {
+        assert!(
+            !slot.settings().ignore_case,
+            "open slot {idx} must receive global noignorecase"
+        );
+    }
+    for (&wid, ed) in &app.window_editors {
+        assert!(
+            !ed.settings().ignore_case,
+            "open window {wid} must receive global noignorecase"
+        );
+    }
+
+    // Newly opened file buffer inherits global `:set noignorecase`.
+    app.dispatch_ex(&format!("e {}", c.display()));
+    assert_eq!(app.focused_slot_idx(), 2);
+    assert!(
+        !app.active_editor().settings().ignore_case,
+        "newly opened file buffer must inherit global noignorecase"
+    );
+    assert!(!app.slots[2].settings().ignore_case);
+
+    // Turning `:set ignorecase` back on propagates to all open buffers/windows
+    // and to a newly opened `:new` buffer.
+    app.dispatch_ex("set ignorecase");
+    for (idx, slot) in app.slots().iter().enumerate() {
+        assert!(
+            slot.settings().ignore_case,
+            "open slot {idx} must receive global ignorecase"
+        );
+    }
+    for (&wid, ed) in &app.window_editors {
+        assert!(
+            ed.settings().ignore_case,
+            "open window {wid} must receive global ignorecase"
+        );
+    }
+
+    // Newly opened empty buffer via `:new` also inherits global `:set ignorecase`.
+    app.dispatch_ex("new");
+    assert!(
+        app.active_editor().settings().ignore_case,
+        "newly opened :new buffer must inherit global ignorecase"
+    );
+}

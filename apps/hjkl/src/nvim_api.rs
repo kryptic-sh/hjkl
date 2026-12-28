@@ -2012,9 +2012,11 @@ fn dispatch(
                     );
                 }
             };
+            let before_settings = app.active_editor().settings().clone();
             if let Err(e) = hjkl_ex::apply_set_token(app.active_editor_mut(), &set_token) {
                 return err(stdout, msgid, &e);
             }
+            app.sync_settings_from_active(&before_settings);
             settle(app);
             ok(stdout, msgid, Value::Nil)
         }

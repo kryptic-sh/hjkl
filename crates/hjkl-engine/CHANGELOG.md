@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- `options_registry`: `OptScope` adds `WindowLocal`, `OptionDesc` adds
+  `persist: bool` (struct literals must set it), options in `OPTIONS` are
+  classified into `Global`, `BufferLocal`, and `WindowLocal`, and `copy_scope` /
+  `changed_options` are added.
+
 ## [0.49.0] - 2026-12-27
 
 ### Changed (breaking)

@@ -2,7 +2,6 @@ use hjkl_buffer::View;
 use hjkl_engine::{
     Host,
     MarkJump,
-    Settings,
 };
 use hjkl_vim::VimEditorExt;
 use std::path::PathBuf;
@@ -39,10 +38,11 @@ impl App {
         self.change_banks.remove(&old_id);
         let new_id = self.next_buffer_id;
         self.next_buffer_id += 1;
+        let settings = self.settings_from_config();
         let slot = &mut self.slots[idx];
         slot.buffer_id = new_id;
         slot.view = View::new();
-        slot.settings = Settings::default();
+        slot.settings = settings;
         slot.filename = None;
         slot.is_new_file = false;
         slot.is_untracked = false;
@@ -492,8 +492,9 @@ impl App {
         // search/change-bank Arcs and the viewport are wired onto the
         // window editor whenever this slot is first shown in a window
         // (`reconcile_window_editors` / `make_view_editor`), not here.
+        let settings = self.settings_from_config();
         self.slots
-            .push(BufferSlot::new(buffer_id, View::new(), Settings::default()));
+            .push(BufferSlot::new(buffer_id, View::new(), settings));
         buffer_id
     }
 

@@ -499,8 +499,25 @@ fn build_diag_overlays(
 pub fn max_lnum_width(app: &App) -> u16 {
     app.slots()
         .iter()
-        .filter(|s| !s.is_explorer())
-        .map(|s| s.lnum_width())
+        .enumerate()
+        .filter(|(_, s)| !s.is_explorer())
+        .map(|(idx, slot)| {
+            let mut has_window = false;
+            let mut max_w = 0u16;
+            for (wid, w) in app.windows.iter().enumerate() {
+                if let Some(w) = w.as_ref()
+                    && w.slot == idx
+                {
+                    has_window = true;
+                    let w_lnum = app
+                        .window_editors
+                        .get(&wid)
+                        .map_or_else(|| slot.lnum_width(), |e| e.lnum_width());
+                    max_w = max_w.max(w_lnum);
+                }
+            }
+            if has_window { max_w } else { slot.lnum_width() }
+        })
         .max()
         .unwrap_or(0)
 }
@@ -520,26 +537,42 @@ pub fn stable_gutter_extra(app: &App) -> (u16, u16) {
     use hjkl_engine::types::SignColumnMode;
     let mut sign_w = 0u16;
     let mut fold_w = 0u16;
-    for slot in app.slots().iter().filter(|s| !s.is_explorer()) {
-        let st = slot.settings();
+    for (idx, slot) in app
+        .slots()
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !s.is_explorer())
+    {
         let has_any_signs = !slot.diag_signs.is_empty()
             || !slot.diag_signs_lsp.is_empty()
             || !slot.git_signs.is_empty();
-        let sw = match st.signcolumn {
-            SignColumnMode::Yes => 1,
-            SignColumnMode::No => 0,
-            SignColumnMode::Auto => {
-                if has_any_signs {
-                    1
-                } else {
-                    0
-                }
-            }
-        };
-        sign_w = sign_w.max(sw);
         let has_folds = slot.buffer().has_folds();
-        let fw = (st.foldcolumn.min(12) as u16).max(if has_folds { 1 } else { 0 });
-        fold_w = fold_w.max(fw);
+        let mut accumulate = |st: &hjkl_engine::Settings| {
+            let sw = match st.signcolumn {
+                SignColumnMode::Yes => 1,
+                SignColumnMode::No => 0,
+                SignColumnMode::Auto => u16::from(has_any_signs),
+            };
+            sign_w = sign_w.max(sw);
+            let fw = (st.foldcolumn.min(12) as u16).max(u16::from(has_folds));
+            fold_w = fold_w.max(fw);
+        };
+        let mut has_window = false;
+        for (wid, w) in app.windows.iter().enumerate() {
+            if let Some(w) = w.as_ref()
+                && w.slot == idx
+            {
+                has_window = true;
+                let st = app
+                    .window_editors
+                    .get(&wid)
+                    .map_or_else(|| slot.settings(), |e| e.settings());
+                accumulate(st);
+            }
+        }
+        if !has_window {
+            accumulate(slot.settings());
+        }
     }
     // Window-level folds: the shared buffer only holds the focused window's
     // set, so an unfocused window with folds wouldn't be seen by the loop

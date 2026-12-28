@@ -566,6 +566,7 @@ impl App {
         // hjkl-ex is the sole dispatcher — no legacy fallback. Runs against the
         // focused window's editor (#151 Phase D) so `:set`, `:42`, `:s`, register
         // ex commands, etc. mutate the per-window editor that render reads.
+        let before_settings = self.active_editor().settings().clone();
         let new_reg = hjkl_ex::default_registry::<TuiHost>();
         let effect =
             if let Some(eff) = hjkl_ex::try_dispatch(&new_reg, self.active_editor_mut(), cmd) {
@@ -588,6 +589,7 @@ impl App {
                 // No command matched — surface as E492.
                 ExEffect::Unknown(cmd.to_string())
             };
+        self.sync_settings_from_active(&before_settings);
         // ex commands like `:100` (goto-line), `:/pat` (search address),
         // and `:nohl` mutate engine cursor / viewport without flipping
         // the dirty flag — they return ExEffect::Ok. The window cursor
@@ -1089,8 +1091,7 @@ impl App {
         let new_slot_idx = {
             let buffer_id = self.next_buffer_id;
             self.next_buffer_id += 1;
-            let slot =
-                super::BufferSlot::new(buffer_id, View::new(), hjkl_engine::Settings::default());
+            let slot = super::BufferSlot::new(buffer_id, View::new(), self.settings_from_config());
             self.slots.push(slot);
             self.slots.len() - 1
         };
@@ -1136,8 +1137,7 @@ impl App {
         let new_slot_idx = {
             let buffer_id = self.next_buffer_id;
             self.next_buffer_id += 1;
-            let slot =
-                super::BufferSlot::new(buffer_id, View::new(), hjkl_engine::Settings::default());
+            let slot = super::BufferSlot::new(buffer_id, View::new(), self.settings_from_config());
             self.slots.push(slot);
             self.slots.len() - 1
         };
@@ -1212,14 +1212,9 @@ impl App {
         // Vim semantics: `readonly` and a change on disk only block writing the
         // buffer's OWN file, and only when not forced (`:w!` overrides). Writing
         // to a different path (`:w other` / `:saveas`) is always allowed.
-        // `readonly` is per-window (#151): read the focused window editor when
-        // saving the focused slot, else the slot's settings template
-        // (background save — #151 Stage 2b: no slot-level editor anymore).
-        let readonly = if idx == self.focused_slot_idx() {
-            self.active_editor().is_readonly()
-        } else {
-            self.slots[idx].is_readonly()
-        };
+        // `self.slots[idx].settings()` is the single source of truth for
+        // buffer-local options.
+        let readonly = self.slots[idx].is_readonly();
         let typed = path.is_some();
         let target = path.or_else(|| self.slots[idx].filename.clone());
         match target {
@@ -1278,14 +1273,7 @@ impl App {
                 // Note: `:w!` is not distinguished from `:w` at the ExEffect
                 // level in v1 — both hooks always fire when their option is true.
                 {
-                    // Pre-save hook flags are per-window settings (#151 Phase D):
-                    // read the focused window's editor when saving the focused
-                    // slot, else fall back to the slot's bridge editor.
-                    let s = if idx == self.focused_slot_idx() {
-                        self.active_editor().settings().clone()
-                    } else {
-                        self.slots[idx].settings().clone()
-                    };
+                    let s = self.slots[idx].settings().clone();
                     if s.trim_trailing_whitespace
                         && let Some(new_content) = trimmed_trailing_whitespace(&self.slots[idx])
                     {
@@ -1777,8 +1765,7 @@ impl App {
             // `swap_path` stays at its `None` default: the idle writer will
             // assign a fresh scratch path for this session on the next edit
             // if needed.
-            let mut slot =
-                super::BufferSlot::new(buffer_id, view, hjkl_engine::Settings::default());
+            let mut slot = super::BufferSlot::new(buffer_id, view, self.settings_from_config());
             // Nudges the user to `:w <name>`.
             slot.mark_unsaved();
             self.slots.push(slot);
@@ -1999,10 +1986,10 @@ impl App {
             let name = filename.display().to_string();
             let pid = header.writer_pid;
             self.slots[slot_idx].settings_mut().readonly = true;
-            // readonly is a per-window setting (#151 Phase D); also set it on the
-            // focused window's editor so :w guard + status reflect it immediately.
-            if slot_idx == self.focused_slot_idx() {
-                self.active_editor_mut().settings_mut().readonly = true;
+            for wid in self.windows_for_slot(slot_idx) {
+                if let Some(ed) = self.window_editors.get_mut(&wid) {
+                    ed.settings_mut().readonly = true;
+                }
             }
             self.slots[slot_idx].swap_path = None;
             self.bus.error(format!(
@@ -2596,13 +2583,7 @@ impl App {
             Ok(OnDisk::Changed(seen) | OnDisk::Appeared(seen)) => {
                 // File changed. Warn (don't reload) when the buffer is dirty
                 // OR `:set noautoreload` is active; otherwise auto-reload.
-                // `autoreload` is a per-window setting (#151 Phase D): read the
-                // focused window's editor when this is the focused slot.
-                let autoreload = if idx == self.focused_slot_idx() {
-                    self.active_editor().settings().autoreload
-                } else {
-                    self.slots[idx].settings().autoreload
-                };
+                let autoreload = self.slots[idx].settings().autoreload;
                 if self.is_dirty(idx) || !autoreload {
                     let prev = self.slots[idx].disk_state;
                     self.slots[idx].disk_state = DiskState::ChangedOnDisk;
@@ -2904,8 +2885,7 @@ impl App {
             // see `do_vnew` / `build_slot`'s doc).
             let buffer_id = self.next_buffer_id;
             self.next_buffer_id += 1;
-            let slot =
-                super::BufferSlot::new(buffer_id, View::new(), hjkl_engine::Settings::default());
+            let slot = super::BufferSlot::new(buffer_id, View::new(), self.settings_from_config());
             self.slots.push(slot);
             self.slots.len() - 1
         } else {

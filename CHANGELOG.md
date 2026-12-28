@@ -8,6 +8,24 @@ patch bumps.
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- `hjkl-engine`: `OptScope` adds `WindowLocal` and `OptionDesc` adds
+  `persist: bool`; options in `OPTIONS` are now classified by Vim's global,
+  buffer-local, and window-local scopes.
+
+### Fixed
+
+- Buffer-local options set via `:set` or `nvim_set_option_value` (such as
+  `readonly`, `fixendofline`, `shiftwidth`, `trim_trailing_whitespace`,
+  `format_on_save`, and `autoreload`) now persist on the buffer slot across
+  buffer switches (`:bn` / `:bp`) and sync across split windows showing the same
+  buffer, instead of being lost when a buffer leaves its window.
+- Window-local options (such as `number`, `cursorline`, `wrap`, and
+  `foldcolumn`) stay scoped per window and survive buffer switches in that
+  window, while global options propagate across all open buffers/windows and
+  newly opened buffers.
+
 ## [0.49.0] - 2026-12-27
 
 ### Added

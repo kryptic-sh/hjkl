@@ -336,9 +336,7 @@ fn hjkls_own_reads_and_writes_do_not_count_as_a_change_on_disk() {
     let undodir = dir.path().join("undo");
     app.config.editor.undofile = true;
     app.config.editor.undodir = Some(undodir.to_str().unwrap().to_owned());
-    app.active_editor_mut()
-        .settings_mut()
-        .trim_trailing_whitespace = true;
+    app.dispatch_ex("set tts");
     let save = |app: &mut App, text: &str| {
         change(app, text);
         app.dispatch_ex("w");
@@ -485,7 +483,7 @@ fn a_bang_against_the_path_or_after_a_range_still_forces() {
     for typed in ["w!{}", "%w!", "%w! {}", "write!{}"] {
         let (mut app, _dir, path) = one_file();
         change(&mut app, "mine");
-        app.active_editor_mut().settings_mut().readonly = true;
+        app.dispatch_ex("set ro");
         let cmd = typed.replace("{}", &path.display().to_string());
 
         app.dispatch_ex(&cmd);
@@ -672,4 +670,56 @@ fn text_edited_back_to_what_was_saved_is_unmodified_however_the_rope_is_split() 
         "the ropes must be split apart"
     );
     assert!(!app.active_is_dirty());
+}
+
+#[test]
+fn set_readonly_survives_buffer_switch_and_blocks_wall_without_bang() {
+    let (mut app, _dir, a, b) = two_changed();
+    // Focus buffer 1 (a.txt), set readonly via :set, then switch to buffer 2.
+    app.dispatch_ex("bp");
+    assert_eq!(app.focused_slot_idx(), 0);
+    app.dispatch_ex("set readonly");
+    app.dispatch_ex("bn");
+    assert_eq!(app.focused_slot_idx(), 1);
+
+    app.dispatch_ex("wa");
+    assert_eq!(read(&a), "a\n", ":wa must refuse readonly buffer 1");
+    assert_eq!(read(&b), "new b\n", ":wa must still write buffer 2");
+    assert!(
+        messages(&app).contains(&format!("E45: \"{}\"", a.display())),
+        "{}",
+        messages(&app)
+    );
+
+    app.dispatch_ex("wa!");
+    assert_eq!(read(&a), "new a\n", ":wa! must write readonly buffer 1");
+
+    app.dispatch_ex("bp");
+    assert_eq!(app.focused_slot_idx(), 0);
+    assert!(
+        app.active_editor().is_readonly(),
+        "readonly must still be set after :bn -> :bp"
+    );
+}
+
+#[test]
+fn set_nofixeol_noeol_survives_buffer_switch_and_wqall_omits_trailing_newline() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.txt");
+    let b = dir.path().join("b.txt");
+    std::fs::write(&a, "old\n").unwrap();
+    std::fs::write(&b, "b\n").unwrap();
+    let mut app = App::new(Some(a.clone()), false, None, None).unwrap();
+    app.dispatch_ex("set nofixeol noeol");
+    app.dispatch_ex(&format!("e {}", b.display()));
+    assert_eq!(app.focused_slot_idx(), 1);
+
+    app.dispatch_ex("wqa");
+
+    assert!(app.exit_requested, "{}", messages(&app));
+    assert_eq!(
+        read(&a),
+        "old",
+        ":wqa must write buffer 1 without a trailing newline"
+    );
 }

@@ -432,7 +432,7 @@ pub fn setting_name_from_token(token: &str) -> Option<&str> {
 /// the `:set` surface cannot disagree about what exists or what it is called.
 /// `None` means one of:
 ///
-/// - **buffer-local** ([`OptScope::BufferLocal`]) — `filetype`,
+/// - **non-persisted** (`!desc.persist`) — `filetype`,
 ///   `commentstring`, `readonly`, `modifiable`. Each describes one buffer, not
 ///   a preference; see [`OptionsConfig`].
 /// - **host-owned** — `background`, `mouse`, `endofline`. Not engine settings;
@@ -446,7 +446,7 @@ pub fn options_key_for_setting(name: &str) -> Option<&'static str> {
         return Some("wrap");
     }
     let desc = hjkl_engine::options_registry::lookup(name)?;
-    (desc.scope == hjkl_engine::options_registry::OptScope::Global).then_some(desc.name)
+    desc.persist.then_some(desc.name)
 }
 
 /// Write the live value of `set_name` into the `[options]` table of the config

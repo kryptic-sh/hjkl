@@ -355,6 +355,12 @@ impl App {
                 let _ = self.syntax.set_language_for_path(buffer_id, &path);
             }
         }
+        let filetype = self.slots[idx].settings().filetype.clone();
+        for wid in self.windows_for_slot(idx) {
+            if let Some(ed) = self.window_editors.get_mut(&wid) {
+                ed.settings_mut().filetype.clone_from(&filetype);
+            }
+        }
     }
 
     /// Propagate a `:set filetype=…` on the focused editor to the slot

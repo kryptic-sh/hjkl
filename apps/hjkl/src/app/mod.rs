@@ -1749,7 +1749,8 @@ impl App {
     /// (#151 Phase D). Rebuilds a window editor only when its content `Arc` no
     /// longer matches its slot's — so a pure slot-index reindex (e.g. after
     /// `:bd`) preserves the window's cursor, while a true buffer switch rebuilds
-    /// the view. Drops editors for windows that are now `None`.
+    /// the view (carrying over the window's [`OptScope::WindowLocal`] options).
+    /// Drops editors for windows that are now `None`.
     pub(crate) fn reconcile_window_editors(&mut self) {
         self.debug_assert_window_kinds();
         let targets: Vec<(window::WindowId, usize)> = self
@@ -1766,27 +1767,130 @@ impl App {
                 continue;
             }
             let slot_content = self.slots[slot].buffer().content_arc();
-            let needs = match self.window_editors.get(&wid) {
-                Some(e) => !std::sync::Arc::ptr_eq(&e.buffer().content_arc(), &slot_content),
-                None => true,
+            let prev_settings = match self.window_editors.get(&wid) {
+                Some(e) if std::sync::Arc::ptr_eq(&e.buffer().content_arc(), &slot_content) => {
+                    continue;
+                }
+                Some(e) => Some(e.settings().clone()),
+                None => None,
             };
-            if needs {
-                let mut ed = self.make_view_editor(slot);
-                ed.set_registers_arc(self.registers.clone());
-                ed.set_global_marks_arc(self.global_marks.clone());
-                ed.set_last_substitute_arc(self.last_substitute.clone());
-                ed.set_abbrevs_arc(self.abbrevs.clone());
-                ed.set_search_arc(self.search.clone());
-                // Per-buffer changelist bank (audit B3): fetch-or-create the
-                // bank keyed by this window's slot's buffer_id, and swap it
-                // in — this is the point where a window's editor actually
-                // (re)targets a buffer, so it is where the change-bank Arc
-                // must be re-resolved too (unlike the five banks above,
-                // which are one Arc for the whole session and never change).
-                let bid = self.slots[slot].buffer_id;
-                let bank = self.change_bank_for(bid);
-                ed.set_change_bank_arc(bank);
-                self.window_editors.insert(wid, ed);
+            let mut ed = self.make_view_editor(slot);
+            if let Some(prev) = &prev_settings
+                && !self.slots[slot].is_special()
+            {
+                hjkl_engine::options_registry::copy_scope(
+                    ed.settings_mut(),
+                    prev,
+                    hjkl_engine::options_registry::OptScope::WindowLocal,
+                );
+            }
+            ed.set_registers_arc(self.registers.clone());
+            ed.set_global_marks_arc(self.global_marks.clone());
+            ed.set_last_substitute_arc(self.last_substitute.clone());
+            ed.set_abbrevs_arc(self.abbrevs.clone());
+            ed.set_search_arc(self.search.clone());
+            // Per-buffer changelist bank (audit B3): fetch-or-create the
+            // bank keyed by this window's slot's buffer_id, and swap it
+            // in — this is the point where a window's editor actually
+            // (re)targets a buffer, so it is where the change-bank Arc
+            // must be re-resolved too (unlike the five banks above,
+            // which are one Arc for the whole session and never change).
+            let bid = self.slots[slot].buffer_id;
+            let bank = self.change_bank_for(bid);
+            ed.set_change_bank_arc(bank);
+            self.window_editors.insert(wid, ed);
+        }
+    }
+
+    /// Build a fresh `Settings` seeded from `self.config.options` for a newly
+    /// created empty buffer slot.
+    pub(crate) fn settings_from_config(&self) -> hjkl_engine::Settings {
+        let mut opts = Options::default();
+        self.config.options.apply_to_options(&mut opts);
+        let mut settings = hjkl_engine::Settings::default();
+        settings.apply_options(&opts);
+        self.config.options.apply_to_settings(&mut settings);
+        settings
+    }
+
+    /// Propagate any settings changed on the focused window editor (compared
+    /// against `before`) according to each option's [`OptScope`]:
+    /// - [`OptScope::BufferLocal`] writes through to the focused slot's
+    ///   template and every other live window showing that slot.
+    /// - [`OptScope::Global`] writes through to every open slot, every live
+    ///   window editor, and `self.config.options` in memory so newly opened
+    ///   slots inherit the change.
+    /// - [`OptScope::WindowLocal`] stays on the focused window editor only.
+    pub(crate) fn sync_settings_from_active(&mut self, before: &hjkl_engine::Settings) {
+        use hjkl_engine::options_registry::{
+            OptScope,
+            changed_options,
+        };
+        let changed = changed_options(before, self.active_editor().settings());
+        if changed.is_empty() {
+            return;
+        }
+        let focused_win = self.focused_window();
+        let focused_slot = self.focused_slot_idx();
+        let after = self.active_editor().settings().clone();
+        for desc in changed {
+            let val = (desc.get)(&after);
+            match desc.scope {
+                OptScope::WindowLocal => {}
+                OptScope::BufferLocal => {
+                    let _ = (desc.set)(self.slots[focused_slot].settings_mut(), val.clone());
+                    for wid in self.windows_for_slot(focused_slot) {
+                        if wid != focused_win
+                            && let Some(ed) = self.window_editors.get_mut(&wid)
+                        {
+                            let _ = (desc.set)(ed.settings_mut(), val.clone());
+                        }
+                    }
+                }
+                OptScope::Global => {
+                    for slot in &mut self.slots {
+                        let _ = (desc.set)(slot.settings_mut(), val.clone());
+                    }
+                    for (&wid, ed) in &mut self.window_editors {
+                        if wid != focused_win {
+                            let _ = (desc.set)(ed.settings_mut(), val.clone());
+                        }
+                    }
+                    match desc.name {
+                        "ignorecase" => self.config.options.ignorecase = after.ignore_case,
+                        "smartcase" => self.config.options.smartcase = after.smartcase,
+                        "wrapscan" => self.config.options.wrapscan = after.wrapscan,
+                        "hlsearch" => self.config.options.hlsearch = after.hlsearch,
+                        "incsearch" => self.config.options.incsearch = after.incsearch,
+                        "scroll_duration_ms" => {
+                            self.config.options.scroll_duration_ms = after.scroll_duration_ms;
+                        }
+                        "foldlevelstart" => {
+                            self.config.options.foldlevelstart = after.foldlevelstart;
+                        }
+                        "motion_sneak" => self.config.options.motion_sneak = after.motion_sneak,
+                        "matchparen" => self.config.options.matchparen = after.matchparen,
+                        "timeoutlen" => {
+                            self.config.options.timeoutlen = after.timeout_len.as_millis() as u64;
+                        }
+                        "updatetime" => self.config.options.updatetime = after.updatetime,
+                        "colorizer" => self.config.options.colorizer = after.colorizer,
+                        "colorizer_filetypes" => self
+                            .config
+                            .options
+                            .colorizer_filetypes
+                            .clone_from(&after.colorizer_filetypes),
+                        "tabline_icons" => self.config.options.tabline_icons = after.tabline_icons,
+                        "modelines" => self.config.options.modelines = after.modelines,
+                        _ => {
+                            debug_assert!(
+                                false,
+                                "unhandled global option `{}` in sync_settings_from_active",
+                                desc.name
+                            );
+                        }
+                    }
+                }
             }
         }
     }
@@ -1885,14 +1989,9 @@ impl App {
         self.sync_after_engine_mutation_inner(false);
     }
 
-    /// `'fixendofline'` in force for slot `idx`: the focused window's editor
-    /// holds the live value of the slot it shows.
+    /// `'fixendofline'` in force for slot `idx`.
     pub(crate) fn slot_fixendofline(&self, idx: usize) -> bool {
-        if idx == self.focused_slot_idx() {
-            self.active_editor().settings().fixendofline
-        } else {
-            self.slots[idx].settings().fixendofline
-        }
+        self.slots[idx].settings().fixendofline
     }
 
     /// Whether slot `idx` is modified.

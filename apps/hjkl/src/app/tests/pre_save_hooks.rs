@@ -21,9 +21,7 @@ fn save_trims_trailing_whitespace_when_option_on() {
 
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
     // Enable the option.
-    app.active_editor_mut()
-        .settings_mut()
-        .trim_trailing_whitespace = true;
+    app.dispatch_ex("set tts");
     // Trigger :w
     app.dispatch_ex("write");
 
@@ -77,9 +75,7 @@ fn save_skips_trim_when_option_off() {
 
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
     // Ensure option is off (default).
-    app.active_editor_mut()
-        .settings_mut()
-        .trim_trailing_whitespace = false;
+    app.dispatch_ex("set notts");
     app.dispatch_ex("write");
 
     let on_disk = std::fs::read_to_string(&path).unwrap();
@@ -109,9 +105,7 @@ fn save_trim_noop_when_no_trailing_whitespace() {
     drop(f);
 
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_editor_mut()
-        .settings_mut()
-        .trim_trailing_whitespace = true;
+    app.dispatch_ex("set tts");
     app.dispatch_ex("write");
 
     let on_disk = std::fs::read_to_string(&path).unwrap();
@@ -141,9 +135,7 @@ fn save_trims_crlf_trailing_whitespace_preserving_crlf() {
     drop(f);
 
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_editor_mut()
-        .settings_mut()
-        .trim_trailing_whitespace = true;
+    app.dispatch_ex("set tts");
     app.dispatch_ex("write");
 
     let on_disk = std::fs::read_to_string(&path).unwrap();
@@ -175,7 +167,7 @@ fn save_writes_unformatted_when_no_formatter_for_path() {
     drop(f);
 
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_editor_mut().settings_mut().format_on_save = true;
+    app.dispatch_ex("set fos");
     // :write must succeed — no formatter for .xyz, no error.
     app.dispatch_ex("write");
 
@@ -231,7 +223,7 @@ fn set_tts_alias_enables_trim_trailing_whitespace_via_ex() {
 #[test]
 fn set_nofos_disables_format_on_save_via_ex() {
     let mut app = App::new(None, false, None, None).unwrap();
-    app.active_editor_mut().settings_mut().format_on_save = true;
+    app.dispatch_ex("set fos");
     app.dispatch_ex("set nofos");
     assert!(
         !app.active_editor().settings().format_on_save,
@@ -243,9 +235,7 @@ fn set_nofos_disables_format_on_save_via_ex() {
 #[test]
 fn set_notts_disables_trim_trailing_whitespace_via_ex() {
     let mut app = App::new(None, false, None, None).unwrap();
-    app.active_editor_mut()
-        .settings_mut()
-        .trim_trailing_whitespace = true;
+    app.dispatch_ex("set tts");
     app.dispatch_ex("set notts");
     assert!(
         !app.active_editor().settings().trim_trailing_whitespace,
@@ -274,7 +264,7 @@ fn save_fos_missing_tool_warns_but_does_not_abort() {
     drop(f);
 
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.active_editor_mut().settings_mut().format_on_save = true;
+    app.dispatch_ex("set fos");
     app.dispatch_ex("write");
 
     // File must have been written (save not aborted).
