@@ -9,7 +9,7 @@
 //! operator-pending (d/c/y) children are covered. Visual-mode and text-object
 //! completeness are out of scope for v1 per issue #64.
 //!
-//! **Drift risk:** The table is hand-maintained. If `normal.rs` or
+//! **Drift risk:** The table is hand-maintained. If `normal/mod.rs` or
 //! `hjkl-engine`'s `apply_after_g` / `apply_after_z` add a new binding,
 //! this table will miss it until updated. The `COUNT_*` constants + tests
 //! assert exact counts so drift triggers test failures, not silent gaps.
@@ -144,7 +144,7 @@ fn children_op_pending(prefix: &[KeyEvent]) -> Vec<VimDescriptor> {
 // ─── Root tables ──────────────────────────────────────────────────────────────
 
 fn normal_root() -> Vec<VimDescriptor> {
-    // Sourced from normal.rs: handle_normal_only + parse_motion + pending-entry
+    // Sourced from normal/mod.rs: handle_normal_only + parse_motion + pending-entry
     // arms + Ctrl branches. Keys the engine silently swallows but doesn't act
     // on (unknown chars) are excluded.
     vec![

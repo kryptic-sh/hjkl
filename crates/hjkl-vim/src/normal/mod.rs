@@ -2,8 +2,14 @@
 //!
 //! Dispatched by [`crate::dispatch_input`] for all non-insert,
 //! non-search-prompt modes (Normal, Visual, VisualLine, VisualBlock).
+
+mod brackets;
+mod macros;
+mod pending;
+mod sneak;
+mod visual;
+
 use crate::vim::{
-    op_is_change,
     parse_motion,
     search_selected_text,
     visual_selection_for_search,
@@ -13,7 +19,6 @@ use hjkl_engine::{
     Host,
     Input,
     Key,
-    LastChange,
     Motion,
     Operator,
     Pending,
@@ -78,62 +83,66 @@ pub fn step_normal<H: Host>(
 
     // Handle pending two-key sequences first.
     match ed.take_pending() {
-        Pending::Replace => return handle_replace(ed, input),
-        Pending::Find { forward, till } => return handle_find_target(ed, input, forward, till),
+        Pending::Replace => return pending::handle_replace(ed, input),
+        Pending::Find { forward, till } => {
+            return pending::handle_find_target(ed, input, forward, till);
+        }
         Pending::OpFind {
             op,
             count1,
             forward,
             till,
-        } => return handle_op_find_target(ed, input, op, count1, forward, till),
+        } => return pending::handle_op_find_target(ed, input, op, count1, forward, till),
         Pending::OpMark { op, linewise } => {
             if let Key::Char(ch) = input.key {
                 ed.apply_op_mark(op, ch, linewise);
             }
             return true;
         }
-        Pending::G => return handle_after_g(ed, input),
-        Pending::OpG { op, count1 } => return handle_op_after_g(ed, input, op, count1),
-        Pending::Op { op, count1 } => return handle_after_op(ed, input, op, count1),
+        Pending::G => return pending::handle_after_g(ed, input),
+        Pending::OpG { op, count1 } => return pending::handle_op_after_g(ed, input, op, count1),
+        Pending::Op { op, count1 } => return pending::handle_after_op(ed, input, op, count1),
         Pending::OpTextObj { op, count1, inner } => {
-            return handle_text_object(ed, input, op, count1, inner);
+            return pending::handle_text_object(ed, input, op, count1, inner);
         }
         Pending::VisualTextObj { inner } => {
-            return handle_visual_text_obj(ed, input, inner);
+            return visual::handle_visual_text_obj(ed, input, inner);
         }
-        Pending::Z => return handle_after_z(ed, input),
-        Pending::SetMark => return handle_set_mark(ed, input),
-        Pending::GotoMarkLine => return handle_goto_mark(ed, input, true),
-        Pending::GotoMarkChar => return handle_goto_mark(ed, input, false),
-        Pending::SelectRegister => return handle_select_register(ed, input),
-        Pending::RecordMacroTarget => return handle_record_macro_target(ed, input),
-        Pending::PlayMacroTarget { count } => return handle_play_macro_target(ed, input, count),
+        Pending::Z => return pending::handle_after_z(ed, input),
+        Pending::SetMark => return pending::handle_set_mark(ed, input),
+        Pending::GotoMarkLine => return pending::handle_goto_mark(ed, input, true),
+        Pending::GotoMarkChar => return pending::handle_goto_mark(ed, input, false),
+        Pending::SelectRegister => return pending::handle_select_register(ed, input),
+        Pending::RecordMacroTarget => return macros::handle_record_macro_target(ed, input),
+        Pending::PlayMacroTarget { count } => {
+            return macros::handle_play_macro_target(ed, input, count);
+        }
         Pending::SquareBracketOpen => {
             let cnt = ed.take_count();
-            return handle_after_square_bracket_open(ed, input, cnt);
+            return brackets::handle_after_square_bracket_open(ed, input, cnt);
         }
         Pending::SquareBracketClose => {
             let cnt = ed.take_count();
-            return handle_after_square_bracket_close(ed, input, cnt);
+            return brackets::handle_after_square_bracket_close(ed, input, cnt);
         }
         Pending::OpSquareBracketOpen { op, count1 } => {
-            return handle_op_after_square_bracket_open(ed, input, op, count1);
+            return brackets::handle_op_after_square_bracket_open(ed, input, op, count1);
         }
         Pending::OpSquareBracketClose { op, count1 } => {
-            return handle_op_after_square_bracket_close(ed, input, op, count1);
+            return brackets::handle_op_after_square_bracket_close(ed, input, op, count1);
         }
         SneakFirst { forward, count } => {
-            return handle_sneak_first(ed, input, forward, count);
+            return sneak::handle_sneak_first(ed, input, forward, count);
         }
         SneakSecond { c1, forward, count } => {
-            return handle_sneak_second(ed, input, c1, forward, count);
+            return sneak::handle_sneak_second(ed, input, c1, forward, count);
         }
         OpSneakFirst {
             op,
             count1,
             forward,
         } => {
-            return handle_op_sneak_first(ed, input, op, count1, forward);
+            return sneak::handle_op_sneak_first(ed, input, op, count1, forward);
         }
         OpSneakSecond {
             op,
@@ -141,7 +150,7 @@ pub fn step_normal<H: Host>(
             c1,
             forward,
         } => {
-            return handle_op_sneak_second(ed, input, op, count1, c1, forward);
+            return sneak::handle_op_sneak_second(ed, input, op, count1, c1, forward);
         }
         Pending::None => {}
         #[cfg(not(hjkl_exhaustive))]
@@ -339,7 +348,7 @@ pub fn step_normal<H: Host>(
     // (drained into `count` above) multiplies indent levels (`2>` = two
     // shiftwidths); other visual operators ignore it.
     if ed.is_visual()
-        && let Some(op) = visual_operator(&input)
+        && let Some(op) = visual::visual_operator(&input)
     {
         ed.apply_visual_operator(op, count.max(1));
         return true;
@@ -925,627 +934,6 @@ fn handle_normal_only<H: Host>(
     }
 }
 
-// ─── Pending chord handlers ────────────────────────────────────────────────
-
-fn handle_set_mark<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-) -> bool {
-    if let Key::Char(c) = input.key {
-        ed.set_mark_at_cursor(c);
-    }
-    true
-}
-
-fn handle_select_register<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-) -> bool {
-    if let Key::Char(c) = input.key {
-        ed.set_pending_register(c);
-    }
-    true
-}
-
-fn handle_record_macro_target<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-) -> bool {
-    if let Key::Char(c) = input.key
-        && (c.is_ascii_alphabetic() || c.is_ascii_digit())
-    {
-        ed.set_recording_macro(Some(c));
-        // For `qA` (capital), seed the buffer with the existing
-        // lowercase recording so the new keystrokes append.
-        if c.is_ascii_uppercase() {
-            let lower = c.to_ascii_lowercase();
-            // Seed `recording_keys` with the existing register's text
-            // decoded back to inputs, so capital-register append
-            // continues from where the previous recording left off.
-            let text = ed
-                .with_registers(|r| r.read(lower).map(|s| s.text.clone()))
-                .unwrap_or_default();
-            ed.set_recording_keys(hjkl_engine::decode_macro(&text));
-        } else {
-            ed.set_recording_keys(vec![]);
-        }
-    }
-    true
-}
-
-fn handle_play_macro_target<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    count: usize,
-) -> bool {
-    let reg = match input.key {
-        Key::Char('@') => ed.last_macro(),
-        Key::Char(c) if c.is_ascii_alphabetic() || c.is_ascii_digit() => {
-            Some(c.to_ascii_lowercase())
-        }
-        _ => None,
-    };
-    let Some(reg) = reg else {
-        return true;
-    };
-    // Read the macro text from the named register and decode back to
-    // an Input stream. Empty / unset registers replay nothing.
-    let text = match ed.with_registers(|r| r.read(reg).cloned()) {
-        Some(slot) if !slot.text.is_empty() => slot.text,
-        _ => return true,
-    };
-    let keys = hjkl_engine::decode_macro(&text);
-    ed.set_last_macro(Some(reg));
-    // Replay-recursion guard: a register whose text plays itself (e.g.
-    // register `a` holding "@a") would otherwise recurse through
-    // `dispatch_input` until the stack overflows. Vim bounds nested
-    // replay via 'maxmapdepth'; we cap the same way and silently stop
-    // at the limit.
-    const MAX_REPLAY_DEPTH: usize = 100;
-    thread_local! {
-        static REPLAY_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-    let depth = REPLAY_DEPTH.with(std::cell::Cell::get);
-    if depth >= MAX_REPLAY_DEPTH {
-        return true;
-    }
-    REPLAY_DEPTH.with(|d| d.set(depth + 1));
-    let times = count.max(1);
-    let was_replaying = ed.is_replaying_macro_raw();
-    ed.set_replaying_macro_raw(true);
-    // One undo group per `@reg` invocation (incl. `[count]@reg`): nvim reverts
-    // a whole macro replay — and every repeat of it — with a single `u`. The
-    // group is re-entrant, so a macro that itself plays a macro still collapses
-    // to one step. Verified against nvim v0.12.4.
-    {
-        let _undo_group = ed.undo_group();
-        for _ in 0..times {
-            for k in keys.iter().copied() {
-                crate::dispatch_input(ed, k);
-            }
-        }
-    }
-    ed.set_replaying_macro_raw(was_replaying);
-    REPLAY_DEPTH.with(|d| d.set(depth));
-    true
-}
-
-fn handle_goto_mark<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    linewise: bool,
-) -> bool {
-    let Key::Char(c) = input.key else {
-        return true;
-    };
-    // CrossBuffer results are silently ignored here — the FSM has no
-    // mechanism to switch buffers. The app layer handles uppercase marks
-    // through chord_routing + apply_mark_jump. Lowercase/special marks
-    // always resolve in the same buffer. Uppercase marks that are in the
-    // same buffer (current_buffer_id matches) execute the jump normally.
-    if linewise {
-        let _ = ed.try_goto_mark_line(c);
-    } else {
-        let _ = ed.try_goto_mark_char(c);
-    }
-    true
-}
-
-fn handle_after_op<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-) -> bool {
-    // Inner count after operator (e.g. d3w): accumulate in state.count.
-    if let Key::Char(d @ '0'..='9') = input.key
-        && !input.ctrl
-        && (d != '0' || ed.count() > 0)
-    {
-        ed.accumulate_count_digit(d as usize - '0' as usize);
-        ed.set_pending(Pending::Op { op, count1 });
-        return true;
-    }
-
-    // Esc cancels.
-    if input.key == Key::Esc {
-        ed.reset_count();
-        return true;
-    }
-
-    // Same-letter: dd / cc / yy / gUU / guu / g~~ / >> / <<. Fold has
-    // no doubled form in vim — `zfzf` is two `zf` chords, not a line
-    // op — so skip the branch entirely.
-    let double_ch = match op {
-        Operator::Delete => Some('d'),
-        Operator::Change => Some('c'),
-        Operator::Yank => Some('y'),
-        Operator::Indent => Some('>'),
-        Operator::Outdent => Some('<'),
-        Operator::Uppercase => Some('U'),
-        Operator::Lowercase => Some('u'),
-        Operator::ToggleCase => Some('~'),
-        Operator::Fold => None,
-        // `gqq` reflows the current line — vim's doubled form for the
-        // reflow operator is the second `q` after `gq`.
-        Operator::Reflow => Some('q'),
-        // `gww` reflows the current line keeping the cursor — second `w` after `gw`.
-        Operator::ReflowKeepCursor => Some('w'),
-        // `==` auto-indents the current line.
-        Operator::AutoIndent => Some('='),
-        // `!!` filters the current line — vim's doubled form.
-        Operator::Filter => Some('!'),
-        // `gcc` toggles comment on the current line — doubled 'c' after `gc`.
-        Operator::Comment => Some('c'),
-        // `g??` rot13s the current line — doubled '?' after `g?`.
-        Operator::Rot13 => Some('?'),
-    };
-    if let Key::Char(c) = input.key
-        && !input.ctrl
-        && Some(c) == double_ch
-    {
-        let count2 = ed.take_count();
-        let total = count1.max(1).saturating_mul(count2.max(1));
-        ed.apply_op_double(op, total);
-        return true;
-    }
-
-    // Text object: `i` or `a`.
-    if let Key::Char('i') | Key::Char('a') = input.key
-        && !input.ctrl
-    {
-        let inner = matches!(input.key, Key::Char('i'));
-        ed.set_pending(Pending::OpTextObj { op, count1, inner });
-        return true;
-    }
-
-    // `g` — awaiting `g` for `gg`.
-    if input.key == Key::Char('g') && !input.ctrl {
-        ed.set_pending(Pending::OpG { op, count1 });
-        return true;
-    }
-
-    // `[` / `]` — section-motion prefix in operator-pending context (d[[ etc).
-    if !input.ctrl && input.key == Key::Char('[') {
-        ed.set_pending(Pending::OpSquareBracketOpen { op, count1 });
-        return true;
-    }
-    if !input.ctrl && input.key == Key::Char(']') {
-        ed.set_pending(Pending::OpSquareBracketClose { op, count1 });
-        return true;
-    }
-
-    // `f`/`F`/`t`/`T` with pending target.
-    if let Some((forward, till)) = find_entry(&input) {
-        ed.set_pending(Pending::OpFind {
-            op,
-            count1,
-            forward,
-            till,
-        });
-        return true;
-    }
-
-    // `'` / `` ` `` — operator + mark motion (`d'a`, ``y`a``). The count, if
-    // any, is dropped: vim ignores it for mark motions.
-    if !input.ctrl && matches!(input.key, Key::Char('\'') | Key::Char('`')) {
-        ed.reset_count();
-        ed.set_pending(Pending::OpMark {
-            op,
-            linewise: input.key == Key::Char('\''),
-        });
-        return true;
-    }
-
-    // `s`/`S` sneak with operator pending (e.g. `dsab`).
-    if ed.settings().motion_sneak
-        && let Key::Char(sc) = input.key
-        && !input.ctrl
-        && matches!(sc, 's' | 'S')
-    {
-        let forward = sc == 's';
-        ed.set_pending(OpSneakFirst {
-            op,
-            count1,
-            forward,
-        });
-        return true;
-    }
-
-    // `/` / `?` — operator + search motion (`d/pat`, `c/pat`, `y/pat`). Opens
-    // the search prompt in operator-pending mode; the operator runs over the
-    // range to the match on commit.
-    if !input.ctrl && matches!(input.key, Key::Char('/') | Key::Char('?')) {
-        let forward = input.key == Key::Char('/');
-        ed.enter_search_op(forward, op, count1);
-        return true;
-    }
-
-    // Motion.
-    let count2 = ed.take_count();
-    let total = count1.max(1).saturating_mul(count2.max(1));
-    if let Some(motion) = parse_motion(&input) {
-        let motion = match motion {
-            Motion::FindRepeat { reverse } => match ed.last_find() {
-                Some((ch, forward, till)) => {
-                    // A `t`/`T` repeat skips an adjacent match under an
-                    // operator too (`tbd;`), as the cursor path flags it.
-                    crate::vim_state::vim_mut(ed).find_repeat_skip = true;
-                    Motion::Find {
-                        ch,
-                        forward: if reverse { !forward } else { forward },
-                        till,
-                    }
-                }
-                None => return true,
-            },
-            m => crate::vim::operator::change_word_motion(
-                m,
-                op,
-                ed.char_at_cursor().is_some_and(|c| !c.is_whitespace()),
-            ),
-        };
-        // Peeked before the operator consumes it, so `.` can restore it
-        // (`:h redo-register`).
-        let register = ed.pending_register();
-        ed.apply_op_with_motion_direct(op, &motion, total);
-        if let Motion::Find { ch, forward, till } = &motion {
-            ed.set_last_find(Some((*ch, *forward, *till)));
-        }
-        // Record for dot-repeat: every operator `.` redoes.
-        if !ed.is_replaying() && op_is_change(op) {
-            ed.set_last_change(Some(LastChange::OpMotion {
-                op,
-                motion,
-                count: total,
-                inserted: None,
-                register,
-            }));
-        }
-        return true;
-    }
-
-    // Unknown — cancel the operator.
-    true
-}
-
-fn handle_op_after_g<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-) -> bool {
-    // Consume the inner count first so a cancelled chord (ctrl-key /
-    // non-char) doesn't leak it into the next command.
-    let count2 = ed.take_count();
-    if input.ctrl {
-        return true;
-    }
-    let total = count1.max(1).saturating_mul(count2.max(1));
-    if let Key::Char(ch) = input.key {
-        ed.apply_op_g(op, ch, total);
-    }
-    true
-}
-
-fn handle_after_g<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-) -> bool {
-    let count = ed.take_count();
-    // Visual-mode `g`-commands apply to the active selection rather than
-    // entering operator-pending the way the Normal-mode forms do.
-    if ed.is_visual() {
-        if input.ctrl {
-            // `g<C-a>` / `g<C-x>` — sequential increment over the selection.
-            if let Key::Char(c) = input.key {
-                match c {
-                    'a' => ed.adjust_number_visual(count.max(1) as i64, true),
-                    'x' => ed.adjust_number_visual(-(count.max(1) as i64), true),
-                    _ => {}
-                }
-            }
-            return true;
-        }
-        if let Key::Char(c) = input.key {
-            match c {
-                'u' => ed.apply_visual_operator(Operator::Lowercase, count.max(1)),
-                'U' => ed.apply_visual_operator(Operator::Uppercase, count.max(1)),
-                '~' => ed.apply_visual_operator(Operator::ToggleCase, count.max(1)),
-                '?' => ed.apply_visual_operator(Operator::Rot13, count.max(1)),
-                'q' => ed.apply_visual_operator(Operator::Reflow, count.max(1)),
-                'w' => ed.apply_visual_operator(Operator::ReflowKeepCursor, count.max(1)),
-                // `gJ` — join the selected lines without a space.
-                'J' => ed.visual_join(false),
-                // Extend-the-selection motions go through the shared body.
-                'g' | 'e' | 'E' | '_' | 'j' | 'k' | 'M' | 'm' | '0' | '^' | '$' | '*' | '#' => {
-                    ed.after_g(c, count)
-                }
-                // Other g-commands have no visual meaning here — swallow.
-                _ => {}
-            }
-        }
-        return true;
-    }
-    // Extract the char and delegate to the shared apply_after_g body.
-    // Non-char keys (ctrl sequences etc.) are silently ignored.
-    if let Key::Char(ch) = input.key {
-        ed.after_g(ch, count);
-    }
-    true
-}
-
-fn handle_after_z<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-) -> bool {
-    let count = ed.take_count();
-    // Extract the char and delegate to the shared apply_after_z body.
-    // Non-char keys (ctrl sequences etc.) are silently ignored.
-    if let Key::Char(ch) = input.key {
-        ed.after_z(ch, count);
-    }
-    true
-}
-
-fn handle_replace<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-) -> bool {
-    // Consume the stashed count up front so a cancelled chord (Esc or any
-    // non-char key) doesn't leak it into the next command.
-    let count = ed.take_count();
-    // `r<CR>` replaces with a line break in Normal mode. Visual `r<CR>` is
-    // left out: vim puts a literal carriage return in every selected cell,
-    // which the rope would read as a line break (see `docs/backlog/line-model.md`).
-    let key = match input.key {
-        Key::Enter if ed.fsm_mode() == FsmMode::Normal => Key::Char('\n'),
-        key => key,
-    };
-    if let Key::Char(ch) = key {
-        if ed.fsm_mode() == FsmMode::VisualBlock {
-            ed.replace_block_char(ch);
-            return true;
-        }
-        // B2: charwise / linewise Visual `r<ch>` — replace the whole
-        // selection, not a single char at the cursor (that's the
-        // normal-mode-only `replace_char_at` path below).
-        if matches!(ed.fsm_mode(), FsmMode::Visual | FsmMode::VisualLine) {
-            ed.visual_replace_char(ch);
-            return true;
-        }
-        // `[count]r` fails, changing nothing, when fewer than `count`
-        // characters remain on the line; a failed `r` is not a change for `.`.
-        let (row, col) = ed.cursor();
-        let fits = col + count.max(1) <= ed.line(row).map_or(0, |l| l.chars().count());
-        ed.replace_char_at(ch, count.max(1));
-        if fits && !ed.is_replaying() {
-            ed.set_last_change(Some(LastChange::ReplaceChar {
-                ch,
-                count: count.max(1),
-            }));
-        }
-    }
-    true
-}
-
-fn handle_find_target<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    forward: bool,
-    till: bool,
-) -> bool {
-    // Consume the count first: a cancelled chord (Esc / non-char) must not
-    // leak the stashed count into the next command.
-    let count = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
-    };
-    ed.find_char(ch, forward, till, count.max(1));
-    true
-}
-
-fn handle_op_find_target<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-    forward: bool,
-    till: bool,
-) -> bool {
-    // Consume the inner count first so a cancelled chord doesn't leak it.
-    let count2 = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
-    };
-    let total = count1.max(1).saturating_mul(count2.max(1));
-    ed.apply_op_find(op, ch, forward, till, total);
-    true
-}
-
-fn handle_text_object<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-    inner: bool,
-) -> bool {
-    // Counts multiply across the operator and the text object: both `2di{` and
-    // `d2i{` target the 2nd enclosing pair. For bracket objects this selects
-    // the Nth enclosing pair; non-bracket objects ignore the count (as in vim).
-    // Consumed before the char check so a cancelled chord doesn't leak it.
-    let count2 = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
-    };
-    let total = count1.max(1).saturating_mul(count2.max(1));
-    // Delegate to shared implementation; unknown chars are a no-op (return true
-    // to consume the key from the FSM regardless).
-    ed.apply_op_text_obj(op, ch, inner, total);
-    true
-}
-
-fn handle_visual_text_obj<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    inner: bool,
-) -> bool {
-    let count = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
-    };
-    ed.visual_text_obj_extend_counted(ch, inner, count);
-    true
-}
-
-// ─── Section-motion chord handlers ────────────────────────────────────────
-
-/// `[[` — backward to previous `{` at col 0; `[]` — backward to `}` at col 0.
-fn handle_after_square_bracket_open<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    count: usize,
-) -> bool {
-    // `[p` / `[P` — indent-adjusted paste ABOVE the current line.
-    if let Key::Char('p' | 'P') = input.key {
-        ed.paste_reindent(true, count.max(1));
-        return true;
-    }
-    let motion = match input.key {
-        Key::Char('[') => Motion::SectionBackward,
-        Key::Char(']') => Motion::SectionEndBackward,
-        // `[(` / `[{` — previous unmatched open bracket.
-        Key::Char('(') => Motion::UnmatchedBracket {
-            forward: false,
-            open: '(',
-        },
-        Key::Char('{') => Motion::UnmatchedBracket {
-            forward: false,
-            open: '{',
-        },
-        _ => return true, // unknown second key — cancel silently
-    };
-    ed.execute_motion(motion.clone(), count);
-    if ed.fsm_mode() == FsmMode::VisualBlock {
-        ed.update_block_vcol(&motion);
-    }
-    true
-}
-
-/// `]]` — forward to next `{` at col 0; `][` — forward to `}` at col 0.
-fn handle_after_square_bracket_close<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    count: usize,
-) -> bool {
-    // `]p` — indent-adjusted paste BELOW; `]P` — indent-adjusted paste ABOVE.
-    match input.key {
-        Key::Char('p') => {
-            ed.paste_reindent(false, count.max(1));
-            return true;
-        }
-        Key::Char('P') => {
-            ed.paste_reindent(true, count.max(1));
-            return true;
-        }
-        _ => {}
-    }
-    let motion = match input.key {
-        Key::Char(']') => Motion::SectionForward,
-        Key::Char('[') => Motion::SectionEndForward,
-        // `])` / `]}` — next unmatched close bracket.
-        Key::Char(')') => Motion::UnmatchedBracket {
-            forward: true,
-            open: '(',
-        },
-        Key::Char('}') => Motion::UnmatchedBracket {
-            forward: true,
-            open: '{',
-        },
-        _ => return true,
-    };
-    ed.execute_motion(motion.clone(), count);
-    if ed.fsm_mode() == FsmMode::VisualBlock {
-        ed.update_block_vcol(&motion);
-    }
-    true
-}
-
-/// Operator + `[[` / `[]`.
-fn handle_op_after_square_bracket_open<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-) -> bool {
-    // Consume the inner count first so an unknown second key (cancel path)
-    // doesn't leak it into the next command.
-    let count2 = ed.take_count();
-    let motion = match input.key {
-        Key::Char('[') => Motion::SectionBackward,
-        Key::Char(']') => Motion::SectionEndBackward,
-        Key::Char('(') => Motion::UnmatchedBracket {
-            forward: false,
-            open: '(',
-        },
-        Key::Char('{') => Motion::UnmatchedBracket {
-            forward: false,
-            open: '{',
-        },
-        _ => return true,
-    };
-    let total = count1.max(1).saturating_mul(count2.max(1));
-    ed.apply_op_with_motion_direct(op, &motion, total);
-    true
-}
-
-/// Operator + `]]` / `][`.
-fn handle_op_after_square_bracket_close<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-) -> bool {
-    // Consume the inner count first (mirrors the `[`-prefix handler).
-    let count2 = ed.take_count();
-    let motion = match input.key {
-        Key::Char(']') => Motion::SectionForward,
-        Key::Char('[') => Motion::SectionEndForward,
-        Key::Char(')') => Motion::UnmatchedBracket {
-            forward: true,
-            open: '(',
-        },
-        Key::Char('}') => Motion::UnmatchedBracket {
-            forward: true,
-            open: '{',
-        },
-        _ => return true,
-    };
-    let total = count1.max(1).saturating_mul(count2.max(1));
-    ed.apply_op_with_motion_direct(op, &motion, total);
-    true
-}
-
 // ─── Pure utility helpers (no Editor mutation) ─────────────────────────────
 
 fn char_to_operator(c: char) -> Option<Operator> {
@@ -1560,27 +948,6 @@ fn char_to_operator(c: char) -> Option<Operator> {
     }
 }
 
-fn visual_operator(input: &Input) -> Option<Operator> {
-    if input.ctrl {
-        return None;
-    }
-    match input.key {
-        Key::Char('y') => Some(Operator::Yank),
-        Key::Char('d') | Key::Char('x') => Some(Operator::Delete),
-        Key::Char('c') | Key::Char('s') => Some(Operator::Change),
-        // Case operators — shift forms apply to the active selection.
-        Key::Char('U') => Some(Operator::Uppercase),
-        Key::Char('u') => Some(Operator::Lowercase),
-        Key::Char('~') => Some(Operator::ToggleCase),
-        // Indent operators on selection.
-        Key::Char('>') => Some(Operator::Indent),
-        Key::Char('<') => Some(Operator::Outdent),
-        // Auto-indent selection.
-        Key::Char('=') => Some(Operator::AutoIndent),
-        _ => None,
-    }
-}
-
 fn find_entry(input: &Input) -> Option<(bool, bool)> {
     if input.ctrl {
         return None;
@@ -1591,107 +958,5 @@ fn find_entry(input: &Input) -> Option<(bool, bool)> {
         Key::Char('t') => Some((true, true)),
         Key::Char('T') => Some((false, true)),
         _ => None,
-    }
-}
-
-// ─── Sneak chord handlers ──────────────────────────────────────────────────
-
-/// Handle the first char of a bare sneak (no operator).
-/// Transitions to `SneakSecond` so the second char can be captured.
-///
-/// State machine: `SneakFirst` → char1 → `SneakSecond { c1 }`
-///                `SneakSecond` → char2 → `apply_sneak(c1, c2)`
-///                Either state + Esc/non-char → cancel.
-fn handle_sneak_first<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    forward: bool,
-    count: usize,
-) -> bool {
-    match input.key {
-        Key::Esc => {
-            // Cancel silently.
-            true
-        }
-        Key::Char(c1) => {
-            // Store char1, wait for char2 via SneakSecond.
-            ed.set_pending(hjkl_engine::Pending::SneakSecond { c1, forward, count });
-            true
-        }
-        _ => {
-            // Non-char key (other than Esc) cancels.
-            true
-        }
-    }
-}
-
-/// Handle the second char of a bare sneak: we have char1, this is char2.
-/// Execute the jump.
-fn handle_sneak_second<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    c1: char,
-    forward: bool,
-    count: usize,
-) -> bool {
-    match input.key {
-        Key::Esc => true, // Cancel.
-        Key::Char(c2) => {
-            ed.sneak(c1, c2, forward, count.max(1));
-            true
-        }
-        _ => true, // Cancel on non-char.
-    }
-}
-
-/// Handle the first char of an op+sneak (`dsXY` — this is `X`).
-fn handle_op_sneak_first<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-    forward: bool,
-) -> bool {
-    match input.key {
-        Key::Esc => {
-            // Cancel — drop any inner count so it doesn't leak.
-            ed.reset_count();
-            true
-        }
-        Key::Char(c1) => {
-            ed.set_pending(hjkl_engine::Pending::OpSneakSecond {
-                op,
-                count1,
-                c1,
-                forward,
-            });
-            true
-        }
-        _ => {
-            ed.reset_count();
-            true
-        }
-    }
-}
-
-/// Handle the second char of an op+sneak (`dsXY` — this is `Y`).
-fn handle_op_sneak_second<H: Host>(
-    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
-    input: Input,
-    op: Operator,
-    count1: usize,
-    c1: char,
-    forward: bool,
-) -> bool {
-    // Consume the inner count first so a cancelled chord doesn't leak it.
-    let count2 = ed.take_count();
-    match input.key {
-        Key::Esc => true,
-        Key::Char(c2) => {
-            let total = count1.max(1).saturating_mul(count2.max(1));
-            ed.apply_op_sneak(op, c1, c2, forward, total);
-            true
-        }
-        _ => true,
     }
 }
