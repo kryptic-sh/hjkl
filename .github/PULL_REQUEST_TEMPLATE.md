@@ -8,7 +8,7 @@
 
 <!-- How was this verified? -->
 
-- [ ] `cargo fmt`
+- [ ] `cargo fmtv --check`
 - [ ] `cargo clippy --all-targets --all-features -- -D warnings`
 - [ ] `cargo test --all-features`
 - [ ] Performance budgets unaffected (or benches updated)

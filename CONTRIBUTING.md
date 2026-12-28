@@ -44,7 +44,7 @@ a debugger, build with `CARGO_PROFILE_DEV_DEBUG=full`.
   `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `ci`, `build`.
   Scope optional (e.g. `fix(hjkl-buffer): …`).
 - Run before pushing:
-  - `cargo fmt --all --check`
+  - `cargo fmtv --check`
   - `cargo clippy --all-targets --all-features -- -D warnings`
   - `cargo test --workspace`
   - `prettier --write` on any Markdown you touch.

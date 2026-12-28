@@ -31,7 +31,6 @@ deletes its file and its line.
 ## Next
 
 - [Swap files have no single owner](swap-ownership.md)
-- [One import per line](one-import-per-line.md)
 - [Window-side options are lost when a buffer leaves its window](window-options-lost.md)
 
 ## Editor and vim behaviour

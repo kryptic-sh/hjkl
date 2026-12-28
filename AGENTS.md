@@ -431,7 +431,7 @@ collaborator:
   `CARGO_BUILD_WARNINGS=deny`, which denies more:
 
 ```sh
-cargo fmt --all -- --check
+cargo fmtv --check
 cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
 cargo build --workspace --locked --all-features
 cargo nextest run --workspace --locked --all-features --no-fail-fast

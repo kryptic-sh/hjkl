@@ -55,6 +55,7 @@ jobs:
           nextest-args: --no-fail-fast
           cache-on-failure: 'false'
           fmt: 'true'
+          fmt-alias: fmtv
           machete: 'true'
       - &examples
         name: Build examples
