@@ -66,13 +66,7 @@ pub(super) fn handle_after_op<H: Host>(
     op: Operator,
     count1: usize,
 ) -> bool {
-    // Inner count after operator (e.g. d3w): accumulate in state.count.
-    if let Key::Char(d @ '0'..='9') = input.key
-        && !input.ctrl
-        && (d != '0' || ed.count() > 0)
-    {
-        ed.accumulate_count_digit(d as usize - '0' as usize);
-        ed.set_pending(Pending::Op { op, count1 });
+    if handle_op_count_digit(ed, &input, op, count1) {
         return true;
     }
 
@@ -82,6 +76,52 @@ pub(super) fn handle_after_op<H: Host>(
         return true;
     }
 
+    if handle_op_double(ed, &input, op, count1) {
+        return true;
+    }
+
+    if handle_op_prefixes(ed, &input, op, count1) {
+        return true;
+    }
+
+    if handle_op_motion(ed, &input, op, count1) {
+        return true;
+    }
+
+    // Unknown — cancel the operator.
+    true
+}
+
+fn handle_op_count_digit<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: &Input,
+    op: Operator,
+    count1: usize,
+) -> bool {
+    // Inner count after operator (e.g. d3w): accumulate in state.count.
+    if let Key::Char(d @ '0'..='9') = input.key
+        && !input.ctrl
+        && (d != '0' || ed.count() > 0)
+    {
+        ed.accumulate_count_digit(d as usize - '0' as usize);
+        ed.set_pending(Pending::Op { op, count1 });
+        return true;
+    }
+    false
+}
+
+fn handle_op_double<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: &Input,
+    op: Operator,
+    count1: usize,
+) -> bool {
+    let Key::Char(c) = input.key else {
+        return false;
+    };
+    if input.ctrl {
+        return false;
+    }
     // Same-letter: dd / cc / yy / gUU / guu / g~~ / >> / <<. Fold has
     // no doubled form in vim — `zfzf` is two `zf` chords, not a line
     // op — so skip the branch entirely.
@@ -109,43 +149,50 @@ pub(super) fn handle_after_op<H: Host>(
         // `g??` rot13s the current line — doubled '?' after `g?`.
         Operator::Rot13 => Some('?'),
     };
-    if let Key::Char(c) = input.key
-        && !input.ctrl
-        && Some(c) == double_ch
-    {
+    if Some(c) == double_ch {
         let count2 = ed.take_count();
         let total = count1.max(1).saturating_mul(count2.max(1));
         ed.apply_op_double(op, total);
         return true;
     }
+    false
+}
+
+fn handle_op_prefixes<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: &Input,
+    op: Operator,
+    count1: usize,
+) -> bool {
+    if input.ctrl {
+        return false;
+    }
 
     // Text object: `i` or `a`.
-    if let Key::Char('i') | Key::Char('a') = input.key
-        && !input.ctrl
-    {
+    if let Key::Char('i') | Key::Char('a') = input.key {
         let inner = matches!(input.key, Key::Char('i'));
         ed.set_pending(Pending::OpTextObj { op, count1, inner });
         return true;
     }
 
     // `g` — awaiting `g` for `gg`.
-    if input.key == Key::Char('g') && !input.ctrl {
+    if input.key == Key::Char('g') {
         ed.set_pending(Pending::OpG { op, count1 });
         return true;
     }
 
     // `[` / `]` — section-motion prefix in operator-pending context (d[[ etc).
-    if !input.ctrl && input.key == Key::Char('[') {
+    if input.key == Key::Char('[') {
         ed.set_pending(Pending::OpSquareBracketOpen { op, count1 });
         return true;
     }
-    if !input.ctrl && input.key == Key::Char(']') {
+    if input.key == Key::Char(']') {
         ed.set_pending(Pending::OpSquareBracketClose { op, count1 });
         return true;
     }
 
     // `f`/`F`/`t`/`T` with pending target.
-    if let Some((forward, till)) = super::find_entry(&input) {
+    if let Some((forward, till)) = super::find_entry(input) {
         ed.set_pending(Pending::OpFind {
             op,
             count1,
@@ -157,7 +204,7 @@ pub(super) fn handle_after_op<H: Host>(
 
     // `'` / `` ` `` — operator + mark motion (`d'a`, ``y`a``). The count, if
     // any, is dropped: vim ignores it for mark motions.
-    if !input.ctrl && matches!(input.key, Key::Char('\'') | Key::Char('`')) {
+    if matches!(input.key, Key::Char('\'') | Key::Char('`')) {
         ed.reset_count();
         ed.set_pending(Pending::OpMark {
             op,
@@ -169,7 +216,6 @@ pub(super) fn handle_after_op<H: Host>(
     // `s`/`S` sneak with operator pending (e.g. `dsab`).
     if ed.settings().motion_sneak
         && let Key::Char(sc) = input.key
-        && !input.ctrl
         && matches!(sc, 's' | 'S')
     {
         let forward = sc == 's';
@@ -184,57 +230,64 @@ pub(super) fn handle_after_op<H: Host>(
     // `/` / `?` — operator + search motion (`d/pat`, `c/pat`, `y/pat`). Opens
     // the search prompt in operator-pending mode; the operator runs over the
     // range to the match on commit.
-    if !input.ctrl && matches!(input.key, Key::Char('/') | Key::Char('?')) {
+    if matches!(input.key, Key::Char('/') | Key::Char('?')) {
         let forward = input.key == Key::Char('/');
         ed.enter_search_op(forward, op, count1);
         return true;
     }
 
+    false
+}
+
+fn handle_op_motion<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: &Input,
+    op: Operator,
+    count1: usize,
+) -> bool {
     // Motion.
     let count2 = ed.take_count();
     let total = count1.max(1).saturating_mul(count2.max(1));
-    if let Some(motion) = parse_motion(&input) {
-        let motion = match motion {
-            Motion::FindRepeat { reverse } => match ed.last_find() {
-                Some((ch, forward, till)) => {
-                    // A `t`/`T` repeat skips an adjacent match under an
-                    // operator too (`tbd;`), as the cursor path flags it.
-                    crate::vim_state::vim_mut(ed).find_repeat_skip = true;
-                    Motion::Find {
-                        ch,
-                        forward: if reverse { !forward } else { forward },
-                        till,
-                    }
+    let Some(motion) = parse_motion(input) else {
+        return false;
+    };
+    let motion = match motion {
+        Motion::FindRepeat { reverse } => match ed.last_find() {
+            Some((ch, forward, till)) => {
+                // A `t`/`T` repeat skips an adjacent match under an
+                // operator too (`tbd;`), as the cursor path flags it.
+                crate::vim_state::vim_mut(ed).find_repeat_skip = true;
+                Motion::Find {
+                    ch,
+                    forward: if reverse { !forward } else { forward },
+                    till,
                 }
-                None => return true,
-            },
-            m => crate::vim::operator::change_word_motion(
-                m,
-                op,
-                ed.char_at_cursor().is_some_and(|c| !c.is_whitespace()),
-            ),
-        };
-        // Peeked before the operator consumes it, so `.` can restore it
-        // (`:h redo-register`).
-        let register = ed.pending_register();
-        ed.apply_op_with_motion_direct(op, &motion, total);
-        if let Motion::Find { ch, forward, till } = &motion {
-            ed.set_last_find(Some((*ch, *forward, *till)));
-        }
-        // Record for dot-repeat: every operator `.` redoes.
-        if !ed.is_replaying() && op_is_change(op) {
-            ed.set_last_change(Some(LastChange::OpMotion {
-                op,
-                motion,
-                count: total,
-                inserted: None,
-                register,
-            }));
-        }
-        return true;
+            }
+            None => return true,
+        },
+        m => crate::vim::operator::change_word_motion(
+            m,
+            op,
+            ed.char_at_cursor().is_some_and(|c| !c.is_whitespace()),
+        ),
+    };
+    // Peeked before the operator consumes it, so `.` can restore it
+    // (`:h redo-register`).
+    let register = ed.pending_register();
+    ed.apply_op_with_motion_direct(op, &motion, total);
+    if let Motion::Find { ch, forward, till } = &motion {
+        ed.set_last_find(Some((*ch, *forward, *till)));
     }
-
-    // Unknown — cancel the operator.
+    // Record for dot-repeat: every operator `.` redoes.
+    if !ed.is_replaying() && op_is_change(op) {
+        ed.set_last_change(Some(LastChange::OpMotion {
+            op,
+            motion,
+            count: total,
+            inserted: None,
+            register,
+        }));
+    }
     true
 }
 
