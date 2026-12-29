@@ -10,8 +10,8 @@ From the 2026-08-28 reviews:
   `pending`, `comment` only grepped.
 - `hjkl-engine`: `viewport_math`, `keymap_motion`, `discipline`, `registers`,
   `abbrev`, `policy`, `options_registry`.
-- Most `:` command handlers in `hjkl-ex` `builtins/`; `hjkl-app` `git.rs`;
-  anvil's store, registry and manifest; `hjkl-css` ast and error; most `tests/`
+- Most `:` command handlers in `hjkl-ex` `builtins/`; `hjkl-app` `git/`; anvil's
+  store, registry and manifest; `hjkl-css` ast and error; most `tests/`
   directories.
 - Security: clipboard backends, OSC 52 and kitty escape parsing, the msgpack
   encoder, wasm policy, integer casts in RPC `param_*`.

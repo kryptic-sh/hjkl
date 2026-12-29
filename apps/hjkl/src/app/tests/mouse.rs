@@ -1222,7 +1222,7 @@ mod border_drag_tests {
     }
 
     /// #115: right-click on an *unstaged* hunk offers Stage / Revert / Show.
-    /// Integration: real repo + git subprocess (same flake class as git.rs).
+    /// Integration: real repo + git subprocess (same flake class as git/tests.rs).
     #[test]
     #[ignore = "git2 integration: real repo + git subprocess; CI test-binary flake (#115 follow-up)"]
     fn gutter_right_click_unstaged_hunk_offers_stage() {
@@ -1380,7 +1380,7 @@ mod border_drag_tests {
 
     /// #114 P10 (#115): left-click on a git-sign gutter row opens a read-only
     /// hunk-diff popup. Integration: needs a real repo + `git` subprocess; same
-    /// flake class as the git.rs stage/revert tests (CRLF-sensitive on Windows).
+    /// flake class as the git/tests.rs stage/revert tests (CRLF-sensitive on Windows).
     #[test]
     #[ignore = "git2 integration: real repo + git subprocess; CI test-binary flake (#115 follow-up)"]
     fn gutter_left_click_git_sign_shows_hunk_popup() {

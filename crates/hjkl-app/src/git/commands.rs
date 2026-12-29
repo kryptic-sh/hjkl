@@ -1,0 +1,190 @@
+//! Subprocess git commands for path staging, discard, and commits.
+
+use std::path::Path;
+
+use super::open_repo_for;
+
+// ---------------------------------------------------------------------------
+// Explorer git path operations (#Phase2a) — stage / unstage / discard / root.
+// ---------------------------------------------------------------------------
+
+/// Return the git workdir root for `path`, or `None` when `path` is not inside
+/// a repository or the repo is bare.
+///
+/// This is the directory that should be passed as the `-C` argument to
+/// `git -C <root> …` commands so they operate in the correct repo context.
+pub fn repo_root(path: &Path) -> Option<std::path::PathBuf> {
+    let (repo, _rel) = open_repo_for(path).ok()?;
+    repo.workdir().map(|w| w.to_path_buf())
+}
+
+/// Run `git -C <root> <args...> <path>` with no stdin.
+///
+/// `path` is appended verbatim as the final argument — callers put the `--`
+/// pathspec separator at the end of `args`. It is deliberately *not* routed
+/// through `Path::to_str`: a non-UTF-8 path has no `&str` form, and the obvious
+/// `to_str().unwrap_or("")` fallback would hand git an empty pathspec. That is
+/// not a harmless no-op — git before 2.16 reads an empty pathspec as "match
+/// everything", so a per-file `checkout --` would blow away the whole worktree.
+/// `Command::arg` takes `AsRef<OsStr>`, so the raw bytes pass through untouched
+/// and git always receives the pathspec the caller asked for.
+///
+/// Returns `Ok(())` on exit-code 0 and `Err(stderr)` otherwise.
+fn run_git_cmd(root: &Path, args: &[&str], path: &Path) -> Result<(), String> {
+    use std::process::{
+        Command,
+        Stdio,
+    };
+
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// Stage `path` into the git index (`git -C <root> add -- <path>`).
+///
+/// Works for files, directories (stages all changes recursively), new
+/// (untracked) files, and deletions. `root` should come from [`repo_root`].
+pub fn stage_path(root: &Path, path: &Path) -> Result<(), String> {
+    run_git_cmd(root, &["add", "--"], path)
+}
+
+/// Unstage `path` from the index (`git -C <root> reset -q -- <path>`).
+///
+/// Works with or without a HEAD commit (unborn branch). Does not touch
+/// the worktree — staged changes return to worktree-modified status.
+pub fn unstage_path(root: &Path, path: &Path) -> Result<(), String> {
+    run_git_cmd(root, &["reset", "-q", "--"], path)
+}
+
+/// Discard worktree changes to `path` (`git -C <root> checkout -- <path>`).
+///
+/// Restores the file(s) from the index (or HEAD when the index matches HEAD).
+/// Untracked files are never touched by this operation. For directories the
+/// checkout is recursive over all tracked descendants.
+pub fn discard_path(root: &Path, path: &Path) -> Result<(), String> {
+    run_git_cmd(root, &["checkout", "--"], path)
+}
+
+// ---------------------------------------------------------------------------
+// Commit flow (Phase 2b) — gc keybinding.
+// ---------------------------------------------------------------------------
+
+/// Run `git -C <root> commit --cleanup=strip -F <msg_file>`.
+///
+/// On success returns `Ok(stdout trimmed)` (e.g. `"[main 1a2b3c4] feat: x"`).
+/// On non-zero exit returns `Err(stderr trimmed)`, falling back to stdout when
+/// stderr is empty (git sometimes writes the abort message to stdout).
+pub fn commit_with_file(root: &Path, msg_file: &Path) -> Result<String, String> {
+    use std::process::{
+        Command,
+        Stdio,
+    };
+
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .arg("commit")
+        .arg("--cleanup=strip")
+        .arg("-F")
+        .arg(msg_file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        Err(if !stderr.is_empty() { stderr } else { stdout })
+    }
+}
+
+/// Resolve the absolute path to `COMMIT_EDITMSG` inside the git dir for `root`.
+///
+/// Runs `git -C root rev-parse --absolute-git-dir` to handle `.git`-as-file
+/// worktrees correctly. Returns `None` when not in a repo or the command fails.
+pub fn commit_edit_path(root: &Path) -> Option<std::path::PathBuf> {
+    use std::process::{
+        Command,
+        Stdio,
+    };
+
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .arg("rev-parse")
+        .arg("--absolute-git-dir")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+
+    if !out.status.success() {
+        return None;
+    }
+
+    let git_dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if git_dir.is_empty() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(git_dir).join("COMMIT_EDITMSG"))
+}
+
+/// Build the initial commit message template written to `COMMIT_EDITMSG`.
+///
+/// First line is empty (cursor lands here for the commit subject), followed by
+/// a standard comment block, then the output of `git status --short --branch`
+/// with each line prefixed by `# `. If the status command fails the section is
+/// omitted. Trailing newline included.
+pub fn commit_template(root: &Path) -> String {
+    use std::process::{
+        Command,
+        Stdio,
+    };
+
+    let mut out = String::new();
+    out.push('\n');
+    out.push_str("# Please enter the commit message for your changes. Lines starting\n");
+    out.push_str("# with '#' will be ignored, and an empty message aborts the commit.\n");
+    out.push_str("#\n");
+
+    if let Ok(status_out) = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .arg("status")
+        .arg("--short")
+        .arg("--branch")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        && status_out.status.success()
+    {
+        let text = String::from_utf8_lossy(&status_out.stdout);
+        for line in text.lines() {
+            out.push_str("# ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+
+    out
+}
