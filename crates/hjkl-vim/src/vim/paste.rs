@@ -147,17 +147,9 @@ fn paste_as_typed<H: hjkl_engine::types::Host>(
     remember_cursor_column(ed);
 }
 
-pub fn do_paste<H: hjkl_engine::types::Host>(
+fn read_paste_register<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
-    before: bool,
-    count: usize,
-    cursor_after: bool,
-    reindent: bool,
-) -> bool {
-    use hjkl_buffer::{
-        Edit,
-        Position,
-    };
+) -> (Option<char>, PasteRegister) {
     // Resolve the source register: `"reg` prefix (consumed) or the
     // unnamed register otherwise. Read text + linewise from the
     // selected slot rather than the global `vim.yank_linewise` so
@@ -167,35 +159,23 @@ pub fn do_paste<H: hjkl_engine::types::Host>(
     // before reading it below (audit-r2 fix 4) — otherwise this reads
     // whatever the internal slot last had from an in-editor `"+y`.
     sync_clipboard_register_for(ed, selector);
-    let (yank, linewise, blockwise, block_width) = paste_source(ed, selector);
-    // Vim `:h '[` / `:h ']`: after paste `[` = first inserted char of
-    // the final paste, `]` = last inserted char of the final paste.
-    // We track (lo, hi) across iterations; the last value wins.
-    // Capture the cursor row before any paste iterations. Vim's
-    // linewise `[count]p` lands the cursor on the FIRST pasted line
-    // (original_row + 1), not on the last iteration's paste row.
-    // Without this snapshot the per-iteration cursor advancement leaves
-    // the cursor at `original_row + count` instead.
-    let original_row_for_linewise_after = if linewise && !before {
-        // Fold-aware: `p` on a closed fold pastes after the fold, so the first
-        // pasted line is `fold_end + 1`, not `cursor_row + 1`.
-        let r = buf_cursor_pos(ed.buffer()).row;
-        let (_, fold_end) = expand_linewise_over_closed_folds(ed.buffer(), r, r);
-        Some(fold_end)
-    } else {
-        None
-    };
-    // `".` is typed again rather than put: its keys when the insert deleted
-    // something (its net text can then be empty), its text otherwise.
-    if selector == Some('.') && (vim(ed).last_insert_keys.is_some() || !yank.is_empty()) {
-        paste_as_typed(ed, before, &yank, count.min(MAX_COUNT));
-        return true;
-    }
-    // Empty register: nothing to paste on any iteration — bail before the
-    // loop instead of `continue`-spinning through a huge count prefix.
-    if yank.is_empty() {
-        return false;
-    }
+    let (text, linewise, blockwise, block_width) = paste_source(ed, selector);
+    (
+        selector,
+        PasteRegister {
+            text,
+            linewise,
+            blockwise,
+            block_width,
+        },
+    )
+}
+
+fn within_paste_byte_budget<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    reg: &PasteRegister,
+    count: usize,
+) -> bool {
     // Bound requested source bytes before allocating or opening an undo entry.
     // A rejection here used to be indistinguishable from an empty register:
     // `do_paste` returned `false` and nothing downstream could tell the two
@@ -203,17 +183,18 @@ pub fn do_paste<H: hjkl_engine::types::Host>(
     // error queue (`apps/hjkl` drains it after each key). An arithmetic
     // overflow is reported as the budget it would have blown rather than as a
     // separate condition — the user's ask is the same size either way.
-    let Some(requested_bytes) = yank.len().checked_mul(count) else {
-        reject_oversized_paste(ed, yank.len().saturating_mul(count));
+    let Some(requested_bytes) = reg.text.len().checked_mul(count) else {
+        reject_oversized_paste(ed, reg.text.len().saturating_mul(count));
         return false;
     };
     if requested_bytes > MAX_PASTE_BYTES {
         reject_oversized_paste(ed, requested_bytes);
         return false;
     }
-    if blockwise {
-        let Some(block_bytes) = block_width
-            .checked_mul(yank.split('\n').count())
+    if reg.blockwise {
+        let Some(block_bytes) = reg
+            .block_width
+            .checked_mul(reg.text.split('\n').count())
             .and_then(|bytes| bytes.checked_mul(count))
         else {
             reject_oversized_paste(ed, usize::MAX);
@@ -228,94 +209,113 @@ pub fn do_paste<H: hjkl_engine::types::Host>(
             return false;
         }
     }
-    ed.push_undo();
-    // Blockwise register (`<C-v>` yank/delete): re-insert the row segments
-    // as columns at the cursor. Handles its own cursor / marks / sticky
-    // column, so return before the charwise/linewise loop below.
-    if blockwise {
-        do_block_paste(ed, before, count, block_width, &yank);
-        return true;
-    }
-    // Charwise pastes insert the register text repeated `count` times as a
-    // single block. Linewise pastes likewise construct one multi-line edit:
-    // applying a separate edit per copy magnifies undo and allocation costs.
-    let paste_mark = if linewise {
-        ed.sync_buffer_content_from_textarea();
-        let row = buf_cursor_pos(ed.buffer()).row;
-        let mut text = linewise_payload(&yank).to_string();
-        if reindent {
-            let cur_line = buf_line(ed.buffer(), row).unwrap_or_default();
-            let target_w = indent_width(&cur_line, ed.settings().tabstop.max(1));
-            text = reindent_block(&text, target_w, ed.settings());
-        }
-        let (fold_start, fold_end) = expand_linewise_over_closed_folds(ed.buffer(), row, row);
-        let payload = std::iter::repeat_n(text.as_str(), count)
-            .collect::<Vec<_>>()
-            .join("\n");
-        let target_row = if before {
-            ed.mutate_edit(Edit::InsertStr {
-                at: Position::new(fold_start, 0),
-                text: format!("{payload}\n"),
-            });
-            fold_start
-        } else {
-            let line_chars = buf_line_chars(ed.buffer(), fold_end);
-            ed.mutate_edit(Edit::InsertStr {
-                at: Position::new(fold_end, line_chars),
-                text: format!("\n{payload}"),
-            });
-            fold_end + 1
-        };
-        buf_set_cursor_rc(ed.buffer_mut(), target_row, 0);
-        hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
-        // `split`, not `lines`: a payload ending in a blank line still has
-        // that row.
-        let payload_lines = payload.split('\n').count().max(1);
-        let bot_row = target_row + payload_lines - 1;
-        let bot_last_col = buf_line_chars(ed.buffer(), bot_row).saturating_sub(1);
-        ((target_row, 0), (bot_row, bot_last_col))
-    } else {
-        ed.sync_buffer_content_from_textarea();
-        // Charwise paste. `P` inserts at cursor (shifting cell
-        // right); `p` inserts after cursor (advance one cell first,
-        // clamped to the end of the line).
-        let cursor = buf_cursor_pos(ed.buffer());
-        let at = if before {
-            cursor
-        } else {
-            let line_chars = buf_line_chars(ed.buffer(), cursor.row);
-            Position::new(cursor.row, (cursor.col + 1).min(line_chars))
-        };
-        let repeated = yank.repeat(count);
-        ed.mutate_edit(Edit::InsertStr { at, text: repeated });
-        // Vim parks the cursor on the last char of the pasted text
-        // (do_insert_str leaves it one past the end). `gp` instead
-        // leaves the cursor just AFTER the pasted text, so skip the
-        // step-back there.
-        if !cursor_after && ed.cursor().1 > 0 {
-            hjkl_engine::motions::move_left(ed.buffer_mut(), 1);
-        }
-        // Charwise: `[` = insert start, `]` = last pasted char.
-        let lo = (at.row, at.col);
-        let hi = if cursor_after {
-            let c = ed.cursor();
-            (c.0, c.1.saturating_sub(1))
-        } else {
-            ed.cursor()
-        };
-        // Text that spans lines leaves the cursor on its first character
-        // instead (vim's `do_put`), for `p` / `P` but not `gp` / `gP`.
-        if !cursor_after && yank.contains('\n') {
-            buf_set_cursor_rc(ed.buffer_mut(), at.row, at.col);
-        }
-        (lo, hi)
+    true
+}
+
+fn paste_linewise<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    before: bool,
+    count: usize,
+    reindent: bool,
+    yank: &str,
+) -> ((usize, usize), (usize, usize)) {
+    use hjkl_buffer::{
+        Edit,
+        Position,
     };
-    ed.set_mark('[', paste_mark.0);
-    ed.set_mark(']', paste_mark.1);
+    ed.sync_buffer_content_from_textarea();
+    let row = buf_cursor_pos(ed.buffer()).row;
+    let mut text = linewise_payload(yank).to_string();
+    if reindent {
+        let cur_line = buf_line(ed.buffer(), row).unwrap_or_default();
+        let target_w = indent_width(&cur_line, ed.settings().tabstop.max(1));
+        text = reindent_block(&text, target_w, ed.settings());
+    }
+    let (fold_start, fold_end) = expand_linewise_over_closed_folds(ed.buffer(), row, row);
+    let payload = std::iter::repeat_n(text.as_str(), count)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let target_row = if before {
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(fold_start, 0),
+            text: format!("{payload}\n"),
+        });
+        fold_start
+    } else {
+        let line_chars = buf_line_chars(ed.buffer(), fold_end);
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(fold_end, line_chars),
+            text: format!("\n{payload}"),
+        });
+        fold_end + 1
+    };
+    buf_set_cursor_rc(ed.buffer_mut(), target_row, 0);
+    hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
+    // `split`, not `lines`: a payload ending in a blank line still has
+    // that row.
+    let payload_lines = payload.split('\n').count().max(1);
+    let bot_row = target_row + payload_lines - 1;
+    let bot_last_col = buf_line_chars(ed.buffer(), bot_row).saturating_sub(1);
+    ((target_row, 0), (bot_row, bot_last_col))
+}
+
+fn paste_charwise<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    before: bool,
+    count: usize,
+    cursor_after: bool,
+    yank: &str,
+) -> ((usize, usize), (usize, usize)) {
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    ed.sync_buffer_content_from_textarea();
+    // Charwise paste. `P` inserts at cursor (shifting cell
+    // right); `p` inserts after cursor (advance one cell first,
+    // clamped to the end of the line).
+    let cursor = buf_cursor_pos(ed.buffer());
+    let at = if before {
+        cursor
+    } else {
+        let line_chars = buf_line_chars(ed.buffer(), cursor.row);
+        Position::new(cursor.row, (cursor.col + 1).min(line_chars))
+    };
+    let repeated = yank.repeat(count);
+    ed.mutate_edit(Edit::InsertStr { at, text: repeated });
+    // Vim parks the cursor on the last char of the pasted text
+    // (do_insert_str leaves it one past the end). `gp` instead
+    // leaves the cursor just AFTER the pasted text, so skip the
+    // step-back there.
+    if !cursor_after && ed.cursor().1 > 0 {
+        hjkl_engine::motions::move_left(ed.buffer_mut(), 1);
+    }
+    // Charwise: `[` = insert start, `]` = last pasted char.
+    let lo = (at.row, at.col);
+    let hi = if cursor_after {
+        let c = ed.cursor();
+        (c.0, c.1.saturating_sub(1))
+    } else {
+        ed.cursor()
+    };
+    // Text that spans lines leaves the cursor on its first character
+    // instead (vim's `do_put`), for `p` / `P` but not `gp` / `gP`.
+    if !cursor_after && yank.contains('\n') {
+        buf_set_cursor_rc(ed.buffer_mut(), at.row, at.col);
+    }
+    (lo, hi)
+}
+
+fn place_paste_cursor<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor_after: bool,
+    linewise: bool,
+    bot_row: usize,
+    original_row_for_linewise_after: Option<usize>,
+) {
     // `gp` / `gP` linewise: cursor lands on the line just AFTER the pasted
     // block (the `]` mark's row + 1), at column 0, clamped to the last row.
     if cursor_after && linewise {
-        let bot_row = paste_mark.1.0;
         let last_row = buf_row_count(ed.buffer()).saturating_sub(1);
         let target = (bot_row + 1).min(last_row);
         buf_set_cursor_rc(ed.buffer_mut(), target, 0);
@@ -330,6 +330,72 @@ pub fn do_paste<H: hjkl_engine::types::Host>(
     }
     // Any paste re-anchors the sticky column to the new cursor position.
     remember_cursor_column(ed);
+}
+
+pub fn do_paste<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    before: bool,
+    count: usize,
+    cursor_after: bool,
+    reindent: bool,
+) -> bool {
+    let (selector, reg) = read_paste_register(ed);
+    // Vim `:h '[` / `:h ']`: after paste `[` = first inserted char of
+    // the final paste, `]` = last inserted char of the final paste.
+    // We track (lo, hi) across iterations; the last value wins.
+    // Capture the cursor row before any paste iterations. Vim's
+    // linewise `[count]p` lands the cursor on the FIRST pasted line
+    // (original_row + 1), not on the last iteration's paste row.
+    // Without this snapshot the per-iteration cursor advancement leaves
+    // the cursor at `original_row + count` instead.
+    let original_row_for_linewise_after = if reg.linewise && !before {
+        // Fold-aware: `p` on a closed fold pastes after the fold, so the first
+        // pasted line is `fold_end + 1`, not `cursor_row + 1`.
+        let r = buf_cursor_pos(ed.buffer()).row;
+        let (_, fold_end) = expand_linewise_over_closed_folds(ed.buffer(), r, r);
+        Some(fold_end)
+    } else {
+        None
+    };
+    // `".` is typed again rather than put: its keys when the insert deleted
+    // something (its net text can then be empty), its text otherwise.
+    if selector == Some('.') && (vim(ed).last_insert_keys.is_some() || !reg.text.is_empty()) {
+        paste_as_typed(ed, before, &reg.text, count.min(MAX_COUNT));
+        return true;
+    }
+    // Empty register: nothing to paste on any iteration — bail before the
+    // loop instead of `continue`-spinning through a huge count prefix.
+    if reg.text.is_empty() {
+        return false;
+    }
+    if !within_paste_byte_budget(ed, &reg, count) {
+        return false;
+    }
+    ed.push_undo();
+    // Blockwise register (`<C-v>` yank/delete): re-insert the row segments
+    // as columns at the cursor. Handles its own cursor / marks / sticky
+    // column, so return before the charwise/linewise loop below.
+    if reg.blockwise {
+        do_block_paste(ed, before, count, reg.block_width, &reg.text);
+        return true;
+    }
+    // Charwise pastes insert the register text repeated `count` times as a
+    // single block. Linewise pastes likewise construct one multi-line edit:
+    // applying a separate edit per copy magnifies undo and allocation costs.
+    let paste_mark = if reg.linewise {
+        paste_linewise(ed, before, count, reindent, &reg.text)
+    } else {
+        paste_charwise(ed, before, count, cursor_after, &reg.text)
+    };
+    ed.set_mark('[', paste_mark.0);
+    ed.set_mark(']', paste_mark.1);
+    place_paste_cursor(
+        ed,
+        cursor_after,
+        reg.linewise,
+        paste_mark.1.0,
+        original_row_for_linewise_after,
+    );
     true
 }
 /// Blockwise paste (`p`/`P` with a visual-block register). Re-inserts the
