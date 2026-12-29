@@ -179,17 +179,52 @@ pub fn finish_insert_session<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_b
     };
     let restarted = std::mem::take(&mut vim_mut(ed).insert_restarted);
     let keys = vim_mut(ed).insert_keys.take();
-    let has_deletion = keys.as_ref().is_some_and(|keys| {
-        keys.iter().any(|k| {
-            matches!(
-                k,
-                hjkl_vim_types::InsertKey::Backspace
-                    | hjkl_vim_types::InsertKey::CtrlW
-                    | hjkl_vim_types::InsertKey::CtrlU
-                    | hjkl_vim_types::InsertKey::Delete
-            )
-        })
-    });
+    let has_deletion = keys
+        .as_deref()
+        .is_some_and(|keys| keys.iter().copied().any(insert_key_is_deletion));
+    let (inserted, backspaces) = extract_session_inserted(&session, ed);
+    // vim `".` register — the most recent insert: its text, and its keys
+    // when they delete something, since vim's `".` holds the keys.
+    if !vim(ed).replaying && (!inserted.is_empty() || has_deletion) {
+        vim_mut(ed).last_insert_text = Some(inserted.clone());
+        vim_mut(ed).last_insert_keys = has_deletion.then(|| keys.clone()).flatten();
+    }
+    repeat_insert_count(ed, &session, &inserted, backspaces);
+    record_insert_change(
+        ed,
+        session,
+        inserted,
+        backspaces,
+        keys,
+        has_deletion,
+        restarted,
+    );
+}
+
+fn insert_key_is_deletion(key: hjkl_vim_types::InsertKey) -> bool {
+    use hjkl_vim_types::InsertKey;
+    match key {
+        InsertKey::Backspace | InsertKey::CtrlW | InsertKey::CtrlU | InsertKey::Delete => true,
+        InsertKey::Char(_) | InsertKey::Newline | InsertKey::Tab => false,
+        #[cfg(not(hjkl_exhaustive))]
+        _ => false,
+    }
+}
+
+fn insert_key_needs_key_replay(key: hjkl_vim_types::InsertKey) -> bool {
+    use hjkl_vim_types::InsertKey;
+    match key {
+        InsertKey::CtrlW | InsertKey::CtrlU | InsertKey::Delete => true,
+        InsertKey::Char(_) | InsertKey::Newline | InsertKey::Tab | InsertKey::Backspace => false,
+        #[cfg(not(hjkl_exhaustive))]
+        _ => false,
+    }
+}
+
+fn extract_session_inserted<H: hjkl_engine::types::Host>(
+    session: &InsertSession,
+    ed: &Editor<hjkl_buffer::View, H>,
+) -> (String, usize) {
     let after_rope = hjkl_engine::types::Query::rope(ed.buffer());
     // Clamp both slices to their respective bounds — the buffer may have
     // grown (Enter splits rows) or shrunk (Backspace joins rows) during
@@ -217,39 +252,54 @@ pub fn finish_insert_session<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_b
     } else {
         String::new()
     };
+    let backspaces = match session.reason {
+        InsertReason::Enter(_) => session.backspaces,
+        InsertReason::Open { .. }
+        | InsertReason::AfterChange
+        | InsertReason::DeleteToEol
+        | InsertReason::ReplayOnly
+        | InsertReason::BlockEdge { .. }
+        | InsertReason::BlockChange { .. }
+        | InsertReason::Replace => 0,
+    };
     // `R` overstrike keeps the line length the same, so `extract_inserted`
     // (which only reports net growth) misses the typed text. Use the changed
     // run instead so dot-repeat retypes it.
-    let backspaces = match session.reason {
-        InsertReason::Enter(_) => session.backspaces,
-        _ => 0,
+    let inserted = match session.reason {
+        InsertReason::Replace => changed_run(&before, &after),
+        InsertReason::Enter(_) => {
+            typed_at_start(session, ed).unwrap_or_else(|| extract_inserted(&before, &after))
+        }
+        InsertReason::AfterChange | InsertReason::DeleteToEol | InsertReason::Open { .. }
+            if session.backspaces == 0 =>
+        {
+            typed_at_start(session, ed).unwrap_or_else(|| extract_inserted(&before, &after))
+        }
+        InsertReason::AfterChange
+        | InsertReason::DeleteToEol
+        | InsertReason::Open { .. }
+        | InsertReason::ReplayOnly
+        | InsertReason::BlockEdge { .. }
+        | InsertReason::BlockChange { .. } => extract_inserted(&before, &after),
     };
-    let inserted = if matches!(session.reason, InsertReason::Replace) {
-        changed_run(&before, &after)
-    } else if (matches!(session.reason, InsertReason::Enter(_))
-        || matches!(
-            session.reason,
-            InsertReason::AfterChange | InsertReason::DeleteToEol | InsertReason::Open { .. }
-        ) && session.backspaces == 0)
-        && let Some(typed) = typed_at_start(&session, ed)
-    {
-        typed
-    } else {
-        extract_inserted(&before, &after)
+    (inserted, backspaces)
+}
+
+fn repeat_insert_count<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    session: &InsertSession,
+    inserted: &str,
+    backspaces: usize,
+) {
+    use hjkl_buffer::{
+        Edit,
+        Position,
     };
-    // vim `".` register — the most recent insert: its text, and its keys
-    // when they delete something, since vim's `".` holds the keys.
-    if !vim(ed).replaying && (!inserted.is_empty() || has_deletion) {
-        vim_mut(ed).last_insert_text = Some(inserted.clone());
-        vim_mut(ed).last_insert_keys = has_deletion.then(|| keys.clone()).flatten();
+    if session.count <= 1 || vim(ed).replaying {
+        return;
     }
-    let open_line = matches!(session.reason, InsertReason::Open { .. });
-    if session.count > 1 && !vim(ed).replaying {
-        use hjkl_buffer::{
-            Edit,
-            Position,
-        };
-        if open_line {
+    match session.reason {
+        InsertReason::Open { .. } => {
             // `[count]o` / `[count]O` open `count` SEPARATE lines, each with the
             // typed text. The snapshot restarted once the line was open, so
             // its row there is the leader the open put in.
@@ -257,20 +307,120 @@ pub fn finish_insert_session<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_b
             let (row, col) = ed.cursor();
             ed.mutate_edit(Edit::InsertStr {
                 at: Position::new(row, col),
-                text: open_line_repeats(&leader, &inserted, session.count),
+                text: open_line_repeats(&leader, inserted, session.count),
             });
-        } else if !inserted.is_empty() || backspaces > 0 {
+        }
+        InsertReason::Enter(_)
+        | InsertReason::AfterChange
+        | InsertReason::DeleteToEol
+        | InsertReason::ReplayOnly
+        | InsertReason::BlockEdge { .. }
+        | InsertReason::BlockChange { .. }
+        | InsertReason::Replace
+            if !inserted.is_empty() || backspaces > 0 =>
+        {
             // `[count]i` / `[count]A` repeat the typed keys inline: the
             // backspaces past the start, then the text.
             for _ in 0..session.count - 1 {
                 for _ in 0..backspaces {
                     generic_backspace(ed);
                 }
-                type_text(ed, &inserted);
+                type_text(ed, inserted);
             }
         }
+        InsertReason::Enter(_)
+        | InsertReason::AfterChange
+        | InsertReason::DeleteToEol
+        | InsertReason::ReplayOnly
+        | InsertReason::BlockEdge { .. }
+        | InsertReason::BlockChange { .. }
+        | InsertReason::Replace => {}
     }
-    if let InsertReason::BlockEdge {
+}
+
+struct BlockEdgeFinish {
+    top: usize,
+    bot: usize,
+    col: usize,
+    pad: bool,
+    cursor_col: usize,
+    pre_pad_len: usize,
+    undo_depth_before: usize,
+}
+
+fn record_insert_change<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    session: InsertSession,
+    inserted: String,
+    backspaces: usize,
+    keys: Option<Vec<hjkl_vim_types::InsertKey>>,
+    has_deletion: bool,
+    restarted: bool,
+) {
+    if vim(ed).replaying {
+        return;
+    }
+    match session.reason {
+        InsertReason::BlockEdge {
+            top,
+            bot,
+            col,
+            pad,
+            cursor_col,
+            pre_pad_len,
+            undo_depth_before,
+        } => finish_block_edge(
+            ed,
+            &inserted,
+            session.count,
+            BlockEdgeFinish {
+                top,
+                bot,
+                col,
+                pad,
+                cursor_col,
+                pre_pad_len,
+                undo_depth_before,
+            },
+        ),
+        InsertReason::BlockChange { top, bot, col } => {
+            finish_block_change(ed, inserted, top, bot, col);
+        }
+        // A segment restarted by a cursor move that typed nothing leaves the
+        // change finished at the move in place.
+        InsertReason::Enter(_)
+        | InsertReason::Open { .. }
+        | InsertReason::AfterChange
+        | InsertReason::DeleteToEol
+        | InsertReason::ReplayOnly
+        | InsertReason::Replace
+            if restarted && inserted.is_empty() && backspaces == 0 => {}
+        InsertReason::Enter(entry) => {
+            finish_enter(ed, entry, inserted, keys, session.count, backspaces);
+        }
+        InsertReason::Open { above } => {
+            finish_open(ed, above, inserted, session.count);
+        }
+        InsertReason::AfterChange => {
+            finish_after_change(ed, inserted, keys, has_deletion);
+        }
+        InsertReason::DeleteToEol => {
+            finish_delete_to_eol(ed, inserted);
+        }
+        InsertReason::ReplayOnly => {}
+        InsertReason::Replace => {
+            finish_replace(ed, inserted);
+        }
+    }
+}
+
+fn finish_block_edge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    inserted: &str,
+    count: usize,
+    edge: BlockEdgeFinish,
+) {
+    let BlockEdgeFinish {
         top,
         bot,
         col,
@@ -278,209 +428,232 @@ pub fn finish_insert_session<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_b
         cursor_col,
         pre_pad_len,
         undo_depth_before,
-    } = session.reason
-    {
-        // `I` / `A` from VisualBlock: replicate text across rows; cursor
-        // stays at the block's LEFT column (vim leaves cursor there) —
-        // NOT `col`, which for `A` is the append/typed column, one past
-        // the block's right edge on a block wider than one column.
-        // Ragged only ever applies to `A` (`pad == true`) — `I` is always
-        // anchored at the block's LEFT column, unaffected by `$`.
-        //
-        // `cursor_col` is set to left-edge + 1 by both construction sites
-        // (see their doc comments) because `leave_insert_to_normal_bridge`
-        // unconditionally steps the cursor back one column right after
-        // this returns — that step-back is what actually lands on the
-        // left edge.
-        let to_eol = pad && vim(ed).block_to_eol;
-        if !inserted.is_empty() && !vim(ed).replaying {
-            // `[count]I` / `[count]A` repeat the typed text `count` times on
-            // EVERY row. The generic count-repeat branch above already
-            // stacked the extra copies onto the TOP row (so `inserted` here
-            // is one copy); replicate the fully-repeated run onto the rest.
-            let repeated = inserted.repeat(session.count.max(1));
-            if top < bot {
-                replicate_block_text(ed, &repeated, top, bot, col, pad, to_eol);
-            }
-            // A one-row block lands on its left edge too.
-            buf_set_cursor_rc(ed.buffer_mut(), top, cursor_col);
-            // Record for dot-repeat (`:h v_.`, block `I`/`A`). `cols` is the
-            // display width `A` appends past, from the block's left edge
-            // (`cursor_col - 1`) to the column it appended at (`col`), which
-            // `.` adds to the cursor's. `I` doesn't need a width (it
-            // re-inserts at the cursor column), so its `cols` is a placeholder.
-            let cols = if pad {
-                let top_line = buf_line(ed.buffer(), top).unwrap_or_default();
-                let tabstop = ed.settings().tabstop;
-                let vcol = |c: usize| hjkl_buffer::char_col_to_visual_col(&top_line, c, tabstop);
-                vcol(col).saturating_sub(vcol(cursor_col.saturating_sub(1)))
-            } else {
-                1
-            };
-            vim_mut(ed).last_change = Some(LastChange::VisualBlockInsert {
-                text: repeated,
-                rows: bot - top + 1,
-                cols,
-                to_eol,
-                append: pad,
-            });
-        } else if inserted.is_empty() && pad && !vim(ed).replaying {
-            // Block `A` with nothing typed (`<C-v>...A<Esc>`): nvim reverts
-            // the whole no-op change, so the pad `visual_block_append_at_right`
-            // pre-applied to the top row must not survive. Remove exactly the
-            // pad's bytes — its range `pre_pad_len..col` was recorded before
-            // padding, so no `ed.undo()` is needed (and none is safe: undo
-            // would walk the tree back past the pre-`A` snapshot, reverting
-            // edits made before the block command and leaving the pad on the
-            // redo stack). The buffer clamps the delete to the row's current
-            // length, so a row the user shrank below `col` mid-session still
-            // loses only the remaining pad.
-            use hjkl_buffer::{
-                Edit,
-                MotionKind,
-                Position,
-            };
-            if pre_pad_len < col {
-                ed.mutate_edit(Edit::DeleteRange {
-                    start: Position::new(top, pre_pad_len),
-                    end: Position::new(top, col),
-                    kind: MotionKind::Char,
-                });
-            }
-            // The empty block-A still pushed its pre-`A` undo boundary. If it
-            // is still the most recent one (exactly one boundary was added
-            // since `undo_depth_before`, so no `undobreak` motion break or
-            // word-granularity break fired mid-session and the push was not
-            // suppressed by an enclosing undo group), it is a no-op that
-            // exactly matches the live state — consume it so the no-op
-            // command leaves the undo tree untouched. Otherwise keep it: the
-            // extra entries are real boundaries the user's own keystrokes
-            // created.
-            if ed.undo_stack_len() == undo_depth_before + 1 {
-                ed.buffer().pop_committed();
-            }
+    } = edge;
+    // `I` / `A` from VisualBlock: replicate text across rows; cursor
+    // stays at the block's LEFT column (vim leaves cursor there) —
+    // NOT `col`, which for `A` is the append/typed column, one past
+    // the block's right edge on a block wider than one column.
+    // Ragged only ever applies to `A` (`pad == true`) — `I` is always
+    // anchored at the block's LEFT column, unaffected by `$`.
+    //
+    // `cursor_col` is set to left-edge + 1 by both construction sites
+    // (see their doc comments) because `leave_insert_to_normal_bridge`
+    // unconditionally steps the cursor back one column right after
+    // this returns — that step-back is what actually lands on the
+    // left edge.
+    let to_eol = pad && vim(ed).block_to_eol;
+    if !inserted.is_empty() {
+        // `[count]I` / `[count]A` repeat the typed text `count` times on
+        // EVERY row. The generic count-repeat branch above already
+        // stacked the extra copies onto the TOP row (so `inserted` here
+        // is one copy); replicate the fully-repeated run onto the rest.
+        let repeated = inserted.repeat(count.max(1));
+        if top < bot {
+            replicate_block_text(ed, &repeated, top, bot, col, pad, to_eol);
         }
+        // A one-row block lands on its left edge too.
+        buf_set_cursor_rc(ed.buffer_mut(), top, cursor_col);
+        // Record for dot-repeat (`:h v_.`, block `I`/`A`). `cols` is the
+        // display width `A` appends past, from the block's left edge
+        // (`cursor_col - 1`) to the column it appended at (`col`), which
+        // `.` adds to the cursor's. `I` doesn't need a width (it
+        // re-inserts at the cursor column), so its `cols` is a placeholder.
+        let cols = if pad {
+            let top_line = buf_line(ed.buffer(), top).unwrap_or_default();
+            let tabstop = ed.settings().tabstop;
+            let vcol = |c: usize| hjkl_buffer::char_col_to_visual_col(&top_line, c, tabstop);
+            vcol(col).saturating_sub(vcol(cursor_col.saturating_sub(1)))
+        } else {
+            1
+        };
+        vim_mut(ed).last_change = Some(LastChange::VisualBlockInsert {
+            text: repeated,
+            rows: bot - top + 1,
+            cols,
+            to_eol,
+            append: pad,
+        });
+    } else if pad {
+        // Block `A` with nothing typed (`<C-v>...A<Esc>`): nvim reverts
+        // the whole no-op change, so the pad `visual_block_append_at_right`
+        // pre-applied to the top row must not survive. Remove exactly the
+        // pad's bytes — its range `pre_pad_len..col` was recorded before
+        // padding, so no `ed.undo()` is needed (and none is safe: undo
+        // would walk the tree back past the pre-`A` snapshot, reverting
+        // edits made before the block command and leaving the pad on the
+        // redo stack). The buffer clamps the delete to the row's current
+        // length, so a row the user shrank below `col` mid-session still
+        // loses only the remaining pad.
+        use hjkl_buffer::{
+            Edit,
+            MotionKind,
+            Position,
+        };
+        if pre_pad_len < col {
+            ed.mutate_edit(Edit::DeleteRange {
+                start: Position::new(top, pre_pad_len),
+                end: Position::new(top, col),
+                kind: MotionKind::Char,
+            });
+        }
+        // The empty block-A still pushed its pre-`A` undo boundary. If it
+        // is still the most recent one (exactly one boundary was added
+        // since `undo_depth_before`, so no `undobreak` motion break or
+        // word-granularity break fired mid-session and the push was not
+        // suppressed by an enclosing undo group), it is a no-op that
+        // exactly matches the live state — consume it so the no-op
+        // command leaves the undo tree untouched. Otherwise keep it: the
+        // extra entries are real boundaries the user's own keystrokes
+        // created.
+        if ed.undo_stack_len() == undo_depth_before + 1 {
+            ed.buffer().pop_committed();
+        }
+    }
+}
+
+fn finish_block_change<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    inserted: String,
+    top: usize,
+    bot: usize,
+    col: usize,
+) {
+    // `c` from VisualBlock: replicate text across rows; cursor advances
+    // to `col + ins_chars` (pre-step-back) so the Esc step-back lands
+    // on the last typed char (col + ins_chars - 1), matching nvim.
+    // Like `I`, vim `v_b_c` (`:h v_b_c`) skips rows that don't reach
+    // the block's left column rather than padding them, and the
+    // replicated text always lands at the LEFT column regardless of
+    // a ragged right edge — verified against `nvim --headless`.
+    if inserted.is_empty() {
         return;
     }
-    if let InsertReason::BlockChange { top, bot, col } = session.reason {
-        // `c` from VisualBlock: replicate text across rows; cursor advances
-        // to `col + ins_chars` (pre-step-back) so the Esc step-back lands
-        // on the last typed char (col + ins_chars - 1), matching nvim.
-        // Like `I`, vim `v_b_c` (`:h v_b_c`) skips rows that don't reach
-        // the block's left column rather than padding them, and the
-        // replicated text always lands at the LEFT column regardless of
-        // a ragged right edge — verified against `nvim --headless`.
-        if !inserted.is_empty() && !vim(ed).replaying {
-            if top < bot {
-                replicate_block_text(ed, &inserted, top, bot, col, false, false);
-                let ins_chars = inserted.chars().count();
-                let line_len = buf_line_chars(ed.buffer(), top);
-                let target_col = (col + ins_chars).min(line_len);
-                buf_set_cursor_rc(ed.buffer_mut(), top, target_col);
-            }
-            // Patch the retyped text into the `VisualOp{Change, Block}` entry
-            // recorded at the block-`c` start (mirrors the charwise/linewise
-            // `AfterChange` patch, which `BlockChange` bypasses via its early
-            // return).
-            if let Some(LastChange::VisualOp { inserted: ins, .. }) =
-                vim_mut(ed).last_change.as_mut()
-            {
-                *ins = Some(inserted);
-            }
-        }
-        return;
+    if top < bot {
+        replicate_block_text(ed, &inserted, top, bot, col, false, false);
+        let ins_chars = inserted.chars().count();
+        let line_len = buf_line_chars(ed.buffer(), top);
+        let target_col = (col + ins_chars).min(line_len);
+        buf_set_cursor_rc(ed.buffer_mut(), top, target_col);
     }
-    if vim(ed).replaying {
-        return;
+    // Patch the retyped text into the `VisualOp{Change, Block}` entry
+    // recorded at the block-`c` start (mirrors the charwise/linewise
+    // `AfterChange` patch, which `BlockChange` bypasses via its early
+    // return).
+    if let Some(LastChange::VisualOp { inserted: ins, .. }) = vim_mut(ed).last_change.as_mut() {
+        *ins = Some(inserted);
     }
-    // A segment restarted by a cursor move that typed nothing leaves the
-    // change finished at the move in place.
-    if restarted && inserted.is_empty() && backspaces == 0 {
-        return;
+}
+
+fn finish_enter<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    entry: InsertEntry,
+    inserted: String,
+    keys: Option<Vec<hjkl_vim_types::InsertKey>>,
+    count: usize,
+    backspaces: usize,
+) {
+    // Keys the net text cannot stand for: `.` types them again.
+    let needs_key_replay = keys
+        .as_deref()
+        .is_some_and(|keys| keys.iter().copied().any(insert_key_needs_key_replay));
+    if needs_key_replay {
+        vim_mut(ed).last_change = Some(LastChange::InsertKeys {
+            entry,
+            keys: keys.unwrap_or_default(),
+            count,
+        });
+    } else {
+        vim_mut(ed).last_change = Some(LastChange::InsertAt {
+            entry,
+            inserted,
+            count,
+            backspaces,
+        });
     }
-    match session.reason {
-        // Keys the net text cannot stand for: `.` types them again.
-        InsertReason::Enter(entry)
-            if keys.as_ref().is_some_and(|keys| {
-                keys.iter().any(|k| {
-                    matches!(
-                        k,
-                        hjkl_vim_types::InsertKey::CtrlW
-                            | hjkl_vim_types::InsertKey::CtrlU
-                            | hjkl_vim_types::InsertKey::Delete
-                    )
-                })
-            }) =>
-        {
-            vim_mut(ed).last_change = Some(LastChange::InsertKeys {
-                entry,
-                keys: keys.unwrap_or_default(),
-                count: session.count,
-            });
-        }
-        InsertReason::Enter(entry) => {
-            vim_mut(ed).last_change = Some(LastChange::InsertAt {
-                entry,
-                inserted,
-                count: session.count,
-                backspaces,
-            });
-        }
-        InsertReason::Open { above } => {
-            vim_mut(ed).last_change = Some(LastChange::OpenLine {
-                above,
-                inserted,
-                count: session.count,
-            });
-        }
-        InsertReason::AfterChange => {
-            if !vim(ed).replaying {
-                vim_mut(ed).change_insert_keys = has_deletion.then_some(keys).flatten();
-            }
-            if let Some(
-                LastChange::OpMotion { inserted: ins, .. }
-                | LastChange::OpTextObj { inserted: ins, .. }
-                | LastChange::OpMark { inserted: ins, .. }
-                | LastChange::LineOp { inserted: ins, .. }
-                | LastChange::GnOp { inserted: ins, .. }
-                | LastChange::VisualOp { inserted: ins, .. },
-            ) = vim_mut(ed).last_change.as_mut()
-            {
-                *ins = Some(inserted);
-            }
-            // Vim `:h '[` / `:h ']`: on change, `[` = start of the
-            // changed range (stashed before the cut), `]` = the cursor
-            // at Esc time (last inserted char, before the step-back).
-            // When nothing was typed cursor still sits at the change
-            // start, satisfying vim's "both at start" parity for `c<m><Esc>`.
-            if let Some(start) = vim_mut(ed).change_mark_start.take() {
-                let end = ed.cursor();
-                ed.set_mark('[', start);
-                ed.set_mark(']', end);
-            }
-        }
-        InsertReason::DeleteToEol => {
-            // `C` stashed the register it ran with before entering insert; only
-            // the typed text is new here, so carry the register across rather
-            // than rebuilding the change without it.
-            let register = match vim(ed).last_change {
-                Some(LastChange::DeleteToEol { register, .. }) => register,
-                _ => None,
-            };
-            vim_mut(ed).last_change = Some(LastChange::DeleteToEol {
-                inserted: Some(inserted),
-                register,
-            });
-        }
-        InsertReason::ReplayOnly => {}
-        InsertReason::BlockEdge { .. } => unreachable!("handled above"),
-        InsertReason::BlockChange { .. } => unreachable!("handled above"),
-        InsertReason::Replace => {
-            // `R` overstrike: dot-repeat re-overtypes the same text at the
-            // cursor (vim parity — not a delete-to-EOL).
-            vim_mut(ed).last_change = Some(LastChange::ReplaceMode { text: inserted });
+}
+
+fn finish_open<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    above: bool,
+    inserted: String,
+    count: usize,
+) {
+    vim_mut(ed).last_change = Some(LastChange::OpenLine {
+        above,
+        inserted,
+        count,
+    });
+}
+
+fn finish_after_change<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    inserted: String,
+    keys: Option<Vec<hjkl_vim_types::InsertKey>>,
+    has_deletion: bool,
+) {
+    vim_mut(ed).change_insert_keys = has_deletion.then_some(keys).flatten();
+    if let Some(last_change) = vim_mut(ed).last_change.as_mut() {
+        match last_change {
+            LastChange::OpMotion { inserted: ins, .. }
+            | LastChange::OpTextObj { inserted: ins, .. }
+            | LastChange::OpMark { inserted: ins, .. }
+            | LastChange::LineOp { inserted: ins, .. }
+            | LastChange::GnOp { inserted: ins, .. }
+            | LastChange::VisualOp { inserted: ins, .. } => *ins = Some(inserted),
+            LastChange::CharDel { .. }
+            | LastChange::ReplaceChar { .. }
+            | LastChange::ToggleCase { .. }
+            | LastChange::JoinLine { .. }
+            | LastChange::Paste { .. }
+            | LastChange::DeleteToEol { .. }
+            | LastChange::OpenLine { .. }
+            | LastChange::InsertKeys { .. }
+            | LastChange::InsertAt { .. }
+            | LastChange::ReplaceMode { .. }
+            | LastChange::VisualReplace { .. }
+            | LastChange::VisualBlockReplace { .. }
+            | LastChange::VisualBlockInsert { .. } => {}
+            #[cfg(not(hjkl_exhaustive))]
+            _ => {}
         }
     }
+    // Vim `:h '[` / `:h ']`: on change, `[` = start of the
+    // changed range (stashed before the cut), `]` = the cursor
+    // at Esc time (last inserted char, before the step-back).
+    // When nothing was typed cursor still sits at the change
+    // start, satisfying vim's "both at start" parity for `c<m><Esc>`.
+    if let Some(start) = vim_mut(ed).change_mark_start.take() {
+        let end = ed.cursor();
+        ed.set_mark('[', start);
+        ed.set_mark(']', end);
+    }
+}
+
+fn finish_delete_to_eol<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    inserted: String,
+) {
+    // `C` stashed the register it ran with before entering insert; only
+    // the typed text is new here, so carry the register across rather
+    // than rebuilding the change without it.
+    let register = if let Some(LastChange::DeleteToEol { register, .. }) = vim(ed).last_change {
+        register
+    } else {
+        None
+    };
+    vim_mut(ed).last_change = Some(LastChange::DeleteToEol {
+        inserted: Some(inserted),
+        register,
+    });
+}
+
+fn finish_replace<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    inserted: String,
+) {
+    // `R` overstrike: dot-repeat re-overtypes the same text at the
+    // cursor (vim parity — not a delete-to-EOL).
+    vim_mut(ed).last_change = Some(LastChange::ReplaceMode { text: inserted });
 }
 /// Open an [`InsertSession`] and switch to Insert WITHOUT pushing an undo
 /// snapshot — for callers that already pushed one before mutating the buffer
