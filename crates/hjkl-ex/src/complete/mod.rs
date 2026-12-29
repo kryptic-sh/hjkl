@@ -384,7 +384,29 @@ pub fn complete_arg(
         // Caret still in command-name territory.
         return Completions::empty(caret);
     }
-    // Find the token under the caret. Two rules:
+    let token_start = arg_token_start(line, arg_start, caret, arg_kind);
+    let prefix = &line[token_start..caret];
+
+    match arg_kind {
+        // `ExCommand` (inner-command args) is handled entirely in [`complete`]
+        // before this dispatch; it never reaches `complete_arg`.
+        ArgKind::None | ArgKind::Raw | ArgKind::ExCommand => Completions::empty(caret),
+        ArgKind::Path => complete_path_arg(prefix, token_start, caret, sources.cwd),
+        ArgKind::Directory => complete_directory_arg(prefix, token_start, caret, sources.cwd),
+        ArgKind::Enum => complete_enum_arg(prefix, token_start, caret, sources.enum_choices),
+        ArgKind::Setting => complete_setting_arg(prefix, token_start, caret, sources.settings),
+        ArgKind::View => complete_view_arg(prefix, token_start, caret, sources.buffers),
+        ArgKind::Register => complete_register_arg(prefix, token_start, caret, sources.registers),
+        ArgKind::Mark => complete_mark_arg(prefix, token_start, caret, sources.marks),
+        ArgKind::Colorscheme => {
+            complete_colorscheme_arg(prefix, token_start, caret, sources.colorschemes)
+        }
+    }
+}
+
+/// Find the byte offset where the argument token under `caret` begins.
+fn arg_token_start(line: &str, arg_start: usize, caret: usize, arg_kind: ArgKind) -> usize {
+    // Two rules:
     //
     // - `ArgKind::Path` / `ArgKind::Directory`: every file command consumes the
     //   ENTIRE trimmed argument as ONE verbatim path — `:e`/`:w`/`:r`/`:saveas`/`:file`
@@ -400,155 +422,210 @@ pub fn complete_arg(
     // - Everything else (settings, buffers, registers, …): a single
     //   whitespace-delimited word — walk back from the caret to the previous
     //   whitespace.
-    let token_start = if matches!(arg_kind, ArgKind::Path | ArgKind::Directory) {
-        let lead_ws = line[arg_start..caret]
-            .find(|c: char| !c.is_whitespace())
-            .unwrap_or(caret - arg_start);
-        arg_start + lead_ws
-    } else {
-        let slice = &line[arg_start..caret];
-        let token_offset = slice
-            .rfind(|c: char| c.is_whitespace())
-            .map_or(0, |i| i + 1);
-        arg_start + token_offset
-    };
-    let prefix = &line[token_start..caret];
+    match arg_kind {
+        ArgKind::Path | ArgKind::Directory => {
+            let lead_ws = line[arg_start..caret]
+                .find(|c: char| !c.is_whitespace())
+                .unwrap_or(caret - arg_start);
+            arg_start + lead_ws
+        }
+        ArgKind::None
+        | ArgKind::Raw
+        | ArgKind::ExCommand
+        | ArgKind::View
+        | ArgKind::Setting
+        | ArgKind::Register
+        | ArgKind::Mark
+        | ArgKind::Colorscheme
+        | ArgKind::Enum => {
+            let slice = &line[arg_start..caret];
+            let token_offset = slice
+                .rfind(|c: char| c.is_whitespace())
+                .map_or(0, |i| i + 1);
+            arg_start + token_offset
+        }
+    }
+}
 
-    let (candidates, kind) = match arg_kind {
-        // `ExCommand` (inner-command args) is handled entirely in [`complete`]
-        // before this dispatch; it never reaches `complete_arg`.
-        ArgKind::None | ArgKind::Raw | ArgKind::ExCommand => {
-            return Completions::empty(caret);
-        }
-        ArgKind::Path => {
-            let Some(cwd) = sources.cwd else {
-                return Completions::empty(caret);
-            };
-            (
-                complete_path_entries(prefix, cwd, false),
-                CompletionKind::Path,
-            )
-        }
-        ArgKind::Directory => {
-            let Some(cwd) = sources.cwd else {
-                return Completions::empty(caret);
-            };
-            (
-                complete_path_entries(prefix, cwd, true),
-                CompletionKind::Path,
-            )
-        }
-        ArgKind::Enum => {
-            let mut c: Vec<String> = sources
-                .enum_choices
-                .iter()
-                .filter(|v| v.starts_with(prefix))
-                .map(|v| v.to_string())
-                .collect();
-            c.sort();
-            c.dedup();
-            (c, CompletionKind::Choice)
-        }
-        ArgKind::Setting => {
-            if let Some(eq) = prefix.find('=') {
-                // `name=value` — complete VALUES for the option, scoping the
-                // replace range to ONLY the value token (after the `=`) so
-                // accepting inserts the value, not the whole `name=`.
-                let name = &prefix[..eq];
-                let value_prefix = &prefix[eq + 1..];
-                let value_start = token_start + eq + 1;
-                let mut c: Vec<String> = crate::setting_value_candidates(name)
-                    .into_iter()
-                    .filter(|v| v.starts_with(value_prefix))
-                    .map(|v| v.to_string())
-                    .collect();
-                c.sort();
-                c.dedup();
-                return Completions {
-                    replace_range: value_start..caret,
-                    candidates: c,
-                    kind: CompletionKind::SettingValue,
-                };
-            }
-            if let Some(rest) = prefix
-                .strip_prefix("no")
-                .or_else(|| prefix.strip_prefix("inv"))
-            {
-                // `no…` / `inv…` — offer the boolean option names carrying the
-                // typed `no`/`inv` prefix (vim's `:set no<Tab>` behaviour).
-                let toggle = &prefix[..prefix.len() - rest.len()]; // "no" or "inv"
-                let mut c: Vec<String> = crate::boolean_setting_names()
-                    .into_iter()
-                    .map(|n| format!("{toggle}{n}"))
-                    .filter(|n| n.starts_with(prefix))
-                    .collect();
-                c.sort();
-                c.dedup();
-                (c, CompletionKind::Setting)
-            } else {
-                // Bare option-name completion (unchanged).
-                let mut c: Vec<String> = sources
-                    .settings
-                    .iter()
-                    .filter(|s| s.starts_with(prefix))
-                    .cloned()
-                    .collect();
-                c.sort();
-                c.dedup();
-                (c, CompletionKind::Setting)
-            }
-        }
-        ArgKind::View => {
-            let mut c: Vec<String> = sources
-                .buffers
-                .iter()
-                .filter(|s| s.starts_with(prefix))
-                .cloned()
-                .collect();
-            c.sort();
-            c.dedup();
-            (c, CompletionKind::View)
-        }
-        ArgKind::Register => {
-            let mut c: Vec<String> = sources
-                .registers
-                .iter()
-                .filter(|s| s.starts_with(prefix))
-                .cloned()
-                .collect();
-            c.sort();
-            c.dedup();
-            (c, CompletionKind::Register)
-        }
-        ArgKind::Mark => {
-            let mut c: Vec<String> = sources
-                .marks
-                .iter()
-                .filter(|s| s.starts_with(prefix))
-                .cloned()
-                .collect();
-            c.sort();
-            c.dedup();
-            (c, CompletionKind::Mark)
-        }
-        ArgKind::Colorscheme => {
-            let mut c: Vec<String> = sources
-                .colorschemes
-                .iter()
-                .filter(|s| s.starts_with(prefix))
-                .cloned()
-                .collect();
-            c.sort();
-            c.dedup();
-            (c, CompletionKind::Colorscheme)
-        }
-    };
-
+fn complete_prefix_candidates(
+    items: &[String],
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    kind: CompletionKind,
+) -> Completions {
+    let mut c: Vec<String> = items
+        .iter()
+        .filter(|s| s.starts_with(prefix))
+        .cloned()
+        .collect();
+    c.sort();
+    c.dedup();
     Completions {
         replace_range: token_start..caret,
-        candidates,
+        candidates: c,
         kind,
     }
+}
+
+fn complete_path_entries_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    cwd: Option<&std::path::Path>,
+    dirs_only: bool,
+) -> Completions {
+    let Some(cwd) = cwd else {
+        return Completions::empty(caret);
+    };
+    Completions {
+        replace_range: token_start..caret,
+        candidates: complete_path_entries(prefix, cwd, dirs_only),
+        kind: CompletionKind::Path,
+    }
+}
+
+fn complete_path_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    cwd: Option<&std::path::Path>,
+) -> Completions {
+    complete_path_entries_arg(prefix, token_start, caret, cwd, false)
+}
+
+fn complete_directory_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    cwd: Option<&std::path::Path>,
+) -> Completions {
+    complete_path_entries_arg(prefix, token_start, caret, cwd, true)
+}
+
+fn complete_enum_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    enum_choices: &[&str],
+) -> Completions {
+    let mut c: Vec<String> = enum_choices
+        .iter()
+        .filter(|v| v.starts_with(prefix))
+        .map(|v| v.to_string())
+        .collect();
+    c.sort();
+    c.dedup();
+    Completions {
+        replace_range: token_start..caret,
+        candidates: c,
+        kind: CompletionKind::Choice,
+    }
+}
+
+fn complete_setting_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    settings: &[String],
+) -> Completions {
+    if let Some(eq) = prefix.find('=') {
+        // `name=value` — complete VALUES for the option, scoping the
+        // replace range to ONLY the value token (after the `=`) so
+        // accepting inserts the value, not the whole `name=`.
+        let name = &prefix[..eq];
+        let value_prefix = &prefix[eq + 1..];
+        let value_start = token_start + eq + 1;
+        let mut c: Vec<String> = crate::setting_value_candidates(name)
+            .into_iter()
+            .filter(|v| v.starts_with(value_prefix))
+            .map(|v| v.to_string())
+            .collect();
+        c.sort();
+        c.dedup();
+        return Completions {
+            replace_range: value_start..caret,
+            candidates: c,
+            kind: CompletionKind::SettingValue,
+        };
+    }
+    if let Some(rest) = prefix
+        .strip_prefix("no")
+        .or_else(|| prefix.strip_prefix("inv"))
+    {
+        // `no…` / `inv…` — offer the boolean option names carrying the
+        // typed `no`/`inv` prefix (vim's `:set no<Tab>` behaviour).
+        let toggle = &prefix[..prefix.len() - rest.len()]; // "no" or "inv"
+        let mut c: Vec<String> = crate::boolean_setting_names()
+            .into_iter()
+            .map(|n| format!("{toggle}{n}"))
+            .filter(|n| n.starts_with(prefix))
+            .collect();
+        c.sort();
+        c.dedup();
+        Completions {
+            replace_range: token_start..caret,
+            candidates: c,
+            kind: CompletionKind::Setting,
+        }
+    } else {
+        // Bare option-name completion (unchanged).
+        complete_prefix_candidates(
+            settings,
+            prefix,
+            token_start,
+            caret,
+            CompletionKind::Setting,
+        )
+    }
+}
+
+fn complete_view_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    buffers: &[String],
+) -> Completions {
+    complete_prefix_candidates(buffers, prefix, token_start, caret, CompletionKind::View)
+}
+
+fn complete_register_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    registers: &[String],
+) -> Completions {
+    complete_prefix_candidates(
+        registers,
+        prefix,
+        token_start,
+        caret,
+        CompletionKind::Register,
+    )
+}
+
+fn complete_mark_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    marks: &[String],
+) -> Completions {
+    complete_prefix_candidates(marks, prefix, token_start, caret, CompletionKind::Mark)
+}
+
+fn complete_colorscheme_arg(
+    prefix: &str,
+    token_start: usize,
+    caret: usize,
+    colorschemes: &[String],
+) -> Completions {
+    complete_prefix_candidates(
+        colorschemes,
+        prefix,
+        token_start,
+        caret,
+        CompletionKind::Colorscheme,
+    )
 }
 
 /// For `:global`/`:g`/`:vglobal`/`:v`, find the byte offset in `line` where the
