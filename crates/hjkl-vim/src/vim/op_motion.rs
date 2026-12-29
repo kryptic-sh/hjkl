@@ -943,139 +943,17 @@ fn operator_over_range_body<H: hjkl_engine::types::Host>(
     }
 
     match op {
-        Operator::Yank => {
-            let text = read_vim_range(ed, top, bot, kind);
-            if !text.is_empty() {
-                ed.record_yank_to_host(text.clone());
-                let target = vim_mut(ed).pending_register.take();
-                ed.record_yank(text, matches!(kind, RangeKind::Linewise), target);
-            }
-            // Vim `:h '[` / `:h ']`: after a yank `[` = first yanked char,
-            // `]` = last yanked char. Mode-aware: linewise snaps to line
-            // edges; charwise uses the actual inclusive endpoint.
-            let rbr = match kind {
-                RangeKind::Linewise => {
-                    let last_col = buf_line_chars(ed.buffer(), bot.0).saturating_sub(1);
-                    (bot.0, last_col)
-                }
-                RangeKind::Inclusive => (bot.0, bot.1),
-                RangeKind::Exclusive => (bot.0, bot.1.saturating_sub(1)),
-            };
-            ed.set_mark('[', top);
-            ed.set_mark(']', rbr);
-            buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
-        }
-        Operator::Delete => {
-            // vim saves the undo state with the cursor already at the range's
-            // start, which is where `u` puts it back: `d2k` then `u` lands on
-            // the top row, not the row the delete was typed on.
-            buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
-            ed.push_undo();
-            // Linewise deletes must not land the cursor on `top.0` when that
-            // row no longer exists after the cut (or is now the trailing
-            // phantom row) — mirrors the clamp in linewise.rs's `dd` path
-            // (H2), which `run_operator_over_range` (reached by
-            // motion-driven deletes like `dG`/`dj`) was missing. Capture
-            // `total`/`deleted_through_last` before the cut since the row
-            // count changes underneath it. `total` includes ropey's phantom
-            // trailing row, so `deleted_through_last` only fires when the
-            // buffer has no trailing newline (no phantom row to absorb the
-            // boundary) — the far more common "reaches the last content
-            // line" case is instead caught by the phantom-row pullback
-            // below, which must run unconditionally, not just when this
-            // flag is set.
-            let total = buf_row_count(ed.buffer());
-            let deleted_through_last = matches!(kind, RangeKind::Linewise) && bot.0 + 1 >= total;
-            cut_vim_range(ed, top, bot, kind);
-            // After a charwise / inclusive delete the buffer cursor is
-            // placed at `start` by the edit path. In Normal mode the
-            // cursor max col is `line_len - 1`; clamp it here so e.g.
-            // `d$` doesn't leave the cursor one past the new line end.
-            if !matches!(kind, RangeKind::Linewise) {
-                clamp_cursor_to_normal_mode(ed);
-            } else {
-                land_after_linewise_delete(ed, top.0, deleted_through_last);
-            }
-            vim_mut(ed).mode = Mode::Normal;
-            // Vim `:h '[` / `:h ']`: after a delete both marks park at
-            // the cursor position where the deletion collapsed (the join
-            // point). Set after the cut and clamp so the position is final.
-            let pos = ed.cursor();
-            ed.set_mark('[', pos);
-            ed.set_mark(']', pos);
-        }
-        Operator::Change => {
-            // Vim `:h '[`: `[` is set to the start of the changed range
-            // before the cut. `]` is deferred to insert-exit (AfterChange
-            // path in finish_insert_session) where the cursor sits on the
-            // last inserted char.
-            if matches!(kind, RangeKind::Linewise) {
-                // Linewise change (`cj`/`ck`/`cip`/`cap`/…): preserve the
-                // first line's indent and leave exactly one row open for
-                // insert. The helper handles push_undo + insert entry.
-                change_linewise_rows(ed, top.0, bot.0, top.1);
-            } else {
-                // Charwise change: cut the range and enter insert. The undo
-                // step saves the range's start, so `u` returns there even when
-                // a closed fold moved it before the cursor (`zfjcl`).
-                vim_mut(ed).change_mark_start = Some(top);
-                buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
-                ed.push_undo();
-                cut_vim_range(ed, top, bot, kind);
-                begin_insert_noundo(ed, 1, InsertReason::AfterChange);
-            }
-        }
+        Operator::Yank => yank_operator_range(ed, top, bot, kind),
+        Operator::Delete => delete_operator_range(ed, top, bot, kind),
+        Operator::Change => change_operator_range(ed, top, bot, kind),
         Operator::Uppercase | Operator::Lowercase | Operator::ToggleCase | Operator::Rot13 => {
             apply_case_op_to_selection(ed, op, top, bot, kind);
         }
-        Operator::Indent | Operator::Outdent => {
-            // Indent / outdent are always linewise even when triggered
-            // by a char-wise motion (e.g. `>w` indents the whole line).
-            ed.push_undo();
-            if op == Operator::Indent {
-                indent_rows(ed, top.0, bot.0, 1);
-            } else {
-                outdent_rows(ed, top.0, bot.0, 1);
-            }
-            vim_mut(ed).mode = Mode::Normal;
-        }
-        Operator::Fold => {
-            // Always linewise — fold the spanned rows regardless of the
-            // motion's natural kind. Cursor lands on `top.0` to mirror
-            // the visual `zf` path.
-            if bot.0 >= top.0 {
-                ed.apply_fold_op(hjkl_engine::types::FoldOp::Add {
-                    start_row: top.0,
-                    end_row: bot.0,
-                    closed: true,
-                });
-            }
-            buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
-            vim_mut(ed).mode = Mode::Normal;
-        }
-        Operator::Reflow => {
-            ed.push_undo();
-            reflow_rows(ed, top.0, bot.0);
-            vim_mut(ed).mode = Mode::Normal;
-        }
-        Operator::ReflowKeepCursor => {
-            // `gw{motion}` — reflow like `gq` but restore the cursor to the
-            // character it was on before the reflow (vim's gw behaviour).
-            let saved = ed.cursor();
-            ed.push_undo();
-            let (before, after, opts) = reflow_rows_keep_cursor(ed, top.0, bot.0);
-            let (new_row, new_col) =
-                reflow_keep_cursor(top.0, saved.0, saved.1, &before, &after, opts);
-            buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
-            remember_cursor_column(ed);
-            vim_mut(ed).mode = Mode::Normal;
-        }
-        Operator::AutoIndent => {
-            // Always linewise — like Indent/Outdent.
-            ed.push_undo();
-            auto_indent_rows(ed, top.0, bot.0);
-            vim_mut(ed).mode = Mode::Normal;
-        }
+        Operator::Indent | Operator::Outdent => indent_operator_range(ed, op, top.0, bot.0),
+        Operator::Fold => fold_operator_range(ed, top, bot.0),
+        Operator::Reflow => reflow_operator_range(ed, top.0, bot.0),
+        Operator::ReflowKeepCursor => reflow_keep_cursor_operator_range(ed, top.0, bot.0),
+        Operator::AutoIndent => auto_indent_operator_range(ed, top.0, bot.0),
         Operator::Filter => {
             // Filter is not dispatched through run_operator_over_range.
             // The app calls Editor::filter_range directly with a command string.
@@ -1087,6 +965,179 @@ fn operator_over_range_body<H: hjkl_engine::types::Host>(
             // Reaching this arm is a caller mistake — silently no-op.
         }
     }
+}
+
+fn yank_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: (usize, usize),
+    bot: (usize, usize),
+    kind: RangeKind,
+) {
+    let text = read_vim_range(ed, top, bot, kind);
+    if !text.is_empty() {
+        ed.record_yank_to_host(text.clone());
+        let target = vim_mut(ed).pending_register.take();
+        ed.record_yank(text, matches!(kind, RangeKind::Linewise), target);
+    }
+    // Vim `:h '[` / `:h ']`: after a yank `[` = first yanked char,
+    // `]` = last yanked char. Mode-aware: linewise snaps to line
+    // edges; charwise uses the actual inclusive endpoint.
+    let rbr = match kind {
+        RangeKind::Linewise => {
+            let last_col = buf_line_chars(ed.buffer(), bot.0).saturating_sub(1);
+            (bot.0, last_col)
+        }
+        RangeKind::Inclusive => (bot.0, bot.1),
+        RangeKind::Exclusive => (bot.0, bot.1.saturating_sub(1)),
+    };
+    ed.set_mark('[', top);
+    ed.set_mark(']', rbr);
+    buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
+}
+
+fn delete_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: (usize, usize),
+    bot: (usize, usize),
+    kind: RangeKind,
+) {
+    // vim saves the undo state with the cursor already at the range's
+    // start, which is where `u` puts it back: `d2k` then `u` lands on
+    // the top row, not the row the delete was typed on.
+    buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
+    ed.push_undo();
+    // Linewise deletes must not land the cursor on `top.0` when that
+    // row no longer exists after the cut (or is now the trailing
+    // phantom row) — mirrors the clamp in linewise.rs's `dd` path
+    // (H2), which `run_operator_over_range` (reached by
+    // motion-driven deletes like `dG`/`dj`) was missing. Capture
+    // `total`/`deleted_through_last` before the cut since the row
+    // count changes underneath it. `total` includes ropey's phantom
+    // trailing row, so `deleted_through_last` only fires when the
+    // buffer has no trailing newline (no phantom row to absorb the
+    // boundary) — the far more common "reaches the last content
+    // line" case is instead caught by the phantom-row pullback
+    // below, which must run unconditionally, not just when this
+    // flag is set.
+    let total = buf_row_count(ed.buffer());
+    let deleted_through_last = matches!(kind, RangeKind::Linewise) && bot.0 + 1 >= total;
+    cut_vim_range(ed, top, bot, kind);
+    // After a charwise / inclusive delete the buffer cursor is
+    // placed at `start` by the edit path. In Normal mode the
+    // cursor max col is `line_len - 1`; clamp it here so e.g.
+    // `d$` doesn't leave the cursor one past the new line end.
+    if !matches!(kind, RangeKind::Linewise) {
+        clamp_cursor_to_normal_mode(ed);
+    } else {
+        land_after_linewise_delete(ed, top.0, deleted_through_last);
+    }
+    vim_mut(ed).mode = Mode::Normal;
+    // Vim `:h '[` / `:h ']`: after a delete both marks park at
+    // the cursor position where the deletion collapsed (the join
+    // point). Set after the cut and clamp so the position is final.
+    let pos = ed.cursor();
+    ed.set_mark('[', pos);
+    ed.set_mark(']', pos);
+}
+
+fn change_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: (usize, usize),
+    bot: (usize, usize),
+    kind: RangeKind,
+) {
+    // Vim `:h '[`: `[` is set to the start of the changed range
+    // before the cut. `]` is deferred to insert-exit (AfterChange
+    // path in finish_insert_session) where the cursor sits on the
+    // last inserted char.
+    if matches!(kind, RangeKind::Linewise) {
+        // Linewise change (`cj`/`ck`/`cip`/`cap`/…): preserve the
+        // first line's indent and leave exactly one row open for
+        // insert. The helper handles push_undo + insert entry.
+        change_linewise_rows(ed, top.0, bot.0, top.1);
+    } else {
+        // Charwise change: cut the range and enter insert. The undo
+        // step saves the range's start, so `u` returns there even when
+        // a closed fold moved it before the cursor (`zfjcl`).
+        vim_mut(ed).change_mark_start = Some(top);
+        buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
+        ed.push_undo();
+        cut_vim_range(ed, top, bot, kind);
+        begin_insert_noundo(ed, 1, InsertReason::AfterChange);
+    }
+}
+
+fn indent_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top_row: usize,
+    bot_row: usize,
+) {
+    // Indent / outdent are always linewise even when triggered
+    // by a char-wise motion (e.g. `>w` indents the whole line).
+    ed.push_undo();
+    if op == Operator::Indent {
+        indent_rows(ed, top_row, bot_row, 1);
+    } else {
+        outdent_rows(ed, top_row, bot_row, 1);
+    }
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn fold_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: (usize, usize),
+    bot_row: usize,
+) {
+    // Always linewise — fold the spanned rows regardless of the
+    // motion's natural kind. Cursor lands on `top.0` to mirror
+    // the visual `zf` path.
+    if bot_row >= top.0 {
+        ed.apply_fold_op(hjkl_engine::types::FoldOp::Add {
+            start_row: top.0,
+            end_row: bot_row,
+            closed: true,
+        });
+    }
+    buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn reflow_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top_row: usize,
+    bot_row: usize,
+) {
+    ed.push_undo();
+    reflow_rows(ed, top_row, bot_row);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn reflow_keep_cursor_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top_row: usize,
+    bot_row: usize,
+) {
+    // `gw{motion}` — reflow like `gq` but restore the cursor to the
+    // character it was on before the reflow (vim's gw behaviour).
+    let saved = ed.cursor();
+    ed.push_undo();
+    let (before, after, opts) = reflow_rows_keep_cursor(ed, top_row, bot_row);
+    let (new_row, new_col) = reflow_keep_cursor(top_row, saved.0, saved.1, &before, &after, opts);
+    buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
+    remember_cursor_column(ed);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn auto_indent_operator_range<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top_row: usize,
+    bot_row: usize,
+) {
+    // Always linewise — like Indent/Outdent.
+    ed.push_undo();
+    auto_indent_rows(ed, top_row, bot_row);
+    vim_mut(ed).mode = Mode::Normal;
 }
 
 #[cfg(test)]
