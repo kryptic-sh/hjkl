@@ -112,6 +112,21 @@ impl Default for BufferClient {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ViewportWindow {
+    dirty_gen: u64,
+    row_count: usize,
+    top: usize,
+    end: usize,
+}
+
+struct SpanWalkConfig<'a> {
+    theme: &'a dyn Theme,
+    directory: &'a Arc<LanguageDirectory>,
+    colorizer_enabled: bool,
+    rainbow_brackets_enabled: bool,
+}
+
 impl BufferClient {
     fn invalidate_cache(&mut self) {
         self.cache_dirty_gen = None;
@@ -120,6 +135,195 @@ impl BufferClient {
         self.cache_row_starts = None;
         self.parsed_dirty_gen = None;
         self.cache_signs = None;
+    }
+
+    /// Validate buffer/viewport bounds and invalidate stale caches when
+    /// `dirty_gen` has advanced.
+    fn check_viewport_cache(
+        &mut self,
+        buffer: &impl Query,
+        viewport_top: usize,
+        viewport_height: usize,
+    ) -> Option<ViewportWindow> {
+        if !self.has_language {
+            return None;
+        }
+        let dirty_gen = buffer.dirty_gen();
+        let row_count = buffer.line_count() as usize;
+        if row_count == 0 || viewport_height == 0 {
+            return None;
+        }
+
+        let top = viewport_top.min(row_count);
+        let end = (top + viewport_height).min(row_count);
+        if end <= top {
+            return None;
+        }
+
+        // Single dirty_gen invalidation point.
+        if self.cache_dirty_gen != Some(dirty_gen) {
+            self.invalidate_cache();
+        }
+
+        Some(ViewportWindow {
+            dirty_gen,
+            row_count,
+            top,
+            end,
+        })
+    }
+
+    /// Get or build `row_starts`, cached per `dirty_gen`.
+    fn cached_row_starts(
+        &mut self,
+        rope: &ropey::Rope,
+        dirty_gen: u64,
+        row_count: usize,
+    ) -> Arc<Vec<usize>> {
+        if let Some((g, cached)) = &self.cache_row_starts
+            && *g == dirty_gen
+        {
+            return Arc::clone(cached);
+        }
+        let arc = Arc::new(row_starts(rope, row_count));
+        self.cache_row_starts = Some((dirty_gen, Arc::clone(&arc)));
+        arc
+    }
+
+    /// Reparse only when needed, returning `None` if no highlighter or parsed
+    /// tree is available.
+    fn reparse_rope(&mut self, rope: &ropey::Rope, dirty_gen: u64) -> Option<()> {
+        // Use rope-streaming parse to avoid passing the full bytes slice into
+        // the parser (tree-sitter reads chunk-by-chunk via the closure; no
+        // contiguous copy required for the parse step).
+        let needs_reparse = self.parsed_dirty_gen != Some(dirty_gen);
+        let highlighter = self.highlighter.as_mut()?;
+        if highlighter.tree().is_none() {
+            highlighter.parse_initial_rope(rope);
+            if highlighter.tree().is_some() {
+                self.parsed_dirty_gen = Some(dirty_gen);
+            }
+        } else if needs_reparse {
+            // No-diff incremental: we discard the changed-byte ranges
+            // (cache is keyed by dirty_gen + viewport, not by edit
+            // ranges). Computing `old.changed_ranges(&new)` walks both
+            // trees and was ~54 % of per-keystroke CPU on a 1.86 M-line
+            // file.
+            let ok = highlighter.parse_incremental_rope(rope);
+            if ok && highlighter.tree().is_some() {
+                self.parsed_dirty_gen = Some(dirty_gen);
+            }
+        }
+
+        // If still no tree (parse failed), give up.
+        highlighter.tree()?;
+        Some(())
+    }
+
+    /// Extend the cached span table to cover `[vp.top, vp.end)`.
+    fn extend_span_cache(
+        &mut self,
+        rope: &ropey::Rope,
+        row_starts: &[usize],
+        vp: ViewportWindow,
+        cfg: &SpanWalkConfig<'_>,
+    ) -> Option<()> {
+        let highlighter = self.highlighter.as_mut()?;
+        if self.cache_rows.is_empty() {
+            // Case A: empty cache — walk full range.
+            self.cache_spans = walk_rows(
+                highlighter,
+                rope,
+                row_starts,
+                vp.row_count,
+                vp.top,
+                vp.end,
+                cfg.theme,
+                cfg.directory,
+                cfg.colorizer_enabled,
+                cfg.rainbow_brackets_enabled,
+            );
+            self.cache_rows = vp.top..vp.end;
+            self.cache_dirty_gen = Some(vp.dirty_gen);
+        } else {
+            let cache_covers_overlap =
+                vp.top < self.cache_rows.end && vp.end > self.cache_rows.start;
+            if !cache_covers_overlap {
+                // Disjoint — just rebuild the whole viewport.
+                self.cache_spans = walk_rows(
+                    highlighter,
+                    rope,
+                    row_starts,
+                    vp.row_count,
+                    vp.top,
+                    vp.end,
+                    cfg.theme,
+                    cfg.directory,
+                    cfg.colorizer_enabled,
+                    cfg.rainbow_brackets_enabled,
+                );
+                self.cache_rows = vp.top..vp.end;
+            } else {
+                // Case B: extend prefix if needed.
+                if vp.top < self.cache_rows.start {
+                    let new_rows = walk_rows(
+                        highlighter,
+                        rope,
+                        row_starts,
+                        vp.row_count,
+                        vp.top,
+                        self.cache_rows.start,
+                        cfg.theme,
+                        cfg.directory,
+                        cfg.colorizer_enabled,
+                        cfg.rainbow_brackets_enabled,
+                    );
+                    let mut combined = new_rows;
+                    combined.append(&mut self.cache_spans);
+                    self.cache_spans = combined;
+                    self.cache_rows.start = vp.top;
+                }
+                // Case C: extend suffix if needed.
+                if vp.end > self.cache_rows.end {
+                    let new_rows = walk_rows(
+                        highlighter,
+                        rope,
+                        row_starts,
+                        vp.row_count,
+                        self.cache_rows.end,
+                        vp.end,
+                        cfg.theme,
+                        cfg.directory,
+                        cfg.colorizer_enabled,
+                        cfg.rainbow_brackets_enabled,
+                    );
+                    self.cache_spans.extend(new_rows);
+                    self.cache_rows.end = vp.end;
+                }
+            }
+            self.cache_dirty_gen = Some(vp.dirty_gen);
+        }
+        Some(())
+    }
+
+    /// Get or build diagnostic signs, cached per `(dirty_gen, vp.top, vp.end)`.
+    fn cached_signs(
+        &mut self,
+        rope: &ropey::Rope,
+        row_starts: &[usize],
+        vp: ViewportWindow,
+    ) -> Option<Vec<DiagSign>> {
+        if let Some((g, t, e, cached)) = &self.cache_signs
+            && *g == vp.dirty_gen
+            && *t == vp.top
+            && *e == vp.end
+        {
+            return Some(cached.clone());
+        }
+        let highlighter = self.highlighter.as_mut()?;
+        let signs = collect_diag_signs_range(highlighter, rope, row_starts, vp.top, vp.end);
+        self.cache_signs = Some((vp.dirty_gen, vp.top, vp.end, signs.clone()));
+        Some(signs)
     }
 }
 
@@ -561,192 +765,46 @@ impl SyntaxLayer {
         viewport_height: usize,
     ) -> Option<RenderOutputRef<'_>> {
         let client = self.clients.get_mut(&id)?;
-        if !client.has_language {
-            return None;
-        }
-        let dg = buffer.dirty_gen();
-        let row_count = buffer.line_count() as usize;
-        if row_count == 0 || viewport_height == 0 {
-            return None;
-        }
-
-        let vp_top = viewport_top.min(row_count);
-        let vp_end = (vp_top + viewport_height).min(row_count);
-        if vp_end <= vp_top {
-            return None;
-        }
-
-        // Single dirty_gen invalidation point.
-        if client.cache_dirty_gen != Some(dg) {
-            client.invalidate_cache();
-        }
+        let vp = client.check_viewport_cache(buffer, viewport_top, viewport_height)?;
 
         // Get a rope snapshot — O(1) Arc-clone from hjkl_buffer::View.
         // All downstream consumers (parse, highlight, row_starts, diag signs)
         // now read directly from the rope: no full-document String allocation.
         let rope = buffer.rope();
+        let row_starts = client.cached_row_starts(&rope, vp.dirty_gen, vp.row_count);
+        client.reparse_rope(&rope, vp.dirty_gen)?;
 
-        // Get or build row_starts, cached per dirty_gen.
-        let row_starts: Arc<Vec<usize>> = if client
-            .cache_row_starts
-            .as_ref()
-            .is_some_and(|(g, _)| *g == dg)
-        {
-            Arc::clone(&client.cache_row_starts.as_ref().unwrap().1)
-        } else {
-            let arc = Arc::new(row_starts(&rope, row_count));
-            client.cache_row_starts = Some((dg, Arc::clone(&arc)));
-            arc
-        };
-
-        // Reparse only when needed. Use rope-streaming parse to avoid passing
-        // the full bytes slice into the parser (tree-sitter reads chunk-by-chunk
-        // via the closure; no contiguous copy required for the parse step).
-        let needs_reparse = client.parsed_dirty_gen != Some(dg);
-        {
-            let highlighter = client.highlighter.as_mut()?;
-            if highlighter.tree().is_none() {
-                highlighter.parse_initial_rope(&rope);
-                if highlighter.tree().is_some() {
-                    client.parsed_dirty_gen = Some(dg);
-                }
-            } else if needs_reparse {
-                // No-diff incremental: we discard the changed-byte ranges
-                // (cache is keyed by dirty_gen + viewport, not by edit
-                // ranges). Computing `old.changed_ranges(&new)` walks both
-                // trees and was ~54 % of per-keystroke CPU on a 1.86 M-line
-                // file.
-                let ok = highlighter.parse_incremental_rope(&rope);
-                if ok && highlighter.tree().is_some() {
-                    client.parsed_dirty_gen = Some(dg);
-                }
-            }
-        }
-
-        // Compute colorizer gate before re-borrowing client mutably.
+        // Compute colorizer gate.
         // Effective = global flag AND current language is in the allowlist.
-        let colorizer_enabled = {
-            let c = self.clients.get(&id)?;
-            let lang_name = c.current_lang.as_ref().map_or("", |g| g.name());
-            self.colorizer
-                && (self.colorizer_filetypes.is_empty()
-                    || self.colorizer_filetypes.iter().any(|ft| ft == lang_name))
+        let lang_name = client.current_lang.as_ref().map_or("", |g| g.name());
+        let colorizer_enabled = self.colorizer
+            && (self.colorizer_filetypes.is_empty()
+                || self.colorizer_filetypes.iter().any(|ft| ft == lang_name));
+        let cfg = SpanWalkConfig {
+            theme: self.theme.as_ref(),
+            directory: &self.directory,
+            colorizer_enabled,
+            rainbow_brackets_enabled: self.rainbow_brackets,
         };
-        let rainbow_brackets_enabled = self.rainbow_brackets;
 
-        // Re-borrow after parse.
-        let client = self.clients.get_mut(&id)?;
-        let highlighter = client.highlighter.as_mut()?;
-
-        // If still no tree (parse failed), give up.
-        highlighter.tree()?;
-
-        let theme = self.theme.as_ref();
-        let directory = Arc::clone(&self.directory);
-
-        // Extend cache to cover [vp_top, vp_end).
-        if client.cache_rows.is_empty() {
-            // Case A: empty cache — walk full range.
-            client.cache_spans = walk_rows(
-                highlighter,
-                &rope,
-                &row_starts,
-                row_count,
-                vp_top,
-                vp_end,
-                theme,
-                &directory,
-                colorizer_enabled,
-                rainbow_brackets_enabled,
-            );
-            client.cache_rows = vp_top..vp_end;
-            client.cache_dirty_gen = Some(dg);
-        } else {
-            let cache_covers_overlap =
-                vp_top < client.cache_rows.end && vp_end > client.cache_rows.start;
-            if !cache_covers_overlap {
-                // Disjoint — just rebuild the whole viewport.
-                client.cache_spans = walk_rows(
-                    highlighter,
-                    &rope,
-                    &row_starts,
-                    row_count,
-                    vp_top,
-                    vp_end,
-                    theme,
-                    &directory,
-                    colorizer_enabled,
-                    rainbow_brackets_enabled,
-                );
-                client.cache_rows = vp_top..vp_end;
-            } else {
-                // Case B: extend prefix if needed.
-                if vp_top < client.cache_rows.start {
-                    let new_rows = walk_rows(
-                        highlighter,
-                        &rope,
-                        &row_starts,
-                        row_count,
-                        vp_top,
-                        client.cache_rows.start,
-                        theme,
-                        &directory,
-                        colorizer_enabled,
-                        rainbow_brackets_enabled,
-                    );
-                    let mut combined = new_rows;
-                    combined.append(&mut client.cache_spans);
-                    client.cache_spans = combined;
-                    client.cache_rows.start = vp_top;
-                }
-                // Case C: extend suffix if needed.
-                if vp_end > client.cache_rows.end {
-                    let new_rows = walk_rows(
-                        highlighter,
-                        &rope,
-                        &row_starts,
-                        row_count,
-                        client.cache_rows.end,
-                        vp_end,
-                        theme,
-                        &directory,
-                        colorizer_enabled,
-                        rainbow_brackets_enabled,
-                    );
-                    client.cache_spans.extend(new_rows);
-                    client.cache_rows.end = vp_end;
-                }
-            }
-            client.cache_dirty_gen = Some(dg);
-        }
+        client.extend_span_cache(&rope, &row_starts, vp, &cfg)?;
 
         // Bounds of the requested viewport inside the cache.
-        let offset = vp_top - client.cache_rows.start;
-        let len = vp_end - vp_top;
+        let offset = vp.top - client.cache_rows.start;
+        let len = vp.end - vp.top;
 
-        // Get or build signs, cached per (dirty_gen, vp_top, vp_end).
         // Done before borrowing `cache_spans` so the mutable client borrow
         // (needed for `highlighter` and the sign-cache write) has ended.
-        let signs = if client
-            .cache_signs
-            .as_ref()
-            .is_some_and(|(g, t, e, _)| *g == dg && *t == vp_top && *e == vp_end)
-        {
-            client.cache_signs.as_ref().unwrap().3.clone()
-        } else {
-            let s = collect_diag_signs_range(highlighter, &rope, &row_starts, vp_top, vp_end);
-            client.cache_signs = Some((dg, vp_top, vp_end, s.clone()));
-            s
-        };
+        let signs = client.cached_signs(&rope, &row_starts, vp)?;
 
         // Borrow the viewport slice out of the cache — no copy.
-        let spans = &self.clients.get(&id)?.cache_spans[offset..offset + len];
+        let spans = &client.cache_spans[offset..offset + len];
 
         Some(RenderOutputRef {
             buffer_id: id,
             spans,
             signs,
-            key: (dg, vp_top, viewport_height),
+            key: (vp.dirty_gen, vp.top, viewport_height),
             perf: PerfBreakdown::default(),
         })
     }
