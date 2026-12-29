@@ -23,7 +23,7 @@
 //!   than input-validation-based.
 //!
 //! Auditors: see also `policy.rs`, the `:make` / `:grep` guards in
-//! `quickfix.rs`, and the `:r !cmd` gate in `builtins.rs`.
+//! `quickfix.rs`, and the `:r !cmd` gate in `builtins/read.rs`.
 //!
 //! # Limitation: bare `:!cmd` gives the child no terminal
 //!
