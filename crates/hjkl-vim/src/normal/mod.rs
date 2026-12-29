@@ -46,115 +46,12 @@ pub fn step_normal<H: Host>(
     ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
     input: Input,
 ) -> bool {
-    // Consume digits first — except '0' at start of count (that's LineStart).
-    if let Key::Char(d @ '0'..='9') = input.key
-        && !input.ctrl
-        && !input.alt
-        && !matches!(
-            ed.pending(),
-            Pending::Replace
-                | Pending::Find { .. }
-                | Pending::OpFind { .. }
-                | Pending::VisualTextObj { .. }
-                // Pendings whose next key is a literal NAME, not a count, so a
-                // digit selects e.g. `"1` (numbered register), `` `1 `` /
-                // `'1` (numbered mark), `q1` (macro register) — not a count.
-                | Pending::SelectRegister
-                | Pending::SetMark
-                | Pending::GotoMarkLine
-                | Pending::GotoMarkChar
-                | Pending::OpMark { .. }
-                | Pending::RecordMacroTarget
-                | Pending::PlayMacroTarget { .. }
-                | SneakFirst { .. }
-                | SneakSecond { .. }
-                | OpSneakFirst { .. }
-                | OpSneakSecond { .. }
-                // A digit after `g` is the command (`g0`), never a count;
-                // the `g` arm stashes the count, so `0` would extend it.
-                | Pending::G
-                | Pending::OpG { .. }
-        )
-        && (d != '0' || ed.count() > 0)
-    {
-        ed.accumulate_count_digit(d as usize - '0' as usize);
+    if handle_count_digit(ed, input) {
         return true;
     }
 
-    // Handle pending two-key sequences first.
-    match ed.take_pending() {
-        Pending::Replace => return pending::handle_replace(ed, input),
-        Pending::Find { forward, till } => {
-            return pending::handle_find_target(ed, input, forward, till);
-        }
-        Pending::OpFind {
-            op,
-            count1,
-            forward,
-            till,
-        } => return pending::handle_op_find_target(ed, input, op, count1, forward, till),
-        Pending::OpMark { op, linewise } => {
-            if let Key::Char(ch) = input.key {
-                ed.apply_op_mark(op, ch, linewise);
-            }
-            return true;
-        }
-        Pending::G => return pending::handle_after_g(ed, input),
-        Pending::OpG { op, count1 } => return pending::handle_op_after_g(ed, input, op, count1),
-        Pending::Op { op, count1 } => return pending::handle_after_op(ed, input, op, count1),
-        Pending::OpTextObj { op, count1, inner } => {
-            return pending::handle_text_object(ed, input, op, count1, inner);
-        }
-        Pending::VisualTextObj { inner } => {
-            return visual::handle_visual_text_obj(ed, input, inner);
-        }
-        Pending::Z => return pending::handle_after_z(ed, input),
-        Pending::SetMark => return pending::handle_set_mark(ed, input),
-        Pending::GotoMarkLine => return pending::handle_goto_mark(ed, input, true),
-        Pending::GotoMarkChar => return pending::handle_goto_mark(ed, input, false),
-        Pending::SelectRegister => return pending::handle_select_register(ed, input),
-        Pending::RecordMacroTarget => return macros::handle_record_macro_target(ed, input),
-        Pending::PlayMacroTarget { count } => {
-            return macros::handle_play_macro_target(ed, input, count);
-        }
-        Pending::SquareBracketOpen => {
-            let cnt = ed.take_count();
-            return brackets::handle_after_square_bracket_open(ed, input, cnt);
-        }
-        Pending::SquareBracketClose => {
-            let cnt = ed.take_count();
-            return brackets::handle_after_square_bracket_close(ed, input, cnt);
-        }
-        Pending::OpSquareBracketOpen { op, count1 } => {
-            return brackets::handle_op_after_square_bracket_open(ed, input, op, count1);
-        }
-        Pending::OpSquareBracketClose { op, count1 } => {
-            return brackets::handle_op_after_square_bracket_close(ed, input, op, count1);
-        }
-        SneakFirst { forward, count } => {
-            return sneak::handle_sneak_first(ed, input, forward, count);
-        }
-        SneakSecond { c1, forward, count } => {
-            return sneak::handle_sneak_second(ed, input, c1, forward, count);
-        }
-        OpSneakFirst {
-            op,
-            count1,
-            forward,
-        } => {
-            return sneak::handle_op_sneak_first(ed, input, op, count1, forward);
-        }
-        OpSneakSecond {
-            op,
-            count1,
-            c1,
-            forward,
-        } => {
-            return sneak::handle_op_sneak_second(ed, input, op, count1, c1, forward);
-        }
-        Pending::None => {}
-        #[cfg(not(hjkl_exhaustive))]
-        _ => {}
+    if let Some(handled) = dispatch_pending(ed, input) {
+        return handled;
     }
 
     // Whether the user typed an explicit count before this key (`take_count`
@@ -162,137 +59,335 @@ pub fn step_normal<H: Host>(
     let had_explicit_count = ed.count() > 0;
     let count = ed.take_count();
 
-    // Common normal / visual keys.
+    if input.key == Key::Esc {
+        // BLAME is a Normal-only read-only view; Esc leaves it (returning
+        // to a plain Normal view) as well as clearing any pending state.
+        ed.exit_blame();
+        ed.force_normal();
+        return true;
+    }
+
+    if handle_visual_entry_and_switch(ed, input, had_explicit_count, count) {
+        return true;
+    }
+
+    if handle_visual_operators(ed, input, count) {
+        return true;
+    }
+
+    if handle_block_keys(ed, input, count) {
+        return true;
+    }
+
+    if handle_control_keys(ed, input, count) {
+        return true;
+    }
+
+    if handle_motions(ed, input, had_explicit_count, count) {
+        return true;
+    }
+
+    // `.` dot-repeat: vim *replaces* the stored count with an explicit
+    // `[count].` (`:h .`) — `3x` then `2.` deletes 2, not 6. Pass 0 when the
+    // user typed no count so the engine reuses the change's original count.
+    // Handled here (not in `handle_normal_only`) because that helper only
+    // sees the count-defaulted-to-1 value and loses `had_explicit_count`.
+    if ed.fsm_mode() == FsmMode::Normal
+        && !input.ctrl
+        && !input.alt
+        && !input.shift
+        && input.key == Key::Char('.')
+    {
+        ed.replay_last_change(if had_explicit_count { count } else { 0 });
+        return true;
+    }
+
+    // Mode transitions + pure normal-mode commands (not applicable in visual).
+    if ed.fsm_mode() == FsmMode::Normal && handle_normal_only(ed, &input, count) {
+        return true;
+    }
+
+    if handle_prefixes(ed, input, had_explicit_count, count) {
+        return true;
+    }
+
+    // Unknown key — swallow so it doesn't bubble into the TUI layer.
+    true
+}
+
+// ─── Step helpers for `step_normal` ────────────────────────────────────────
+
+fn pending_takes_literal_digit(pending: &Pending) -> bool {
+    match pending {
+        Pending::Replace
+        | Pending::Find { .. }
+        | Pending::OpFind { .. }
+        | Pending::VisualTextObj { .. }
+        // Pendings whose next key is a literal NAME, not a count, so a
+        // digit selects e.g. `"1` (numbered register), `` `1 `` /
+        // `'1` (numbered mark), `q1` (macro register) — not a count.
+        | Pending::SelectRegister
+        | Pending::SetMark
+        | Pending::GotoMarkLine
+        | Pending::GotoMarkChar
+        | Pending::OpMark { .. }
+        | Pending::RecordMacroTarget
+        | Pending::PlayMacroTarget { .. }
+        | SneakFirst { .. }
+        | SneakSecond { .. }
+        | OpSneakFirst { .. }
+        | OpSneakSecond { .. }
+        // A digit after `g` is the command (`g0`), never a count;
+        // the `g` arm stashes the count, so `0` would extend it.
+        | Pending::G
+        | Pending::OpG { .. } => true,
+        Pending::None
+        | Pending::Op { .. }
+        | Pending::OpTextObj { .. }
+        | Pending::Z
+        | Pending::SquareBracketOpen
+        | Pending::SquareBracketClose
+        | Pending::OpSquareBracketOpen { .. }
+        | Pending::OpSquareBracketClose { .. } => false,
+        #[cfg(not(hjkl_exhaustive))]
+        _ => false,
+    }
+}
+
+fn handle_count_digit<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+) -> bool {
+    // Consume digits first — except '0' at start of count (that's LineStart).
+    if let Key::Char(d @ '0'..='9') = input.key
+        && !input.ctrl
+        && !input.alt
+        && !pending_takes_literal_digit(&ed.pending())
+        && (d != '0' || ed.count() > 0)
+    {
+        ed.accumulate_count_digit(d as usize - '0' as usize);
+        return true;
+    }
+    false
+}
+
+fn dispatch_pending<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+) -> Option<bool> {
+    // Handle pending two-key sequences first.
+    match ed.take_pending() {
+        Pending::Replace => Some(pending::handle_replace(ed, input)),
+        Pending::Find { forward, till } => {
+            Some(pending::handle_find_target(ed, input, forward, till))
+        }
+        Pending::OpFind {
+            op,
+            count1,
+            forward,
+            till,
+        } => Some(pending::handle_op_find_target(
+            ed, input, op, count1, forward, till,
+        )),
+        Pending::OpMark { op, linewise } => {
+            if let Key::Char(ch) = input.key {
+                ed.apply_op_mark(op, ch, linewise);
+            }
+            Some(true)
+        }
+        Pending::G => Some(pending::handle_after_g(ed, input)),
+        Pending::OpG { op, count1 } => Some(pending::handle_op_after_g(ed, input, op, count1)),
+        Pending::Op { op, count1 } => Some(pending::handle_after_op(ed, input, op, count1)),
+        Pending::OpTextObj { op, count1, inner } => {
+            Some(pending::handle_text_object(ed, input, op, count1, inner))
+        }
+        Pending::VisualTextObj { inner } => Some(visual::handle_visual_text_obj(ed, input, inner)),
+        Pending::Z => Some(pending::handle_after_z(ed, input)),
+        Pending::SetMark => Some(pending::handle_set_mark(ed, input)),
+        Pending::GotoMarkLine => Some(pending::handle_goto_mark(ed, input, true)),
+        Pending::GotoMarkChar => Some(pending::handle_goto_mark(ed, input, false)),
+        Pending::SelectRegister => Some(pending::handle_select_register(ed, input)),
+        Pending::RecordMacroTarget => Some(macros::handle_record_macro_target(ed, input)),
+        Pending::PlayMacroTarget { count } => {
+            Some(macros::handle_play_macro_target(ed, input, count))
+        }
+        Pending::SquareBracketOpen => {
+            let cnt = ed.take_count();
+            Some(brackets::handle_after_square_bracket_open(ed, input, cnt))
+        }
+        Pending::SquareBracketClose => {
+            let cnt = ed.take_count();
+            Some(brackets::handle_after_square_bracket_close(ed, input, cnt))
+        }
+        Pending::OpSquareBracketOpen { op, count1 } => Some(
+            brackets::handle_op_after_square_bracket_open(ed, input, op, count1),
+        ),
+        Pending::OpSquareBracketClose { op, count1 } => Some(
+            brackets::handle_op_after_square_bracket_close(ed, input, op, count1),
+        ),
+        SneakFirst { forward, count } => Some(sneak::handle_sneak_first(ed, input, forward, count)),
+        SneakSecond { c1, forward, count } => {
+            Some(sneak::handle_sneak_second(ed, input, c1, forward, count))
+        }
+        OpSneakFirst {
+            op,
+            count1,
+            forward,
+        } => Some(sneak::handle_op_sneak_first(ed, input, op, count1, forward)),
+        OpSneakSecond {
+            op,
+            count1,
+            c1,
+            forward,
+        } => Some(sneak::handle_op_sneak_second(
+            ed, input, op, count1, c1, forward,
+        )),
+        Pending::None => None,
+        #[cfg(not(hjkl_exhaustive))]
+        _ => None,
+    }
+}
+
+fn switch_block_to_visual<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    mode: VimMode,
+) -> bool {
+    let anchor = ed.block_anchor();
+    ed.set_visual_anchor(anchor);
+    ed.set_visual_line_anchor(anchor.0);
+    ed.set_mode(mode);
+    true
+}
+
+fn swap_visual_block_corners<H: Host>(ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>) {
+    // vim's `v_swap_corners`: the anchor goes to the block's left
+    // display column on its row and the cursor to the right one on
+    // its own; when that leaves the cursor where it was, the other
+    // way round.
+    let cur = ed.cursor();
+    let anchor = ed.block_anchor();
+    let tabstop = ed.settings().tabstop;
+    let line = |row| hjkl_engine::buf_helpers::buf_line(ed.buffer(), row).unwrap_or_default();
+    let (cur_line, anchor_line) = (line(cur.0), line(anchor.0));
+    // A character's first and last display columns.
+    let span = |line: &str, col: usize| {
+        let start = hjkl_buffer::char_col_to_visual_col(line, col, tabstop);
+        let width = line
+            .chars()
+            .nth(col)
+            .map_or(1, |ch| crate::vim::block_cell_width(ch, start, tabstop));
+        (start, start + width.max(1) - 1)
+    };
+    let (cur_start, cur_end) = span(&cur_line, cur.1);
+    let (anchor_start, anchor_end) = span(&anchor_line, anchor.1);
+    let (left, right) = (cur_start.min(anchor_start), cur_end.max(anchor_end));
+    // vim's `coladvance`: the character covering the column, or the
+    // line's last one past its end.
+    let landing = |line: &str, vcol| {
+        hjkl_buffer::visual_col_to_char_col(line, vcol, tabstop)
+            .min(line.chars().count().saturating_sub(1))
+    };
+    let (mut new_anchor, mut new_cur) = (landing(&anchor_line, left), landing(&cur_line, right));
+    if new_cur == cur.1 {
+        (new_anchor, new_cur) = (landing(&anchor_line, right), landing(&cur_line, left));
+    }
+    ed.set_block_anchor((anchor.0, new_anchor));
+    ed.set_block_vcol(new_cur);
+    ed.jump_cursor(cur.0, new_cur);
+}
+
+fn handle_visual_entry_and_switch<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+    had_explicit_count: bool,
+    count: usize,
+) -> bool {
     match input.key {
-        Key::Esc => {
-            // BLAME is a Normal-only read-only view; Esc leaves it (returning
-            // to a plain Normal view) as well as clearing any pending state.
-            ed.exit_blame();
-            ed.force_normal();
-            return true;
-        }
-        Key::Char('v') if !input.ctrl && ed.fsm_mode() == FsmMode::Normal => {
-            ed.set_visual_anchor(ed.cursor());
-            ed.set_mode(VimMode::Visual);
-            // B5: `[count]v` extends the initial selection to `count`
-            // chars from the anchor — verified against real nvim: the
-            // selection stays within the CURRENT LINE, clamped at
-            // one-past-the-last-char (absorbing the trailing newline into
-            // an operator's range, same as `v$`) once `count` reaches or
-            // exceeds the remaining line length; it never wraps onto the
-            // next line's real characters no matter how large `count` is
-            // (`3v` through `8v` on a 2-char line all select identically).
-            if had_explicit_count && count > 1 {
-                let (row, col) = ed.cursor();
-                let line_chars = hjkl_engine::buf_helpers::buf_line_chars(ed.buffer(), row);
-                let target_col = (col + count - 1).min(line_chars);
-                ed.jump_cursor(row, target_col);
+        Key::Char('v') if !input.ctrl => match ed.fsm_mode() {
+            FsmMode::Normal => {
+                ed.set_visual_anchor(ed.cursor());
+                ed.set_mode(VimMode::Visual);
+                // B5: `[count]v` extends the initial selection to `count`
+                // chars from the anchor — verified against real nvim: the
+                // selection stays within the CURRENT LINE, clamped at
+                // one-past-the-last-char (absorbing the trailing newline into
+                // an operator's range, same as `v$`) once `count` reaches or
+                // exceeds the remaining line length; it never wraps onto the
+                // next line's real characters no matter how large `count` is
+                // (`3v` through `8v` on a 2-char line all select identically).
+                if had_explicit_count && count > 1 {
+                    let (row, col) = ed.cursor();
+                    let line_chars = hjkl_engine::buf_helpers::buf_line_chars(ed.buffer(), row);
+                    let target_col = (col + count - 1).min(line_chars);
+                    ed.jump_cursor(row, target_col);
+                }
+                true
             }
-            return true;
-        }
-        Key::Char('V') if !input.ctrl && ed.fsm_mode() == FsmMode::Normal => {
-            let (row, _) = ed.cursor();
-            ed.set_visual_anchor(ed.cursor());
-            ed.set_visual_line_anchor(row);
-            ed.set_mode(VimMode::VisualLine);
-            // B5: `[count]V` extends the initial selection to `count`
-            // lines from the anchor, clamped to the buffer's LAST CONTENT
-            // row — `buf_row_count` counts ropey's phantom trailing row
-            // (the empty remainder after a buffer's own trailing `\n`), so
-            // clamping to `total - 1` directly would land the cursor one
-            // row past the real content (`:h phantom row`-style bug, same
-            // class as H2's linewise-delete clamp).
-            if had_explicit_count && count > 1 {
-                let target_row = (row + count - 1).min(crate::vim::last_content_row(ed));
-                ed.jump_cursor(target_row, 0);
+            // Switching between the Visual modes keeps the selection's start,
+            // as vim's single `VIsual` position does.
+            FsmMode::VisualLine => {
+                ed.set_mode(VimMode::Visual);
+                true
             }
-            return true;
-        }
-        // Switching between the Visual modes keeps the selection's start,
-        // as vim's single `VIsual` position does.
-        Key::Char('v') if !input.ctrl && ed.fsm_mode() == FsmMode::VisualLine => {
-            ed.set_mode(VimMode::Visual);
-            return true;
-        }
-        Key::Char('V') if !input.ctrl && ed.fsm_mode() == FsmMode::Visual => {
-            ed.set_visual_line_anchor(ed.visual_anchor().0);
-            ed.set_mode(VimMode::VisualLine);
-            return true;
-        }
-        Key::Char('v' | 'V') if !input.ctrl && ed.fsm_mode() == FsmMode::VisualBlock => {
-            let anchor = ed.block_anchor();
-            ed.set_visual_anchor(anchor);
-            ed.set_visual_line_anchor(anchor.0);
-            ed.set_mode(if input.key == Key::Char('v') {
-                VimMode::Visual
-            } else {
-                VimMode::VisualLine
-            });
-            return true;
-        }
-        Key::Char('v')
-            if input.ctrl && matches!(ed.fsm_mode(), FsmMode::Visual | FsmMode::VisualLine) =>
-        {
-            let cur = ed.cursor();
-            ed.set_block_anchor(ed.visual_anchor());
-            ed.set_block_vcol(cur.1);
-            ed.set_block_to_eol(false);
-            ed.set_mode(VimMode::VisualBlock);
-            return true;
-        }
-        Key::Char('v') if input.ctrl && ed.fsm_mode() == FsmMode::Normal => {
-            let cur = ed.cursor();
-            ed.set_block_anchor(cur);
-            ed.set_block_vcol(cur.1);
-            ed.set_block_to_eol(false);
-            ed.set_mode(VimMode::VisualBlock);
-            return true;
-        }
-        Key::Char('v') if input.ctrl && ed.fsm_mode() == FsmMode::VisualBlock => {
-            // Second Ctrl-v exits block mode back to Normal.
-            ed.set_mode(VimMode::Normal);
-            return true;
-        }
+            FsmMode::VisualBlock => switch_block_to_visual(ed, VimMode::Visual),
+            FsmMode::Visual | FsmMode::Insert => false,
+        },
+        Key::Char('V') if !input.ctrl => match ed.fsm_mode() {
+            FsmMode::Normal => {
+                let (row, _) = ed.cursor();
+                ed.set_visual_anchor(ed.cursor());
+                ed.set_visual_line_anchor(row);
+                ed.set_mode(VimMode::VisualLine);
+                // B5: `[count]V` extends the initial selection to `count`
+                // lines from the anchor, clamped to the buffer's LAST CONTENT
+                // row — `buf_row_count` counts ropey's phantom trailing row
+                // (the empty remainder after a buffer's own trailing `\n`), so
+                // clamping to `total - 1` directly would land the cursor one
+                // row past the real content (`:h phantom row`-style bug, same
+                // class as H2's linewise-delete clamp).
+                if had_explicit_count && count > 1 {
+                    let target_row = (row + count - 1).min(crate::vim::last_content_row(ed));
+                    ed.jump_cursor(target_row, 0);
+                }
+                true
+            }
+            FsmMode::Visual => {
+                ed.set_visual_line_anchor(ed.visual_anchor().0);
+                ed.set_mode(VimMode::VisualLine);
+                true
+            }
+            FsmMode::VisualBlock => switch_block_to_visual(ed, VimMode::VisualLine),
+            FsmMode::VisualLine | FsmMode::Insert => false,
+        },
+        Key::Char('v') if input.ctrl => match ed.fsm_mode() {
+            FsmMode::Visual | FsmMode::VisualLine => {
+                let cur = ed.cursor();
+                ed.set_block_anchor(ed.visual_anchor());
+                ed.set_block_vcol(cur.1);
+                ed.set_block_to_eol(false);
+                ed.set_mode(VimMode::VisualBlock);
+                true
+            }
+            FsmMode::Normal => {
+                let cur = ed.cursor();
+                ed.set_block_anchor(cur);
+                ed.set_block_vcol(cur.1);
+                ed.set_block_to_eol(false);
+                ed.set_mode(VimMode::VisualBlock);
+                true
+            }
+            FsmMode::VisualBlock => {
+                // Second Ctrl-v exits block mode back to Normal.
+                ed.set_mode(VimMode::Normal);
+                true
+            }
+            FsmMode::Insert => false,
+        },
         // `O` in a block — the other end of the same rows (`:h v_b_O`): the
         // cursor and anchor trade columns and keep their rows.
         Key::Char('O') if !input.ctrl && ed.fsm_mode() == FsmMode::VisualBlock => {
-            // vim's `v_swap_corners`: the anchor goes to the block's left
-            // display column on its row and the cursor to the right one on
-            // its own; when that leaves the cursor where it was, the other
-            // way round.
-            let cur = ed.cursor();
-            let anchor = ed.block_anchor();
-            let tabstop = ed.settings().tabstop;
-            let line =
-                |row| hjkl_engine::buf_helpers::buf_line(ed.buffer(), row).unwrap_or_default();
-            let (cur_line, anchor_line) = (line(cur.0), line(anchor.0));
-            // A character's first and last display columns.
-            let span = |line: &str, col: usize| {
-                let start = hjkl_buffer::char_col_to_visual_col(line, col, tabstop);
-                let width = line
-                    .chars()
-                    .nth(col)
-                    .map_or(1, |ch| crate::vim::block_cell_width(ch, start, tabstop));
-                (start, start + width.max(1) - 1)
-            };
-            let (cur_start, cur_end) = span(&cur_line, cur.1);
-            let (anchor_start, anchor_end) = span(&anchor_line, anchor.1);
-            let (left, right) = (cur_start.min(anchor_start), cur_end.max(anchor_end));
-            // vim's `coladvance`: the character covering the column, or the
-            // line's last one past its end.
-            let landing = |line: &str, vcol| {
-                hjkl_buffer::visual_col_to_char_col(line, vcol, tabstop)
-                    .min(line.chars().count().saturating_sub(1))
-            };
-            let (mut new_anchor, mut new_cur) =
-                (landing(&anchor_line, left), landing(&cur_line, right));
-            if new_cur == cur.1 {
-                (new_anchor, new_cur) = (landing(&anchor_line, right), landing(&cur_line, left));
-            }
-            ed.set_block_anchor((anchor.0, new_anchor));
-            ed.set_block_vcol(new_cur);
-            ed.jump_cursor(cur.0, new_cur);
-            return true;
+            swap_visual_block_corners(ed);
+            true
         }
         // `o` in visual modes — swap anchor and cursor so the user
         // can extend the other end of the selection. Outside a block `O`
@@ -303,7 +398,7 @@ pub fn step_normal<H: Host>(
                 let anchor = ed.visual_anchor();
                 ed.set_visual_anchor(cur);
                 ed.jump_cursor(anchor.0, anchor.1);
-                return true;
+                true
             }
             FsmMode::VisualLine => {
                 let cur = ed.cursor();
@@ -311,7 +406,7 @@ pub fn step_normal<H: Host>(
                 ed.set_visual_anchor(cur);
                 ed.set_visual_line_anchor(cur.0);
                 ed.jump_cursor(anchor.0, anchor.1);
-                return true;
+                true
             }
             FsmMode::VisualBlock if input.key == Key::Char('o') => {
                 let cur = ed.cursor();
@@ -319,27 +414,37 @@ pub fn step_normal<H: Host>(
                 ed.set_block_anchor(cur);
                 ed.set_block_vcol(anchor.1);
                 ed.jump_cursor(anchor.0, anchor.1);
-                return true;
+                true
             }
-            _ => {}
+            FsmMode::VisualBlock | FsmMode::Normal | FsmMode::Insert => false,
         },
-        _ => {}
+        _ => false,
+    }
+}
+
+fn handle_visual_operators<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+    count: usize,
+) -> bool {
+    if !ed.is_visual() {
+        return false;
     }
 
     // Visual mode: `/` / `?` search, the match extending the selection.
-    if ed.is_visual() && !input.ctrl && matches!(input.key, Key::Char('/') | Key::Char('?')) {
+    if !input.ctrl && matches!(input.key, Key::Char('/') | Key::Char('?')) {
         ed.enter_search(input.key == Key::Char('/'));
         return true;
     }
 
     // Visual mode: `p` / `P` replace the selection with the register.
-    if ed.is_visual() && !input.ctrl && matches!(input.key, Key::Char('p') | Key::Char('P')) {
+    if !input.ctrl && matches!(input.key, Key::Char('p') | Key::Char('P')) {
         ed.visual_paste(matches!(input.key, Key::Char('P')));
         return true;
     }
 
     // Visual mode: `J` joins the selected lines (with a space).
-    if ed.is_visual() && !input.ctrl && input.key == Key::Char('J') {
+    if !input.ctrl && input.key == Key::Char('J') {
         ed.visual_join(true);
         return true;
     }
@@ -347,11 +452,17 @@ pub fn step_normal<H: Host>(
     // Visual mode: operators act on the current selection. The leading count
     // (drained into `count` above) multiplies indent levels (`2>` = two
     // shiftwidths); other visual operators ignore it.
-    if ed.is_visual()
-        && let Some(op) = visual::visual_operator(&input)
-    {
+    if let Some(op) = visual::visual_operator(&input) {
         ed.apply_visual_operator(op, count.max(1));
         return true;
+    }
+
+    let is_char_or_line_visual = match ed.fsm_mode() {
+        FsmMode::Visual | FsmMode::VisualLine => true,
+        FsmMode::Normal | FsmMode::Insert | FsmMode::VisualBlock => false,
+    };
+    if !is_char_or_line_visual || input.ctrl {
+        return false;
     }
 
     // B2: charwise (`v`) / linewise (`V`) Visual mode `r<ch>` — replace
@@ -362,10 +473,7 @@ pub fn step_normal<H: Host>(
     // mode active — and the NEXT key got redispatched as a fresh visual
     // command (e.g. `vllrx` silently swallowed `r`, then `x` deleted the
     // still-active selection: real data loss, not a replace).
-    if matches!(ed.fsm_mode(), FsmMode::Visual | FsmMode::VisualLine)
-        && !input.ctrl
-        && input.key == Key::Char('r')
-    {
+    if input.key == Key::Char('r') {
         ed.set_pending(Pending::Replace);
         return true;
     }
@@ -374,140 +482,138 @@ pub fn step_normal<H: Host>(
     // `Y` (yank) act on the selected lines WHOLE, like `Vd` / `Vc` / `Vy`
     // (`:h v_X`, `v_D`, `v_C`, `v_S`, `v_R`, `v_Y`) — verified against nvim
     // 0.12.5. A charwise selection becomes the linewise one over its rows.
-    if matches!(ed.fsm_mode(), FsmMode::Visual | FsmMode::VisualLine) && !input.ctrl {
-        let op = match input.key {
-            Key::Char('X' | 'D') => Some(Operator::Delete),
-            Key::Char('C' | 'S' | 'R') => Some(Operator::Change),
-            Key::Char('Y') => Some(Operator::Yank),
-            _ => None,
-        };
-        if let Some(op) = op {
-            if ed.fsm_mode() == FsmMode::Visual {
-                let anchor_row = ed.visual_anchor().0;
-                ed.set_visual_line_anchor(anchor_row);
-                ed.set_mode(VimMode::VisualLine);
-            }
-            ed.apply_visual_operator(op, 1);
-            return true;
+    let op = match input.key {
+        Key::Char('X' | 'D') => Some(Operator::Delete),
+        Key::Char('C' | 'S' | 'R') => Some(Operator::Change),
+        Key::Char('Y') => Some(Operator::Yank),
+        _ => None,
+    };
+    if let Some(op) = op {
+        if ed.fsm_mode() == FsmMode::Visual {
+            let anchor_row = ed.visual_anchor().0;
+            ed.set_visual_line_anchor(anchor_row);
+            ed.set_mode(VimMode::VisualLine);
         }
-    }
-
-    // VisualBlock: extra commands beyond the standard y/d/c/x — `r`
-    // replaces the block with a single char, `I` / `A` enter insert
-    // mode at the block's left / right edge and repeat on every row.
-    if ed.fsm_mode() == FsmMode::VisualBlock && !input.ctrl {
-        match input.key {
-            Key::Char('r') => {
-                ed.set_pending(Pending::Replace);
-                return true;
-            }
-            Key::Char('I') => {
-                let (top, mut bot, cols) = crate::vim::block_rect(ed);
-                let left = crate::vim::block_start_col(ed, top, cols);
-                // When the block's left edge cuts a tab on the top row, vim's
-                // `op_insert` types before the tab and, finding nothing typed
-                // at the block's own column, copies it to no other row.
-                let top_line = ed.line(top).unwrap_or_default();
-                if crate::vim::block_row(&top_line, cols, ed.settings().tabstop, false).startspaces
-                    > 0
-                {
-                    bot = top;
-                }
-                // `[count]I` repeats the typed text `count` times on every
-                // row (`:h v_b_I` + count) — verified against nvim v0.12.4:
-                // `<C-v>jj2Ix` → "xx" on each row.
-                ed.visual_block_insert_at_left(top, bot, left, count.max(1));
-                return true;
-            }
-            Key::Char('A') => {
-                // vim `v_b_A`: append one past the block's right column on
-                // EVERY row, padding short rows to reach it first (`:h
-                // v_b_A`). The old `.min(line_char_count(top))` clamp here
-                // capped the column by the TOP row's length alone, so on
-                // longer rows the typed text landed inside the block
-                // instead of past its right edge — `visual_block_append_
-                // at_right` now does the per-row padding itself.
-                //
-                // Ragged (`$` was pressed — `:h v_b_$`): append at EACH
-                // row's own EOL instead, so the top row's insertion column
-                // is that row's own current length rather than a fixed
-                // `right + 1`.
-                // The block is display columns: the top row's character
-                // just past its right edge, or past the row's end by however
-                // many cells the row is short of it (padded on entry).
-                let (top, bot, cols) = crate::vim::block_rect(ed);
-                let left = crate::vim::block_start_col(ed, top, cols);
-                let col = if ed.block_to_eol() {
-                    ed.line_char_count(top)
-                } else {
-                    let line = ed.line(top).unwrap_or_default();
-                    match crate::vim::char_at_vcol(&line, cols.right + 1, ed.settings().tabstop) {
-                        Ok(c) => c,
-                        Err(short) => ed.line_char_count(top) + short,
-                    }
-                };
-                // `[count]A` repeats the typed text `count` times on every
-                // row (`:h v_b_A` + count) — verified against nvim v0.12.4:
-                // `<C-v>jj2A!` → "!!" on each row.
-                ed.visual_block_append_at_right(top, bot, col, left, count.max(1));
-                return true;
-            }
-            // Uppercase block operators beyond the standard set (verified
-            // against nvim v0.12.4):
-            //   `D` — delete from the block's left column to EOL on every row.
-            //   `C` — change from the block's left column to EOL on every row.
-            //   `X` — delete the rectangle (identical to block `d`).
-            //   `Y` — yank the rectangle (identical to block `y`).
-            // `D`/`C` force the ragged (`$`-style) right edge so the operation
-            // always extends to each row's own end of line.
-            Key::Char('D') => {
-                ed.set_block_to_eol(true);
-                ed.apply_visual_operator(Operator::Delete, 1);
-                return true;
-            }
-            Key::Char('C') => {
-                ed.set_block_to_eol(true);
-                ed.apply_visual_operator(Operator::Change, 1);
-                return true;
-            }
-            Key::Char('X') => {
-                ed.apply_visual_operator(Operator::Delete, 1);
-                return true;
-            }
-            Key::Char('Y') => {
-                ed.apply_visual_operator(Operator::Yank, 1);
-                return true;
-            }
-            // `S` / `R` change the block's WHOLE rows linewise (like `Vc`) —
-            // verified against nvim v0.12.4: `<C-v>jSxx<Esc>` replaces both
-            // selected lines with "xx". Reuse the VisualLine change path.
-            Key::Char('S') | Key::Char('R') => {
-                let (top, bot, _left, _right) = ed.visual_block_bounds();
-                ed.set_visual_line_anchor(top);
-                ed.jump_cursor(bot, 0);
-                ed.set_mode(VimMode::VisualLine);
-                ed.apply_visual_operator(Operator::Change, 1);
-                return true;
-            }
-            _ => {}
-        }
-    }
-
-    // Visual mode: `i` / `a` start a text-object extension.
-    if matches!(
-        ed.fsm_mode(),
-        FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-    ) && !input.ctrl
-        && matches!(input.key, Key::Char('i') | Key::Char('a'))
-    {
-        let inner = matches!(input.key, Key::Char('i'));
-        if had_explicit_count {
-            ed.set_count(count);
-        }
-        ed.set_pending(Pending::VisualTextObj { inner });
+        ed.apply_visual_operator(op, 1);
         return true;
     }
 
+    false
+}
+
+fn handle_block_keys<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+    count: usize,
+) -> bool {
+    // VisualBlock: extra commands beyond the standard y/d/c/x — `r`
+    // replaces the block with a single char, `I` / `A` enter insert
+    // mode at the block's left / right edge and repeat on every row.
+    if ed.fsm_mode() != FsmMode::VisualBlock || input.ctrl {
+        return false;
+    }
+
+    match input.key {
+        Key::Char('r') => {
+            ed.set_pending(Pending::Replace);
+            true
+        }
+        Key::Char('I') => {
+            let (top, mut bot, cols) = crate::vim::block_rect(ed);
+            let left = crate::vim::block_start_col(ed, top, cols);
+            // When the block's left edge cuts a tab on the top row, vim's
+            // `op_insert` types before the tab and, finding nothing typed
+            // at the block's own column, copies it to no other row.
+            let top_line = ed.line(top).unwrap_or_default();
+            if crate::vim::block_row(&top_line, cols, ed.settings().tabstop, false).startspaces > 0
+            {
+                bot = top;
+            }
+            // `[count]I` repeats the typed text `count` times on every
+            // row (`:h v_b_I` + count) — verified against nvim v0.12.4:
+            // `<C-v>jj2Ix` → "xx" on each row.
+            ed.visual_block_insert_at_left(top, bot, left, count.max(1));
+            true
+        }
+        Key::Char('A') => {
+            // vim `v_b_A`: append one past the block's right column on
+            // EVERY row, padding short rows to reach it first (`:h
+            // v_b_A`). The old `.min(line_char_count(top))` clamp here
+            // capped the column by the TOP row's length alone, so on
+            // longer rows the typed text landed inside the block
+            // instead of past its right edge — `visual_block_append_
+            // at_right` now does the per-row padding itself.
+            //
+            // Ragged (`$` was pressed — `:h v_b_$`): append at EACH
+            // row's own EOL instead, so the top row's insertion column
+            // is that row's own current length rather than a fixed
+            // `right + 1`.
+            // The block is display columns: the top row's character
+            // just past its right edge, or past the row's end by however
+            // many cells the row is short of it (padded on entry).
+            let (top, bot, cols) = crate::vim::block_rect(ed);
+            let left = crate::vim::block_start_col(ed, top, cols);
+            let col = if ed.block_to_eol() {
+                ed.line_char_count(top)
+            } else {
+                let line = ed.line(top).unwrap_or_default();
+                match crate::vim::char_at_vcol(&line, cols.right + 1, ed.settings().tabstop) {
+                    Ok(c) => c,
+                    Err(short) => ed.line_char_count(top) + short,
+                }
+            };
+            // `[count]A` repeats the typed text `count` times on every
+            // row (`:h v_b_A` + count) — verified against nvim v0.12.4:
+            // `<C-v>jj2A!` → "!!" on each row.
+            ed.visual_block_append_at_right(top, bot, col, left, count.max(1));
+            true
+        }
+        // Uppercase block operators beyond the standard set (verified
+        // against nvim v0.12.4):
+        //   `D` — delete from the block's left column to EOL on every row.
+        //   `C` — change from the block's left column to EOL on every row.
+        //   `X` — delete the rectangle (identical to block `d`).
+        //   `Y` — yank the rectangle (identical to block `y`).
+        // `D`/`C` force the ragged (`$`-style) right edge so the operation
+        // always extends to each row's own end of line.
+        Key::Char('D') => {
+            ed.set_block_to_eol(true);
+            ed.apply_visual_operator(Operator::Delete, 1);
+            true
+        }
+        Key::Char('C') => {
+            ed.set_block_to_eol(true);
+            ed.apply_visual_operator(Operator::Change, 1);
+            true
+        }
+        Key::Char('X') => {
+            ed.apply_visual_operator(Operator::Delete, 1);
+            true
+        }
+        Key::Char('Y') => {
+            ed.apply_visual_operator(Operator::Yank, 1);
+            true
+        }
+        // `S` / `R` change the block's WHOLE rows linewise (like `Vc`) —
+        // verified against nvim v0.12.4: `<C-v>jSxx<Esc>` replaces both
+        // selected lines with "xx". Reuse the VisualLine change path.
+        Key::Char('S') | Key::Char('R') => {
+            let (top, bot, _left, _right) = ed.visual_block_bounds();
+            ed.set_visual_line_anchor(top);
+            ed.jump_cursor(bot, 0);
+            ed.set_mode(VimMode::VisualLine);
+            ed.apply_visual_operator(Operator::Change, 1);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn handle_control_keys<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+    count: usize,
+) -> bool {
     // Ctrl-prefixed scrolling + misc. Vim semantics: Ctrl-d / Ctrl-u
     // move the cursor by half a window, Ctrl-f / Ctrl-b by a full
     // window. Viewport follows the cursor. Cursor lands on the first
@@ -581,6 +687,15 @@ pub fn step_normal<H: Host>(
         return true;
     }
 
+    false
+}
+
+fn handle_motions<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+    had_explicit_count: bool,
+    count: usize,
+) -> bool {
     // `[count]%` — go to the line at `count` percent of the file. With no
     // count, `%` is the match-pair motion (handled by `parse_motion` below).
     if !input.ctrl && input.key == Key::Char('%') && had_explicit_count {
@@ -618,30 +733,41 @@ pub fn step_normal<H: Host>(
         return true;
     }
 
-    // `.` dot-repeat: vim *replaces* the stored count with an explicit
-    // `[count].` (`:h .`) — `3x` then `2.` deletes 2, not 6. Pass 0 when the
-    // user typed no count so the engine reuses the change's original count.
-    // Handled here (not in `handle_normal_only`) because that helper only
-    // sees the count-defaulted-to-1 value and loses `had_explicit_count`.
-    if ed.fsm_mode() == FsmMode::Normal
-        && !input.ctrl
-        && !input.alt
-        && !input.shift
-        && input.key == Key::Char('.')
-    {
-        ed.replay_last_change(if had_explicit_count { count } else { 0 });
-        return true;
+    false
+}
+
+fn handle_prefixes<H: Host>(
+    ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    input: Input,
+    had_explicit_count: bool,
+    count: usize,
+) -> bool {
+    if input.ctrl {
+        return false;
     }
 
-    // Mode transitions + pure normal-mode commands (not applicable in visual).
-    if ed.fsm_mode() == FsmMode::Normal && handle_normal_only(ed, &input, count) {
+    let is_visual = match ed.fsm_mode() {
+        FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock => true,
+        FsmMode::Normal | FsmMode::Insert => false,
+    };
+    let is_normal_or_visual = match ed.fsm_mode() {
+        FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock => true,
+        FsmMode::Insert => false,
+    };
+
+    // Visual mode: `i` / `a` start a text-object extension.
+    if is_visual && matches!(input.key, Key::Char('i') | Key::Char('a')) {
+        let inner = matches!(input.key, Key::Char('i'));
+        if had_explicit_count {
+            ed.set_count(count);
+        }
+        ed.set_pending(Pending::VisualTextObj { inner });
         return true;
     }
 
     // Operator triggers in normal mode.
     if ed.fsm_mode() == FsmMode::Normal
         && let Key::Char(op_ch) = input.key
-        && !input.ctrl
         && let Some(op) = char_to_operator(op_ch)
     {
         ed.set_pending(Pending::Op { op, count1: count });
@@ -650,11 +776,7 @@ pub fn step_normal<H: Host>(
 
     // `f`/`F`/`t`/`T` entry — in the Visual modes too, where the find moves
     // the selection's end (`vfdy` yanks through the `d`).
-    if matches!(
-        ed.fsm_mode(),
-        FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-    ) && let Some((forward, till)) = find_entry(&input)
-    {
+    if is_normal_or_visual && let Some((forward, till)) = find_entry(&input) {
         ed.set_count(count);
         ed.set_pending(Pending::Find { forward, till });
         return true;
@@ -662,13 +784,7 @@ pub fn step_normal<H: Host>(
 
     // `g` prefix. Available in Normal and the Visual modes (visual `gu`/`gU`/
     // `g~`, `gq`/`gw`, `g<C-a>`/`g<C-x>`, and the `gg`/`ge` extend motions).
-    if !input.ctrl
-        && input.key == Key::Char('g')
-        && matches!(
-            ed.fsm_mode(),
-            FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-        )
-    {
+    if is_normal_or_visual && input.key == Key::Char('g') {
         ed.set_count(count);
         ed.set_pending(Pending::G);
         return true;
@@ -679,39 +795,21 @@ pub fn step_normal<H: Host>(
     // above already consumed via `take_count()` (line ~126) so
     // `handle_after_z`'s own `take_count()` sees `[count]` instead of the
     // default 1 — mirrors the sibling `g` prefix handler just above.
-    if !input.ctrl
-        && input.key == Key::Char('z')
-        && matches!(
-            ed.fsm_mode(),
-            FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-        )
-    {
+    if is_normal_or_visual && input.key == Key::Char('z') {
         ed.set_count(count);
         ed.set_pending(Pending::Z);
         return true;
     }
 
     // `[` prefix (section motions `[[` / `[]`). Available in Normal and Visual modes.
-    if !input.ctrl
-        && input.key == Key::Char('[')
-        && matches!(
-            ed.fsm_mode(),
-            FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-        )
-    {
+    if is_normal_or_visual && input.key == Key::Char('[') {
         ed.set_count(count);
         ed.set_pending(Pending::SquareBracketOpen);
         return true;
     }
 
     // `]` prefix (section motions `]]` / `][`). Available in Normal and Visual modes.
-    if !input.ctrl
-        && input.key == Key::Char(']')
-        && matches!(
-            ed.fsm_mode(),
-            FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-        )
-    {
+    if is_normal_or_visual && input.key == Key::Char(']') {
         ed.set_count(count);
         ed.set_pending(Pending::SquareBracketClose);
         return true;
@@ -722,13 +820,7 @@ pub fn step_normal<H: Host>(
     // mark letter is consumed on the next keystroke.
     // In visual modes, `` ` `` also arms GotoMarkChar so the cursor can
     // extend the selection to a mark position (e.g. `` `[v`] `` idiom).
-    if !input.ctrl
-        && matches!(
-            ed.fsm_mode(),
-            FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-        )
-        && input.key == Key::Char('`')
-    {
+    if is_normal_or_visual && input.key == Key::Char('`') {
         ed.set_pending(Pending::GotoMarkChar);
         return true;
     }
@@ -740,13 +832,7 @@ pub fn step_normal<H: Host>(
     // around-text-object chord, and the operator key was eaten as that
     // chord's target — the whole sequence did nothing and the selection
     // stayed up.
-    if !input.ctrl
-        && matches!(
-            ed.fsm_mode(),
-            FsmMode::Normal | FsmMode::Visual | FsmMode::VisualLine | FsmMode::VisualBlock
-        )
-        && input.key == Key::Char('"')
-    {
+    if is_normal_or_visual && input.key == Key::Char('"') {
         // A count typed before the register belongs to the command after it
         // (`2"ap` pastes twice), times any count typed after it.
         if had_explicit_count {
@@ -757,7 +843,7 @@ pub fn step_normal<H: Host>(
         return true;
     }
 
-    if !input.ctrl && ed.fsm_mode() == FsmMode::Normal {
+    if ed.fsm_mode() == FsmMode::Normal {
         match input.key {
             Key::Char('m') => {
                 ed.set_pending(Pending::SetMark);
@@ -791,8 +877,7 @@ pub fn step_normal<H: Host>(
         }
     }
 
-    // Unknown key — swallow so it doesn't bubble into the TUI layer.
-    true
+    false
 }
 
 // ─── Phase 6.6a thin dispatcher ───────────────────────────────────────────
