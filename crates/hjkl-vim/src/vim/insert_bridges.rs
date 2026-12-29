@@ -171,17 +171,45 @@ pub fn insert_char_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     ch: char,
 ) -> bool {
-    use hjkl_buffer::{
-        Edit,
-        MotionKind,
-        Position,
-    };
     ed.sync_buffer_content_from_textarea();
-    let in_replace = matches!(
-        vim(ed).insert_session.as_ref().map(|s| &s.reason),
-        Some(InsertReason::Replace)
-    );
+    let in_replace = match vim(ed).insert_session.as_ref().map(|s| &s.reason) {
+        Some(InsertReason::Replace) => true,
+        Some(
+            InsertReason::Enter(_)
+            | InsertReason::Open { .. }
+            | InsertReason::AfterChange
+            | InsertReason::DeleteToEol
+            | InsertReason::ReplayOnly
+            | InsertReason::BlockEdge { .. }
+            | InsertReason::BlockChange { .. },
+        )
+        | None => false,
+    };
 
+    insert_char_abbrev_and_wrap(ed, ch, in_replace);
+
+    // Read cursor (after any abbreviation expansion that may have changed the buffer).
+    let cursor = buf_cursor_pos(ed.buffer());
+
+    if !in_replace && try_step_over_closer(ed, cursor, ch) {
+        return true;
+    }
+    if in_replace && try_replace_char(ed, cursor, ch) {
+        return true;
+    }
+    if !try_dedent_close_bracket(ed, cursor, ch) && !try_autopair_insert(ed, cursor, ch) {
+        plain_insert_char(ed, cursor, ch);
+    }
+    true
+}
+
+/// Expand any non-keyword abbreviation, record a word-boundary undo break, and
+/// wrap the line before inserting `ch` when not in Replace mode.
+fn insert_char_abbrev_and_wrap<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    ch: char,
+    in_replace: bool,
+) {
     // ── Abbreviation expansion (insert mode, non-replace) ────────────────────
     // A non-keyword char typed in insert mode can trigger expansion.
     // We check BEFORE inserting the character; if an abbrev matches, we delete
@@ -193,7 +221,7 @@ pub fn insert_char_bridge<H: hjkl_engine::types::Host>(
         if !is_keyword_char(ch, &iskeyword) {
             // Only non-keyword trigger chars fire abbreviation expansion.
             check_and_apply_abbrev(ed, AbbrevTrigger::NonKeyword(ch));
-            // (we do NOT return early; continue to insert `ch` below)
+            // (we do NOT return early; caller continues to insert `ch`)
         }
     }
     // ── Word-boundary undo break (Word granularity only; no-op for vim) ────────
@@ -204,11 +232,16 @@ pub fn insert_char_bridge<H: hjkl_engine::types::Host>(
     if !in_replace {
         auto_wrap_before(ed, ch);
     }
+}
 
-    // Read cursor (after any abbreviation expansion that may have changed the buffer).
-    let cursor = buf_cursor_pos(ed.buffer());
-    let line_chars = buf_line_chars(ed.buffer(), cursor.row);
-
+/// If `ch` matches the top of the pending-closes stack and the char under the
+/// cursor is that closer, pop the stack and advance the cursor instead of
+/// inserting (also running HTML/XML tag autoclose when stepping over `>`).
+fn try_step_over_closer<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    ch: char,
+) -> bool {
     // ── Skip-over: if the typed char matches the top of the pending-closes
     // stack AND the char currently under the cursor IS that close char,
     // pop the stack and advance the cursor instead of inserting.
@@ -217,153 +250,188 @@ pub fn insert_char_bridge<H: hjkl_engine::types::Host>(
     // characters typed between the pair don't invalidate the skip — the
     // close char shifts right as the user types inside, but the buffer
     // char check always finds it correctly.
-    if !in_replace
-        && !ed.pending_closes().is_empty()
-        && let Some(&(pr, _pc, pch)) = ed.pending_closes().last()
-        && ch == pch
-        && cursor.row == pr
-    {
-        let char_at_cursor =
-            buf_line(ed.buffer(), cursor.row).and_then(|l| l.chars().nth(cursor.col));
-        if char_at_cursor == Some(ch) {
-            ed.pending_closes_mut().pop();
-            // For `>` skip-over in HTML/XML: also run tag autoclose.
-            let autoclose_tag = ed.settings().autoclose_tag;
-            if ch == '>' && autoclose_tag && is_html_filetype(&ed.settings().filetype) {
-                // Skip past the `>` that was auto-inserted.
-                let new_col = cursor.col + 1;
-                buf_set_cursor_rc(ed.buffer_mut(), cursor.row, new_col);
-                // Now check for tag autoclose on the line up to new_col.
-                // `new_col.saturating_sub(1)` is a char index; convert to a
-                // byte offset before slicing in scan_tag_opener.
-                if let Some(line) = buf_line(ed.buffer(), cursor.row) {
-                    let char_col = new_col.saturating_sub(1);
-                    let byte_col = line
-                        .char_indices()
-                        .nth(char_col)
-                        .map_or(line.len(), |(b, _)| b);
-                    if let Some(tag) = scan_tag_opener(&line, byte_col) {
-                        let close_tag = format!("</{tag}>");
-                        let insert_pos = Position::new(cursor.row, new_col);
-                        ed.mutate_edit(Edit::InsertStr {
-                            at: insert_pos,
-                            text: close_tag,
-                        });
-                        // Cursor stays at new_col (between > and </tag>).
-                        buf_set_cursor_rc(ed.buffer_mut(), cursor.row, new_col);
-                    }
-                }
-            } else {
-                buf_set_cursor_rc(ed.buffer_mut(), cursor.row, cursor.col + 1);
-            }
-            return true;
-        }
+    if ed.pending_closes().is_empty() {
+        return false;
     }
-
-    if in_replace && cursor.col < line_chars {
-        // Replace mode: clear pending closes (edit outside the pair).
-        ed.pending_closes_mut().clear();
-        ed.mutate_edit(Edit::DeleteRange {
-            start: cursor,
-            end: Position::new(cursor.row, cursor.col + 1),
-            kind: MotionKind::Char,
-        });
-        ed.mutate_edit(Edit::InsertChar { at: cursor, ch });
-    } else if !try_dedent_close_bracket(ed, cursor, ch) {
-        // Normal insert. Check autopair first.
-        let autopair = ed.settings().autopair;
-        let autoclose_tag = ed.settings().autoclose_tag;
-
-        // The two chars left of the cursor, read straight off the rope: this
-        // runs for EVERY typed char, so no line `String` and no `Vec<char>`.
-        // Indices are rope CHAR indices (same space as `cursor.col`), and the
-        // `< n` bound reproduces the old `Vec::get()` → `None` past the end of
-        // the newline-stripped line.
-        let (prev_char, prev2_char) = {
-            let rope = hjkl_engine::types::Query::rope(ed.buffer());
-            let row = cursor.row;
-            if row < rope.len_lines() {
-                let line = rope.line(row);
-                // ropey keeps the trailing '\n' on non-final lines; the old
-                // `Vec<char>` was built from the stripped line.
-                let mut n = line.len_chars();
-                if n > 0 && line.char(n - 1) == '\n' {
-                    n -= 1;
-                }
-                let at = |i: usize| (i < n).then(|| line.char(i));
-                (
-                    cursor.col.checked_sub(1).and_then(at),
-                    cursor.col.checked_sub(2).and_then(at),
-                )
-            } else {
-                (None, None)
-            }
-        };
-
-        if autopair {
-            if let Some(close) =
-                autopair_close_for(ch, &ed.settings().filetype, prev_char, prev2_char)
-            {
-                // Insert open char.
-                ed.mutate_edit(Edit::InsertChar { at: cursor, ch });
-                // Insert close char immediately after the open char.
-                // After inserting open at cursor, buffer cursor is at cursor.col+1.
-                let after = Position::new(cursor.row, cursor.col + 1);
-                ed.mutate_edit(Edit::InsertChar {
-                    at: after,
-                    ch: close,
-                });
-                // After inserting close, buffer cursor is at cursor.col+2.
-                // We want cursor between open and close: cursor.col+1.
-                let between_col = cursor.col + 1;
-                buf_set_cursor_rc(ed.buffer_mut(), cursor.row, between_col);
-                // Record the close char for skip-over. We store the row and
-                // the close char; col is not tracked precisely because chars
-                // typed inside the pair shift the close right. The skip-over
-                // logic checks the actual buffer char at cursor instead.
-                ed.pending_closes_mut()
-                    .push((cursor.row, between_col, close));
-                return true;
-            }
-
-            // Tag autoclose: `>` in HTML/XML family (no prior `<` pair).
-            // This fires when autopair did NOT match `>` (e.g. `>` was
-            // typed directly, not via a skip-over of an auto-inserted `>`).
-            if ch == '>' && autoclose_tag && is_html_filetype(&ed.settings().filetype) {
-                ed.mutate_edit(Edit::InsertChar { at: cursor, ch });
-                let new_col = cursor.col + 1;
-                // scan_tag_opener looks at the line up to (new_col-1), i.e.
-                // the char just inserted is at index new_col-1.
-                // `new_col.saturating_sub(1)` is a char index; convert to a
-                // byte offset before slicing in scan_tag_opener.
-                if let Some(line) = buf_line(ed.buffer(), cursor.row) {
-                    let char_col = new_col.saturating_sub(1);
-                    let byte_col = line
-                        .char_indices()
-                        .nth(char_col)
-                        .map_or(line.len(), |(b, _)| b);
-                    if let Some(tag) = scan_tag_opener(&line, byte_col) {
-                        let close_tag = format!("</{tag}>");
-                        let insert_pos = Position::new(cursor.row, new_col);
-                        ed.mutate_edit(Edit::InsertStr {
-                            at: insert_pos,
-                            text: close_tag,
-                        });
-                        // Cursor stays at new_col (between `>` and `</tag>`).
-                        buf_set_cursor_rc(ed.buffer_mut(), cursor.row, new_col);
-                    }
-                }
-                return true;
-            }
-        }
-
-        // Plain insert — do not clear the pending-closes stack here.
-        // The stack is cleared on cursor motion or mode change (Esc).
-        // Clearing here would prevent skip-over from firing after the
-        // user types content inside an auto-paired bracket.
-        ed.mutate_edit(Edit::InsertChar { at: cursor, ch });
+    let Some(&(pr, _pc, pch)) = ed.pending_closes().last() else {
+        return false;
+    };
+    if ch != pch || cursor.row != pr {
+        return false;
+    }
+    let char_at_cursor = buf_line(ed.buffer(), cursor.row).and_then(|l| l.chars().nth(cursor.col));
+    if char_at_cursor != Some(ch) {
+        return false;
+    }
+    ed.pending_closes_mut().pop();
+    // For `>` skip-over in HTML/XML: also run tag autoclose.
+    let autoclose_tag = ed.settings().autoclose_tag;
+    if ch == '>' && autoclose_tag && is_html_filetype(&ed.settings().filetype) {
+        // Skip past the `>` that was auto-inserted.
+        let new_col = cursor.col + 1;
+        buf_set_cursor_rc(ed.buffer_mut(), cursor.row, new_col);
+        autoclose_html_tag(ed, cursor.row, new_col);
+    } else {
+        buf_set_cursor_rc(ed.buffer_mut(), cursor.row, cursor.col + 1);
     }
     true
+}
+
+/// Overstrike the character under `cursor` in Replace mode when `cursor` is
+/// before the end of the line. Returns `false` past EOL so Replace falls
+/// through to normal insertion.
+fn try_replace_char<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    ch: char,
+) -> bool {
+    use hjkl_buffer::{
+        Edit,
+        MotionKind,
+        Position,
+    };
+    let line_chars = buf_line_chars(ed.buffer(), cursor.row);
+    if cursor.col >= line_chars {
+        return false;
+    }
+    // Replace mode: clear pending closes (edit outside the pair).
+    ed.pending_closes_mut().clear();
+    ed.mutate_edit(Edit::DeleteRange {
+        start: cursor,
+        end: Position::new(cursor.row, cursor.col + 1),
+        kind: MotionKind::Char,
+    });
+    ed.mutate_edit(Edit::InsertChar { at: cursor, ch });
+    true
+}
+
+/// Insert an autopair close character or HTML/XML closing tag when enabled and
+/// triggered by `ch`. Returns `true` if `ch` was handled by autopair.
+fn try_autopair_insert<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    ch: char,
+) -> bool {
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    let autopair = ed.settings().autopair;
+    if !autopair {
+        return false;
+    }
+    let autoclose_tag = ed.settings().autoclose_tag;
+
+    // The two chars left of the cursor, read straight off the rope: this
+    // runs for EVERY typed char, so no line `String` and no `Vec<char>`.
+    // Indices are rope CHAR indices (same space as `cursor.col`), and the
+    // `< n` bound reproduces the old `Vec::get()` → `None` past the end of
+    // the newline-stripped line.
+    let (prev_char, prev2_char) = {
+        let rope = hjkl_engine::types::Query::rope(ed.buffer());
+        let row = cursor.row;
+        if row < rope.len_lines() {
+            let line = rope.line(row);
+            // ropey keeps the trailing '\n' on non-final lines; the old
+            // `Vec<char>` was built from the stripped line.
+            let mut n = line.len_chars();
+            if n > 0 && line.char(n - 1) == '\n' {
+                n -= 1;
+            }
+            let at = |i: usize| (i < n).then(|| line.char(i));
+            (
+                cursor.col.checked_sub(1).and_then(at),
+                cursor.col.checked_sub(2).and_then(at),
+            )
+        } else {
+            (None, None)
+        }
+    };
+
+    if let Some(close) = autopair_close_for(ch, &ed.settings().filetype, prev_char, prev2_char) {
+        // Insert open char.
+        ed.mutate_edit(Edit::InsertChar { at: cursor, ch });
+        // Insert close char immediately after the open char.
+        // After inserting open at cursor, buffer cursor is at cursor.col+1.
+        let after = Position::new(cursor.row, cursor.col + 1);
+        ed.mutate_edit(Edit::InsertChar {
+            at: after,
+            ch: close,
+        });
+        // After inserting close, buffer cursor is at cursor.col+2.
+        // We want cursor between open and close: cursor.col+1.
+        let between_col = cursor.col + 1;
+        buf_set_cursor_rc(ed.buffer_mut(), cursor.row, between_col);
+        // Record the close char for skip-over. We store the row and
+        // the close char; col is not tracked precisely because chars
+        // typed inside the pair shift the close right. The skip-over
+        // logic checks the actual buffer char at cursor instead.
+        ed.pending_closes_mut()
+            .push((cursor.row, between_col, close));
+        return true;
+    }
+
+    // Tag autoclose: `>` in HTML/XML family (no prior `<` pair).
+    // This fires when autopair did NOT match `>` (e.g. `>` was
+    // typed directly, not via a skip-over of an auto-inserted `>`).
+    if ch == '>' && autoclose_tag && is_html_filetype(&ed.settings().filetype) {
+        ed.mutate_edit(Edit::InsertChar { at: cursor, ch });
+        let new_col = cursor.col + 1;
+        // scan_tag_opener looks at the line up to (new_col-1), i.e.
+        // the char just inserted is at index new_col-1.
+        autoclose_html_tag(ed, cursor.row, new_col);
+        return true;
+    }
+
+    false
+}
+
+/// Scan backwards from `new_col - 1` on `row` for an unclosed HTML/XML opener
+/// tag and insert its matching `</tag>` right after `new_col`, keeping the
+/// cursor between `>` and `</tag>`.
+fn autoclose_html_tag<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    row: usize,
+    new_col: usize,
+) {
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    // `new_col.saturating_sub(1)` is a char index; convert to a byte offset
+    // before slicing in scan_tag_opener.
+    if let Some(line) = buf_line(ed.buffer(), row) {
+        let char_col = new_col.saturating_sub(1);
+        let byte_col = line
+            .char_indices()
+            .nth(char_col)
+            .map_or(line.len(), |(b, _)| b);
+        if let Some(tag) = scan_tag_opener(&line, byte_col) {
+            let close_tag = format!("</{tag}>");
+            let insert_pos = Position::new(row, new_col);
+            ed.mutate_edit(Edit::InsertStr {
+                at: insert_pos,
+                text: close_tag,
+            });
+            // Cursor stays at new_col (between `>` and `</tag>`).
+            buf_set_cursor_rc(ed.buffer_mut(), row, new_col);
+        }
+    }
+}
+
+/// Plain character insert when no special insert/replace/autopair rule took
+/// over. Preserves the pending-closes stack so skip-over still works after
+/// typing inside a pair.
+fn plain_insert_char<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    ch: char,
+) {
+    // Plain insert — do not clear the pending-closes stack here.
+    // The stack is cleared on cursor motion or mode change (Esc).
+    // Clearing here would prevent skip-over from firing after the
+    // user types content inside an auto-paired bracket.
+    ed.mutate_edit(hjkl_buffer::Edit::InsertChar { at: cursor, ch });
 }
 /// Insert a newline at the cursor, applying autoindent / smartindent and
 /// optionally continuing a line comment when `formatoptions` has `r`.
