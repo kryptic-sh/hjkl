@@ -25,6 +25,18 @@ use hjkl_engine::buf_helpers::{
     buf_set_cursor_rc,
 };
 
+struct MotionEndpoint {
+    end: (usize, usize),
+    screen_charwise: bool,
+    sentence_inclusive: bool,
+}
+
+struct AdjustedMotionRange {
+    end: (usize, usize),
+    kind: RangeKind,
+    in_place: bool,
+}
+
 pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     op: Operator,
@@ -35,6 +47,37 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     // Peeked before the motion consumes it: a `;`/`,` repeat of `t`/`T`
     // skips the adjacent match, so staying put there means it failed.
     let find_repeat = vim(ed).find_repeat_skip;
+    let Some(endpoint) = resolve_op_motion_endpoint(ed, op, motion, count, start) else {
+        return;
+    };
+    let range = adjust_op_motion_range(ed, motion, count, start, find_repeat, endpoint);
+    if start == range.end
+        && range.kind != RangeKind::Linewise
+        && op_survives_in_place(motion, count)
+        && run_op_in_place(ed, op, start, range.end)
+    {
+        return;
+    }
+    // If the motion made no progress, abort the operator (vim behavior).
+    // A charwise edge motion that cannot advance leaves the buffer unchanged.
+    operate_over_motion_range(
+        ed,
+        op,
+        start,
+        range.end,
+        range.kind,
+        Some(motion),
+        !range.in_place,
+    );
+}
+
+fn resolve_op_motion_endpoint<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    motion: &Motion,
+    count: usize,
+    start: (usize, usize),
+) -> Option<MotionEndpoint> {
     // Tentatively apply motion to find the endpoint. Operator context
     // so `l` on the last char advances past-last (standard vim
     // exclusive-motion endpoint behaviour), enabling `dl` / `cl` /
@@ -44,11 +87,7 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     // Normal-mode `)` cannot report either.
     let mut sentence_inclusive = false;
     if matches!(motion, Motion::SentenceNext) {
-        let Some((pos, inclusive)) =
-            crate::vim::text_object::sentence_forward_for_operator(ed, count)
-        else {
-            return;
-        };
+        let (pos, inclusive) = crate::vim::text_object::sentence_forward_for_operator(ed, count)?;
         ed.jump_cursor(pos.0, pos.1);
         sentence_inclusive = inclusive;
     } else {
@@ -69,7 +108,7 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     // the operator with the cursor where the motion stopped: `d9gj` two
     // lines from the end deletes nothing.
     if screen_charwise && count > 1 && screen_motion_falls_short(ed, motion, count, start) {
-        return;
+        return None;
     }
     // Linewise motions normally cover their row even when their endpoint has
     // the same row. A bare `_` is a successful zero-distance motion, but
@@ -87,11 +126,21 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
                 | Motion::FirstNonBlankPrevLine
         ) || (matches!(motion, Motion::FirstNonBlankLine) && count > 1))
     {
-        return;
+        return None;
     }
-    // If the motion made no progress, abort the operator (vim behavior).
-    // A charwise edge motion that cannot advance leaves the buffer unchanged.
-    let mut kind = if screen_charwise {
+    Some(MotionEndpoint {
+        end,
+        screen_charwise,
+        sentence_inclusive,
+    })
+}
+
+fn op_motion_range_kind<H: hjkl_engine::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    motion: &Motion,
+    screen_charwise: bool,
+) -> RangeKind {
+    if screen_charwise {
         RangeKind::Exclusive
     } else if matches!(motion, Motion::SearchNext { .. }) {
         // `n` / `N` repeating a search offset (`:h search-offset`): an `e`
@@ -107,7 +156,19 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
         }
     } else {
         motion_kind(motion)
-    };
+    }
+}
+
+fn adjust_op_motion_range<H: hjkl_engine::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    motion: &Motion,
+    count: usize,
+    start: (usize, usize),
+    find_repeat: bool,
+    endpoint: MotionEndpoint,
+) -> AdjustedMotionRange {
+    let mut end = endpoint.end;
+    let mut kind = op_motion_range_kind(ed, motion, endpoint.screen_charwise);
     // Vim's `findpar` tail (`:h }`): a `}` that lands on the LAST line of the
     // buffer sits on that line's last character and sets `*pincl`, making the
     // motion inclusive — that is what lets `d}` in the final paragraph reach
@@ -116,11 +177,12 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     // Vim applies this to the zero-distance form too: with the cursor already
     // on the last char of the last line, `}` does not move and `d}` still
     // deletes that char. That case cannot be expressed as a zero-width
-    // INCLUSIVE range here, because the `start == end` abort below and the
-    // matching guard in `run_operator_over_range` reject every zero-width
-    // charwise range — and they must keep doing so, or `d$` on an empty line
-    // stops being a no-op. It is written as the equivalent one-char EXCLUSIVE
-    // range instead, the same shape `dl` on a line's final char produces.
+    // INCLUSIVE range here, because the `start == end` abort in
+    // `operate_over_motion_range` and the matching guard in
+    // `run_operator_over_range` reject every zero-width charwise range — and
+    // they must keep doing so, or `d$` on an empty line stops being a no-op.
+    // It is written as the equivalent one-char EXCLUSIVE range instead, the
+    // same shape `dl` on a line's final char produces.
     //
     // `last_row` is the last *content* row: ropey synthesizes a phantom empty
     // final row for a trailing `\n`, and the motion itself stops on the last
@@ -134,7 +196,7 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     let last_len = buf_line_chars(ed.buffer(), last_row);
     let lands_past_the_end = match motion {
         Motion::ParagraphNext => end.0 == last_row && end.1 + 1 == last_len,
-        Motion::SentenceNext => sentence_inclusive,
+        Motion::SentenceNext => endpoint.sentence_inclusive,
         _ => false,
     };
     if lands_past_the_end && kind == RangeKind::Exclusive && last_len > 0 {
@@ -149,10 +211,11 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     // buffer, `cw` on a word's last char (vim's `end_word()` `stop` flag),
     // `dtb` with `b` adjacent. Same zero-distance shape as the `}` tail
     // above, and written the same way — a one-char EXCLUSIVE range, because
-    // the abort below and `run_operator_over_range` both reject zero-width
-    // charwise ranges. Such a range stays on the cursor's character even on a
-    // closed fold: `d$` from a folded line's last character deletes just it
-    // in nvim 0.12.5, where `d$` from earlier in the line takes the fold.
+    // the abort in `operate_over_motion_range` and `run_operator_over_range`
+    // both reject zero-width charwise ranges. Such a range stays on the
+    // cursor's character even on a closed fold: `d$` from a folded line's
+    // last character deletes just it in nvim 0.12.5, where `d$` from earlier
+    // in the line takes the fold.
     let mut in_place = false;
     if start == end
         && end.1 < buf_line_chars(ed.buffer(), end.0)
@@ -169,6 +232,19 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     if matches!(motion, Motion::Right) && start.1 + 1 == buf_line_chars(ed.buffer(), start.0) {
         in_place = true;
     }
+    AdjustedMotionRange {
+        end,
+        kind,
+        in_place,
+    }
+}
+
+fn run_op_in_place<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    start: (usize, usize),
+    end: (usize, usize),
+) -> bool {
     // An operator over a motion that stayed put without cancelling it still
     // runs, on an empty range (measured against nvim 0.12.5). `c` starts
     // Insert at the cursor (`run_operator_over_range` does that for an empty
@@ -177,37 +253,40 @@ pub fn apply_op_with_motion<H: hjkl_engine::types::Host>(
     // operators change the cursor's character on the first line and the
     // whole line on any later one (`gU0` from column 0 of row 1 uppercases
     // that row). `d` / `y` / `gc` / `zf` have nothing to act on.
-    if start == end && kind != RangeKind::Linewise && op_survives_in_place(motion, count) {
-        let row = start.0;
-        let len = buf_line_chars(ed.buffer(), row);
-        match op {
-            Operator::Change => {
-                run_operator_over_range(ed, op, start, end, RangeKind::Exclusive);
-                return;
-            }
-            Operator::Indent
-            | Operator::Outdent
-            | Operator::AutoIndent
-            | Operator::Reflow
-            | Operator::ReflowKeepCursor => {
-                run_operator_over_range(ed, op, start, end, RangeKind::Linewise);
-                return;
-            }
-            Operator::Uppercase | Operator::Lowercase | Operator::ToggleCase | Operator::Rot13
-                if start.1 < len =>
-            {
+    let row = start.0;
+    let len = buf_line_chars(ed.buffer(), row);
+    match op {
+        Operator::Change => {
+            run_operator_over_range(ed, op, start, end, RangeKind::Exclusive);
+            true
+        }
+        Operator::Indent
+        | Operator::Outdent
+        | Operator::AutoIndent
+        | Operator::Reflow
+        | Operator::ReflowKeepCursor => {
+            run_operator_over_range(ed, op, start, end, RangeKind::Linewise);
+            true
+        }
+        Operator::Uppercase | Operator::Lowercase | Operator::ToggleCase | Operator::Rot13 => {
+            if start.1 < len {
                 let (from, to) = if row == 0 {
                     (start, (row, start.1 + 1))
                 } else {
                     ((row, 0), (row, len))
                 };
                 run_operator_over_range(ed, op, from, to, RangeKind::Exclusive);
-                return;
+                true
+            } else {
+                false
             }
-            _ => {}
         }
+        Operator::Delete
+        | Operator::Yank
+        | Operator::Fold
+        | Operator::Filter
+        | Operator::Comment => false,
     }
-    operate_over_motion_range(ed, op, start, end, kind, Some(motion), !in_place);
 }
 
 /// Whether `count` steps of `gj` / `gk` from `start` ran out of screen lines.
