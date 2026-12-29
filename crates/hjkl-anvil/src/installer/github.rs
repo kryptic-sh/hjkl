@@ -262,6 +262,13 @@ pub fn install_github_inner(
     })?
 }
 
+/// Outcome of downloading and verifying a Github release artifact.
+struct VerifiedDownload {
+    dl_path: PathBuf,
+    sha256: String,
+    is_tofu: bool,
+}
+
 /// The body of [`install_github_inner`], run while holding the install lock on
 /// the tool's package directory.
 fn install_github_locked(
@@ -281,6 +288,63 @@ fn install_github_locked(
     let expected = resolve_expected_sha(gh, name, &spec.version, triple, paths)?;
 
     // 2. Build download URL.
+    let (url, ext) = resolve_download_url(gh, &spec.version, triple)?;
+
+    // 3–4. Download to staging file and verify SHA-256.
+    let staging_dir = paths.cache_root.join("staging").join(name);
+    let verified =
+        download_and_verify(name, &url, ext, &staging_dir, &expected, download, progress)?;
+
+    // 5–6. Extract and locate the bin in the extracted tree.
+    let (extract_dir, rel_bin) =
+        extract_package(&verified.dl_path, ext, &staging_dir, &spec.bin, progress)?;
+
+    // 6b. TOFU: only now — the archive extracted cleanly and contains the
+    // expected binary — do we trust this hash and record it as the baseline.
+    if verified.is_tofu {
+        let mut sidecar = ChecksumSidecar::read_in(paths, name)?.unwrap_or_default();
+        sidecar.set(&spec.version, triple, &verified.sha256);
+        sidecar.write_in(paths, name)?;
+        progress(InstallStatus::TofuRecorded {
+            triple: triple.to_string(),
+            sha256: verified.sha256.clone(),
+        });
+    }
+
+    // 7. chmod 0755.
+    make_executable(&extract_dir.join(&rel_bin))?;
+
+    // 8. Two-stage rename: staging → final.
+    swap_into_place(&extract_dir, final_pkg, progress)?;
+
+    // 9–11. Symlink into bin/, write .rev sidecar, and report Done.
+    let bin_path = link_and_record(
+        name,
+        spec,
+        paths,
+        final_pkg,
+        &rel_bin,
+        verified.sha256,
+        progress,
+    )?;
+
+    // 12. Best-effort cleanup: the downloaded archive (and any residue) under
+    // `staging/<name>` is no longer needed once the package is installed. A
+    // failure here is non-fatal — a leftover artifact wastes disk, it doesn't
+    // break the install — so the result is deliberately ignored.
+    let _ = std::fs::remove_dir_all(&staging_dir);
+
+    Ok(bin_path)
+}
+
+/// Validate manifest URL components and expand the Github release URL and
+/// archive extension.
+fn resolve_download_url(
+    gh: &GithubMethod,
+    version: &str,
+    triple: &str,
+) -> Result<(String, &'static str), InstallError> {
+    // 2. Build download URL.
     //
     // `repo`, `version`, and the expanded asset name are pasted straight into
     // the URL path, so each has to be proven inert first: a value carrying
@@ -292,13 +356,13 @@ fn install_github_locked(
     if !is_safe_repo(&gh.repo) {
         return Err(InstallError::UnsafeUrlComponent(gh.repo.clone()));
     }
-    if !is_safe_url_component(&spec.version) {
-        return Err(InstallError::UnsafeUrlComponent(spec.version.clone()));
+    if !is_safe_url_component(version) {
+        return Err(InstallError::UnsafeUrlComponent(version.to_string()));
     }
     let asset = gh
         .asset_pattern
         .replace("{triple}", triple)
-        .replace("{version}", &spec.version);
+        .replace("{version}", version);
     // Validate the *expanded* asset — the pattern is only safe if what the
     // substitutions produce is.
     if !is_safe_url_component(&asset) {
@@ -306,18 +370,29 @@ fn install_github_locked(
     }
     let url = format!(
         "https://github.com/{}/releases/download/{}/{}",
-        gh.repo, spec.version, asset
+        gh.repo, version, asset
     );
+    Ok((url, asset_ext(&asset)))
+}
 
+/// Download the artifact into `staging_dir` and verify its SHA-256 against
+/// `expected`.
+fn download_and_verify(
+    name: &str,
+    url: &str,
+    ext: &str,
+    staging_dir: &Path,
+    expected: &ExpectedSha,
+    download: impl Fn(&str, &Path, &dyn Fn(InstallStatus)) -> Result<(), InstallError>,
+    progress: &dyn Fn(InstallStatus),
+) -> Result<VerifiedDownload, InstallError> {
     // 3. Download to staging file.
-    let staging_dir = paths.cache_root.join("staging").join(name);
-    std::fs::create_dir_all(&staging_dir)?;
+    std::fs::create_dir_all(staging_dir)?;
 
-    let ext = asset_ext(&asset);
     let dl_name = format!("{name}.{ext}");
     let dl_path = staging_dir.join(&dl_name);
 
-    download(&url, &dl_path, progress)?;
+    download(url, &dl_path, progress)?;
 
     // 4. Verify SHA-256 (or note that this is a first-time TOFU record).
     //
@@ -329,7 +404,7 @@ fn install_github_locked(
     // deferred to step 6b, after extraction + bin location succeed.
     progress(InstallStatus::Verifying);
     let actual_sha = sha256_file(&dl_path)?;
-    let is_tofu = match &expected {
+    let is_tofu = match expected {
         ExpectedSha::Pinned(expected_hash) | ExpectedSha::Cached(expected_hash) => {
             if &actual_sha != expected_hash {
                 return Err(InstallError::ChecksumMismatch {
@@ -341,8 +416,23 @@ fn install_github_locked(
         }
         ExpectedSha::Tofu => true,
     };
-    let recorded_sha = actual_sha.clone();
 
+    Ok(VerifiedDownload {
+        dl_path,
+        sha256: actual_sha,
+        is_tofu,
+    })
+}
+
+/// Extract the downloaded archive into a clean `staging_dir/extract` tree and
+/// locate `bin_name` within it.
+fn extract_package(
+    dl_path: &Path,
+    ext: &str,
+    staging_dir: &Path,
+    bin_name: &str,
+    progress: &dyn Fn(InstallStatus),
+) -> Result<(PathBuf, PathBuf), InstallError> {
     // 5. Extract.
     progress(InstallStatus::Extracting);
     let extract_dir = staging_dir.join("extract");
@@ -353,30 +443,24 @@ fn install_github_locked(
         std::fs::remove_dir_all(&extract_dir)?;
     }
     std::fs::create_dir_all(&extract_dir)?;
-    extract_archive(&dl_path, ext, &extract_dir, &spec.bin)?;
+    extract_archive(dl_path, ext, &extract_dir, bin_name)?;
 
     // 6. Locate the bin in the extracted tree.
-    let rel_bin = find_bin(&extract_dir, &spec.bin)
-        .ok_or_else(|| InstallError::BinNotFound(spec.bin.clone()))?;
-    let bin_in_extract = extract_dir.join(&rel_bin);
+    let rel_bin = find_bin(&extract_dir, bin_name)
+        .ok_or_else(|| InstallError::BinNotFound(bin_name.to_string()))?;
 
-    // 6b. TOFU: only now — the archive extracted cleanly and contains the
-    // expected binary — do we trust this hash and record it as the baseline.
-    if is_tofu {
-        let mut sidecar = ChecksumSidecar::read_in(paths, name)?.unwrap_or_default();
-        sidecar.set(&spec.version, triple, &actual_sha);
-        sidecar.write_in(paths, name)?;
-        progress(InstallStatus::TofuRecorded {
-            triple: triple.to_string(),
-            sha256: actual_sha.clone(),
-        });
-    }
+    Ok((extract_dir, rel_bin))
+}
 
-    // 7. chmod 0755.
-    make_executable(&bin_in_extract)?;
-
-    // 8. Two-stage rename: staging → final. `final_pkg` is the path the caller
-    // locked; its parent is already created there.
+/// Two-stage move of `extract_dir` into `final_pkg`, rolling back to a backup
+/// of any prior install on failure.
+fn swap_into_place(
+    extract_dir: &Path,
+    final_pkg: &Path,
+    progress: &dyn Fn(InstallStatus),
+) -> Result<(), InstallError> {
+    // 8. Two-stage rename: staging → final. `final_pkg` is the path
+    // `install_github_inner` locked; its parent is already created there.
     progress(InstallStatus::Installing);
     let bak = package_backup_path(final_pkg);
 
@@ -387,27 +471,40 @@ fn install_github_locked(
     }
 
     // Move the extracted tree into place.
-    match move_dir_cross_device(&extract_dir, final_pkg) {
+    match move_dir_cross_device(extract_dir, final_pkg) {
         Ok(()) => {
             // Success — remove backup.
             if bak.exists() {
                 let _ = std::fs::remove_dir_all(&bak);
             }
+            Ok(())
         }
         Err(e) => {
             // Rollback.
             if bak.exists() {
                 let _ = move_dir_cross_device(&bak, final_pkg);
             }
-            return Err(InstallError::Io(e));
+            Err(InstallError::Io(e))
         }
     }
+}
 
+/// Symlink the installed binary into `bin/`, write the `.rev` sidecar, and
+/// emit `Done`.
+fn link_and_record(
+    name: &str,
+    spec: &ToolSpec,
+    paths: &store::AnvilPaths,
+    final_pkg: &Path,
+    rel_bin: &Path,
+    recorded_sha: String,
+    progress: &dyn Fn(InstallStatus),
+) -> Result<PathBuf, InstallError> {
     // 9. Symlink into bin/.
     let bin_dir = store::bin_dir_in(paths);
     std::fs::create_dir_all(&bin_dir)?;
     let link = bin_dir.join(&spec.bin);
-    let bin_abs = final_pkg.join(&rel_bin);
+    let bin_abs = final_pkg.join(rel_bin);
     atomic_symlink(&link, &bin_abs)?;
 
     // 10. Write .rev sidecar.
@@ -422,12 +519,6 @@ fn install_github_locked(
     progress(InstallStatus::Done {
         bin_path: bin_path.clone(),
     });
-
-    // 12. Best-effort cleanup: the downloaded archive (and any residue) under
-    // `staging/<name>` is no longer needed once the package is installed. A
-    // failure here is non-fatal — a leftover artifact wastes disk, it doesn't
-    // break the install — so the result is deliberately ignored.
-    let _ = std::fs::remove_dir_all(&staging_dir);
 
     Ok(bin_path)
 }
