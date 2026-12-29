@@ -118,6 +118,30 @@ pub fn popup(
         return;
     }
 
+    let Some(size) = popup_size(completion, viewport.width) else {
+        return;
+    };
+    let placement = place_popup(anchor, viewport, size);
+    // Record orientation so the key handlers can mirror cursor navigation to
+    // match the on-screen layout (best match at bottom when flipped).
+    completion.note_flip(placement.flipped);
+    draw_popup(frame, completion, theme, size.visible_count, placement);
+}
+
+#[derive(Clone, Copy)]
+struct PopupSize {
+    visible_count: u16,
+    width: u16,
+    height: u16,
+}
+
+#[derive(Clone, Copy)]
+struct PopupPlacement {
+    area: Rect,
+    flipped: bool,
+}
+
+fn popup_size(completion: &Completion, viewport_width: u16) -> Option<PopupSize> {
     const MIN_WIDTH: u16 = 20;
     const MAX_HEIGHT: u16 = 10;
     // Cap the popup so one item with a huge `detail` (e.g. rust-analyzer returns
@@ -129,7 +153,7 @@ pub fn popup(
 
     let visible_count = completion.visible.len().min(MAX_HEIGHT as usize) as u16;
     if visible_count == 0 {
-        return;
+        return None;
     }
 
     // Determine width from longest label + (clamped) detail.
@@ -147,33 +171,52 @@ pub fn popup(
         })
         .max()
         .unwrap_or(MIN_WIDTH as usize) as u16;
-    let popup_w = content_width
+    let width = content_width
         .clamp(MIN_WIDTH, MAX_WIDTH)
-        .min(viewport.width);
+        .min(viewport_width);
+    let height = visible_count + 2; // +2 for border
 
+    Some(PopupSize {
+        visible_count,
+        width,
+        height,
+    })
+}
+
+fn place_popup(anchor: Rect, viewport: Rect, size: PopupSize) -> PopupPlacement {
     // Popup position: one row below anchor, clamped to viewport.
-    let popup_h = visible_count + 2; // +2 for border
     let below_row = anchor.y + 1;
-    let flipped = below_row + popup_h > viewport.y + viewport.height;
-    // Record orientation so the key handlers can mirror cursor navigation to
-    // match the on-screen layout (best match at bottom when flipped).
-    completion.note_flip(flipped);
+    let flipped = below_row + size.height > viewport.y + viewport.height;
     let popup_y = if flipped {
         // Would extend past bottom — shift above cursor.
-        anchor.y.saturating_sub(popup_h).max(viewport.y)
+        anchor.y.saturating_sub(size.height).max(viewport.y)
     } else {
         below_row
     };
     let popup_x = anchor
         .x
-        .min(viewport.x + viewport.width.saturating_sub(popup_w));
+        .min(viewport.x + viewport.width.saturating_sub(size.width));
 
-    let area = Rect {
-        x: popup_x,
-        y: popup_y,
-        width: popup_w,
-        height: popup_h,
-    };
+    PopupPlacement {
+        area: Rect {
+            x: popup_x,
+            y: popup_y,
+            width: size.width,
+            height: size.height,
+        },
+        flipped,
+    }
+}
+
+fn draw_popup(
+    frame: &mut Frame,
+    completion: &Completion,
+    theme: &CompletionTheme,
+    visible_count: u16,
+    placement: PopupPlacement,
+) {
+    let area = placement.area;
+    let flipped = placement.flipped;
 
     frame.render_widget(Clear, area);
 
