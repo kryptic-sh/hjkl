@@ -424,6 +424,20 @@ pub fn apply_op_mark<H: hjkl_engine::types::Host>(
     operate_over_motion_range(ed, op, start, end, kind, None, true);
 }
 
+struct ExclusiveAdjustment {
+    start: (usize, usize),
+    end: (usize, usize),
+    kind: RangeKind,
+    end_adjusted: bool,
+}
+
+struct FoldExpandedRange {
+    start: (usize, usize),
+    end: (usize, usize),
+    kind: RangeKind,
+    cursor_restore: (usize, usize),
+}
+
 /// The half of [`apply_op_with_motion`] that runs once the motion's endpoint
 /// is known: vim's range adjustments (`:h exclusive`, closed folds, the
 /// charwise-delete promotion), then the operator itself. `start` is where the
@@ -435,9 +449,9 @@ pub fn apply_op_mark<H: hjkl_engine::types::Host>(
 pub fn operate_over_motion_range<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     op: Operator,
-    mut start: (usize, usize),
-    mut end: (usize, usize),
-    mut kind: RangeKind,
+    start: (usize, usize),
+    end: (usize, usize),
+    kind: RangeKind,
     motion: Option<&Motion>,
     include_folds: bool,
 ) {
@@ -448,7 +462,7 @@ pub fn operate_over_motion_range<H: hjkl_engine::types::Host>(
     // cursor the undo step saves (`<ku` / `cbx<Esc>u` return there). `gq` /
     // `gw` keep the cursor's own (`gqku` returns to it in nvim 0.12.5), and
     // `gw` reads the parked cursor as the one to put back. Held separately
-    // from `start` because the exclusive-motion adjustment below can move the
+    // from `start` because `adjust_exclusive_motion_range` can move the
     // range's *backward* endpoint, which must not drag the parked cursor.
     let mut cursor_restore = if matches!(op, Operator::Reflow | Operator::ReflowKeepCursor) {
         start
@@ -460,129 +474,208 @@ pub fn operate_over_motion_range<H: hjkl_engine::types::Host>(
     if start == end && !matches!(kind, RangeKind::Linewise) {
         return;
     }
-    // Vim special case (`:h word`): when `w`/`W` is used with an operator and
-    // the last word moved over ends its line, the operated text stops at the
-    // end of that line instead of eating the line break into the next line's
-    // first word. `d2w` that ends mid-line on a later row is unaffected, since
-    // its last word is not at end-of-line. vim's `fwd_word` does this by
-    // stopping on the NUL of the last word's line, so the white space after
-    // that word goes too (`dw` on `"ab  "` takes `"ab  "`): when the motion
-    // crossed onto a later row, `end` becomes that NUL, still exclusive.
-    if word_fwd
-        && kind == RangeKind::Exclusive
-        && end.0 > start.0
-        && let Some(word_end) = last_word_end_before(ed, start, end)
-        && word_end.0 < end.0
-    {
-        end = (word_end.0, buf_line_chars(ed.buffer(), word_end.0));
-    }
-    // Vim's exclusive-motion adjustment (`:h exclusive`), motion form — the
-    // same rule `apply_op_with_text_object` applies to inner bracket objects.
-    // When an exclusive charwise range ends in column 0 of a later row, the
-    // end pulls back to the end of the previous line and the motion becomes
-    // inclusive; when the start also sits at or before the first non-blank of
-    // its own line, the whole range promotes to linewise. This is what makes
-    // `d}` from column 0 delete its paragraph linewise (so `y}P` pastes above
-    // like nvim) while `d}` from mid-line stops at end-of-line instead of
-    // eating the line break. Vim records that it did this (`end_adjusted`);
-    // `gq` reads it below.
-    let mut end_adjusted = false;
-    if kind == RangeKind::Exclusive {
-        let forward = end.0 >= start.0;
-        let (top, bot) = if forward { (start, end) } else { (end, start) };
-        if bot.1 == 0 && bot.0 > top.0 {
-            let prev = bot.0 - 1;
-            let prev_len = buf_line_chars(ed.buffer(), prev);
-            let indent = buf_line(ed.buffer(), top.0)
-                .unwrap_or_default()
-                .chars()
-                .take_while(|c| *c == ' ' || *c == '\t')
-                .count();
-            let new_bot = if top.1 <= indent {
-                kind = RangeKind::Linewise;
-                (prev, 0)
-            } else if prev_len > 0 {
-                kind = RangeKind::Inclusive;
-                (prev, prev_len - 1)
-            } else {
-                // Previous line is empty: nothing to include, stay exclusive.
-                (prev, 0)
-            };
-            if forward {
-                end = new_bot;
-            } else {
-                start = new_bot;
-            }
-            end_adjusted = true;
-        }
-    }
-    // Vim's `do_pending_operator()`: "Include folded lines completely." An
-    // endpoint that lands inside a CLOSED fold is pushed out to that fold's
-    // far edge — `:h fold`, "a closed fold is included as a whole" — so
-    // `x` / `y$` on a fold take the whole fold, and `dj` / `d3w` whose motion
-    // stops part-way into a later fold take all of it. This runs AFTER the
-    // word-EOL clamp and the exclusive-motion adjustment: `d3w` whose third
-    // word ends at the line above a fold pulls back to that line and never
-    // reaches the fold (measured against nvim 0.12.5).
-    //
-    // `Comment` is dispatched to `toggle_comment_range` below, so it keeps its
-    // normal motion-driven path.
+    let end = if word_fwd {
+        clamp_word_fwd_eol(ed, start, end, kind)
+    } else {
+        end
+    };
+    let adjusted = adjust_exclusive_motion_range(ed, start, end, kind);
+    let mut start = adjusted.start;
+    let mut end = adjusted.end;
+    let mut kind = adjusted.kind;
+    // `Comment` is dispatched to `toggle_comment_range` in `run_motion_operator`,
+    // so it keeps its normal motion-driven path.
     if op != Operator::Comment && (include_folds || percent) {
-        let (top, bot) = order(start, end);
-        if kind == RangeKind::Linewise {
-            // Linewise: both edges grow to cover every closed fold the row
-            // range touches, exactly as `dd` on a fold does.
-            let (fold_top, fold_bot) = expand_linewise_over_closed_folds(ed.buffer(), top.0, bot.0);
-            // A top row inside a closed fold also moves to column 0, and the
-            // operator's start with it (`zfjyj` / `zfjgUj` from column 4 of
-            // the fold park on its first column in nvim 0.12.5).
-            let top_in_fold =
-                expand_linewise_over_closed_folds(ed.buffer(), top.0, top.0) != (top.0, top.0);
-            let new_top = (fold_top, if top_in_fold { 0 } else { top.1 });
-            let new_bot = (fold_bot, bot.1);
-            if top_in_fold && cursor_restore == top {
-                cursor_restore = new_top;
-            }
-            if start == top {
-                (start, end) = (new_top, new_bot);
-            } else {
-                (start, end) = (new_bot, new_top);
-            }
-        } else if start < end {
-            // Charwise, only when the motion went FORWARD: a backward or
-            // zero-length charwise motion keeps its range as-is (`db` / `d0`
-            // from inside a closed fold delete just the characters before
-            // the cursor). The near edge goes to column 0 of the fold it sits
-            // in, so `x` / `dw` from column 2 of a closed fold take the fold
-            // from its first character.
-            let start_fold = expand_linewise_over_closed_folds(ed.buffer(), start.0, start.0);
-            if start_fold != (start.0, start.0) {
-                start = (start_fold.0, 0);
-            }
-            // The far edge grows unless it is an exclusive column 0, which
-            // covers nothing on its row.
-            let (_, fold_end) = expand_linewise_over_closed_folds(ed.buffer(), end.0, end.0);
-            if fold_end > end.0 && (end.1 > 0 || kind == RangeKind::Inclusive) {
-                // Vim parks the endpoint on the fold's last row at
-                // `strlen(line)`, one past its final character; the equivalent
-                // hjkl range is that final character, INCLUSIVE. The
-                // charwise-delete promotion below then turns `x` / `dw` on a
-                // fold into the linewise register nvim records, while `yw` /
-                // `cw` keep the charwise one.
-                let last_col = buf_line_chars(ed.buffer(), fold_end).saturating_sub(1);
-                kind = RangeKind::Inclusive;
-                end = (fold_end, last_col);
-            }
-        }
+        let expanded = expand_motion_over_closed_folds(ed, start, end, kind, cursor_restore);
+        start = expanded.start;
+        end = expanded.end;
+        kind = expanded.kind;
+        cursor_restore = expanded.cursor_restore;
     }
     // Delete only; `y}` / `c}` keep their charwise range, which is why this is
-    // not folded into the adjustment above.
+    // not folded into `adjust_exclusive_motion_range`.
     // `d%` across lines stays charwise in nvim 0.12.5 (`d%` on two lines
     // `(ab` / `cd)` leaves an empty line) where every other motion tried is
     // promoted.
     if !percent && delete_goes_linewise(ed, op, start, end, kind) {
         kind = RangeKind::Linewise;
     }
+    run_motion_operator(
+        ed,
+        op,
+        start,
+        end,
+        kind,
+        cursor_restore,
+        adjusted.end_adjusted,
+    );
+}
+
+/// Vim special case (`:h word`): when `w`/`W` is used with an operator and
+/// the last word moved over ends its line, the operated text stops at the
+/// end of that line instead of eating the line break into the next line's
+/// first word. `d2w` that ends mid-line on a later row is unaffected, since
+/// its last word is not at end-of-line. vim's `fwd_word` does this by
+/// stopping on the NUL of the last word's line, so the white space after
+/// that word goes too (`dw` on `"ab  "` takes `"ab  "`): when the motion
+/// crossed onto a later row, `end` becomes that NUL, still exclusive.
+fn clamp_word_fwd_eol<H: hjkl_engine::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    start: (usize, usize),
+    end: (usize, usize),
+    kind: RangeKind,
+) -> (usize, usize) {
+    if kind == RangeKind::Exclusive
+        && end.0 > start.0
+        && let Some(word_end) = last_word_end_before(ed, start, end)
+        && word_end.0 < end.0
+    {
+        (word_end.0, buf_line_chars(ed.buffer(), word_end.0))
+    } else {
+        end
+    }
+}
+
+/// Vim's exclusive-motion adjustment (`:h exclusive`), motion form — the
+/// same rule `apply_op_with_text_object` applies to inner bracket objects.
+/// When an exclusive charwise range ends in column 0 of a later row, the
+/// end pulls back to the end of the previous line and the motion becomes
+/// inclusive; when the start also sits at or before the first non-blank of
+/// its own line, the whole range promotes to linewise. This is what makes
+/// `d}` from column 0 delete its paragraph linewise (so `y}P` pastes above
+/// like nvim) while `d}` from mid-line stops at end-of-line instead of
+/// eating the line break. Vim records that it did this (`end_adjusted`);
+/// `gq` reads it in `run_motion_operator`.
+fn adjust_exclusive_motion_range<H: hjkl_engine::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    start: (usize, usize),
+    end: (usize, usize),
+    kind: RangeKind,
+) -> ExclusiveAdjustment {
+    if kind != RangeKind::Exclusive {
+        return ExclusiveAdjustment {
+            start,
+            end,
+            kind,
+            end_adjusted: false,
+        };
+    }
+    let forward = end.0 >= start.0;
+    let (top, bot) = if forward { (start, end) } else { (end, start) };
+    if bot.1 != 0 || bot.0 <= top.0 {
+        return ExclusiveAdjustment {
+            start,
+            end,
+            kind,
+            end_adjusted: false,
+        };
+    }
+    let prev = bot.0 - 1;
+    let prev_len = buf_line_chars(ed.buffer(), prev);
+    let indent = buf_line(ed.buffer(), top.0)
+        .unwrap_or_default()
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .count();
+    let (new_bot, new_kind) = if top.1 <= indent {
+        ((prev, 0), RangeKind::Linewise)
+    } else if prev_len > 0 {
+        ((prev, prev_len - 1), RangeKind::Inclusive)
+    } else {
+        // Previous line is empty: nothing to include, stay exclusive.
+        ((prev, 0), kind)
+    };
+    let (start, end) = if forward {
+        (start, new_bot)
+    } else {
+        (new_bot, end)
+    };
+    ExclusiveAdjustment {
+        start,
+        end,
+        kind: new_kind,
+        end_adjusted: true,
+    }
+}
+
+/// Vim's `do_pending_operator()`: "Include folded lines completely." An
+/// endpoint that lands inside a CLOSED fold is pushed out to that fold's
+/// far edge — `:h fold`, "a closed fold is included as a whole" — so
+/// `x` / `y$` on a fold take the whole fold, and `dj` / `d3w` whose motion
+/// stops part-way into a later fold take all of it. This runs AFTER the
+/// word-EOL clamp and the exclusive-motion adjustment: `d3w` whose third
+/// word ends at the line above a fold pulls back to that line and never
+/// reaches the fold (measured against nvim 0.12.5).
+fn expand_motion_over_closed_folds<H: hjkl_engine::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    mut start: (usize, usize),
+    mut end: (usize, usize),
+    mut kind: RangeKind,
+    mut cursor_restore: (usize, usize),
+) -> FoldExpandedRange {
+    let (top, bot) = order(start, end);
+    if kind == RangeKind::Linewise {
+        // Linewise: both edges grow to cover every closed fold the row
+        // range touches, exactly as `dd` on a fold does.
+        let (fold_top, fold_bot) = expand_linewise_over_closed_folds(ed.buffer(), top.0, bot.0);
+        // A top row inside a closed fold also moves to column 0, and the
+        // operator's start with it (`zfjyj` / `zfjgUj` from column 4 of
+        // the fold park on its first column in nvim 0.12.5).
+        let top_in_fold =
+            expand_linewise_over_closed_folds(ed.buffer(), top.0, top.0) != (top.0, top.0);
+        let new_top = (fold_top, if top_in_fold { 0 } else { top.1 });
+        let new_bot = (fold_bot, bot.1);
+        if top_in_fold && cursor_restore == top {
+            cursor_restore = new_top;
+        }
+        if start == top {
+            (start, end) = (new_top, new_bot);
+        } else {
+            (start, end) = (new_bot, new_top);
+        }
+    } else if start < end {
+        // Charwise, only when the motion went FORWARD: a backward or
+        // zero-length charwise motion keeps its range as-is (`db` / `d0`
+        // from inside a closed fold delete just the characters before
+        // the cursor). The near edge goes to column 0 of the fold it sits
+        // in, so `x` / `dw` from column 2 of a closed fold take the fold
+        // from its first character.
+        let start_fold = expand_linewise_over_closed_folds(ed.buffer(), start.0, start.0);
+        if start_fold != (start.0, start.0) {
+            start = (start_fold.0, 0);
+        }
+        // The far edge grows unless it is an exclusive column 0, which
+        // covers nothing on its row.
+        let (_, fold_end) = expand_linewise_over_closed_folds(ed.buffer(), end.0, end.0);
+        if fold_end > end.0 && (end.1 > 0 || kind == RangeKind::Inclusive) {
+            // Vim parks the endpoint on the fold's last row at
+            // `strlen(line)`, one past its final character; the equivalent
+            // hjkl range is that final character, INCLUSIVE. The
+            // charwise-delete promotion in `operate_over_motion_range` then
+            // turns `x` / `dw` on a fold into the linewise register nvim
+            // records, while `yw` / `cw` keep the charwise one.
+            let last_col = buf_line_chars(ed.buffer(), fold_end).saturating_sub(1);
+            kind = RangeKind::Inclusive;
+            end = (fold_end, last_col);
+        }
+    }
+    FoldExpandedRange {
+        start,
+        end,
+        kind,
+        cursor_restore,
+    }
+}
+
+fn run_motion_operator<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    start: (usize, usize),
+    end: (usize, usize),
+    kind: RangeKind,
+    cursor_restore: (usize, usize),
+    end_adjusted: bool,
+) {
     // Restore cursor before selecting (so Yank leaves cursor at start).
     ed.jump_cursor(cursor_restore.0, cursor_restore.1);
 
