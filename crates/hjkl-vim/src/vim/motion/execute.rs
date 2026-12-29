@@ -199,19 +199,90 @@ pub fn apply_motion_kind<H: hjkl_engine::types::Host>(
     count: usize,
 ) {
     let count = count.max(1);
-    match kind {
-        hjkl_engine::MotionKind::CharLeft => {
-            execute_motion_with_block_vcol(ed, Motion::Left, count);
+    let _handled = apply_horizontal_motion_kind(ed, kind, count)
+        || apply_vertical_motion_kind(ed, kind, count)
+        || apply_word_motion_kind(ed, kind, count)
+        || apply_find_and_section_motion_kind(ed, kind, count)
+        || apply_viewport_motion_kind(ed, kind, count);
+    // `MotionKind` is `#[non_exhaustive]` and now lives in another crate, so
+    // the engine can add a motion this FSM has never heard of. Ignoring it
+    // is the honest response: a discipline cannot execute a motion it has
+    // no binding for. Every variant that exists today is handled above.
+}
+
+#[derive(Clone, Copy)]
+enum VerticalDirection {
+    Down,
+    Up,
+}
+
+#[derive(Clone, Copy)]
+enum PageScroll {
+    HalfDown,
+    HalfUp,
+    FullDown,
+    FullUp,
+}
+
+fn apply_horizontal_motion_kind<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    kind: hjkl_engine::MotionKind,
+    count: usize,
+) -> bool {
+    let (motion, effective_count) = match kind {
+        hjkl_engine::MotionKind::CharLeft => (Motion::Left, count),
+        hjkl_engine::MotionKind::CharRight => (Motion::Right, count),
+        // `0`: first column of the current line.
+        // count is ignored — matches vim `0` semantics.
+        hjkl_engine::MotionKind::LineStart => (Motion::LineStart, 1),
+        // `<Home>`: as `0`, but leaves a closed fold closed.
+        hjkl_engine::MotionKind::Home => (Motion::Home, 1),
+        // `^`: first non-blank column on the current line.
+        // count is ignored — matches vim `^` semantics.
+        hjkl_engine::MotionKind::FirstNonBlank => (Motion::FirstNonBlank, 1),
+        // `[count]$` / `<End>`: move count-1 lines down then land
+        // at the last character of the destination line.
+        hjkl_engine::MotionKind::LineEnd => (Motion::LineEnd, count),
+        _ => return false,
+    };
+    execute_motion_with_block_vcol(ed, motion, effective_count);
+    true
+}
+
+fn apply_first_non_blank_vertical<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    count: usize,
+    dir: VerticalDirection,
+) {
+    let folds = hjkl_engine::SnapshotFoldProvider::from_buffer(ed.buffer());
+    let mut sticky = ed.sticky_col();
+    let tabstop = ed.settings().tabstop;
+    match dir {
+        VerticalDirection::Down => {
+            hjkl_engine::motions::move_down(ed.buffer_mut(), &folds, count, &mut sticky, tabstop);
         }
-        hjkl_engine::MotionKind::CharRight => {
-            execute_motion_with_block_vcol(ed, Motion::Right, count);
+        VerticalDirection::Up => {
+            hjkl_engine::motions::move_up(ed.buffer_mut(), &folds, count, &mut sticky, tabstop);
         }
-        hjkl_engine::MotionKind::LineDown => {
-            execute_motion_with_block_vcol(ed, Motion::Down, count);
-        }
-        hjkl_engine::MotionKind::LineUp => {
-            execute_motion_with_block_vcol(ed, Motion::Up, count);
-        }
+    }
+    ed.set_sticky_col(sticky);
+    hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
+    let pos = ed.cursor();
+    ed.move_cursor(Move::Jump {
+        row: pos.0,
+        col: pos.1,
+    });
+    ed.sync_buffer_from_textarea();
+}
+
+fn apply_vertical_motion_kind<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    kind: hjkl_engine::MotionKind,
+    count: usize,
+) -> bool {
+    let motion = match kind {
+        hjkl_engine::MotionKind::LineDown => Motion::Down,
+        hjkl_engine::MotionKind::LineUp => Motion::Up,
         hjkl_engine::MotionKind::FirstNonBlankDown => {
             // `+`: move down `count` lines then land on first non-blank.
             // Not a big-jump (no jump-list entry). The landed first
@@ -219,171 +290,138 @@ pub fn apply_motion_kind<H: hjkl_engine::types::Host>(
             // curswant to where it lands (jump class). Mirrors
             // scroll_cursor_rows semantics but goes through the fold-aware
             // buffer motion path.
-            let folds = hjkl_engine::SnapshotFoldProvider::from_buffer(ed.buffer());
-            let mut sticky = ed.sticky_col();
-            let tabstop = ed.settings().tabstop;
-            hjkl_engine::motions::move_down(ed.buffer_mut(), &folds, count, &mut sticky, tabstop);
-            ed.set_sticky_col(sticky);
-            hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
-            let pos = ed.cursor();
-            ed.move_cursor(Move::Jump {
-                row: pos.0,
-                col: pos.1,
-            });
-            ed.sync_buffer_from_textarea();
+            apply_first_non_blank_vertical(ed, count, VerticalDirection::Down);
+            return true;
         }
         hjkl_engine::MotionKind::FirstNonBlankUp => {
             // `-`: move up `count` lines then land on first non-blank.
             // Same pattern as FirstNonBlankDown, direction reversed.
-            let folds = hjkl_engine::SnapshotFoldProvider::from_buffer(ed.buffer());
-            let mut sticky = ed.sticky_col();
-            let tabstop = ed.settings().tabstop;
-            hjkl_engine::motions::move_up(ed.buffer_mut(), &folds, count, &mut sticky, tabstop);
-            ed.set_sticky_col(sticky);
-            hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
-            let pos = ed.cursor();
-            ed.move_cursor(Move::Jump {
-                row: pos.0,
-                col: pos.1,
-            });
-            ed.sync_buffer_from_textarea();
+            apply_first_non_blank_vertical(ed, count, VerticalDirection::Up);
+            return true;
         }
-        hjkl_engine::MotionKind::WordForward => {
-            execute_motion_with_block_vcol(ed, Motion::WordFwd, count);
-        }
-        hjkl_engine::MotionKind::BigWordForward => {
-            execute_motion_with_block_vcol(ed, Motion::BigWordFwd, count);
-        }
-        hjkl_engine::MotionKind::WordBackward => {
-            execute_motion_with_block_vcol(ed, Motion::WordBack, count);
-        }
-        hjkl_engine::MotionKind::BigWordBackward => {
-            execute_motion_with_block_vcol(ed, Motion::BigWordBack, count);
-        }
-        hjkl_engine::MotionKind::WordEnd => {
-            execute_motion_with_block_vcol(ed, Motion::WordEnd, count);
-        }
-        hjkl_engine::MotionKind::BigWordEnd => {
-            execute_motion_with_block_vcol(ed, Motion::BigWordEnd, count);
-        }
-        hjkl_engine::MotionKind::LineStart => {
-            // `0`: first column of the current line.
-            // count is ignored — matches vim `0` semantics.
-            execute_motion_with_block_vcol(ed, Motion::LineStart, 1);
-        }
-        hjkl_engine::MotionKind::Home => {
-            // `<Home>`: as `0`, but leaves a closed fold closed.
-            execute_motion_with_block_vcol(ed, Motion::Home, 1);
-        }
-        hjkl_engine::MotionKind::FirstNonBlank => {
-            // `^`: first non-blank column on the current line.
-            // count is ignored — matches vim `^` semantics.
-            execute_motion_with_block_vcol(ed, Motion::FirstNonBlank, 1);
-        }
+        hjkl_engine::MotionKind::FirstNonBlankLine => Motion::FirstNonBlankLine,
         hjkl_engine::MotionKind::GotoLine => {
             // `G`: bare `G` → last line; `count G` → jump to line `count`.
-            // apply_motion_kind normalises the raw count to count.max(1)
-            // above, so count == 1 means "bare G" (last line) and count > 1
+            // apply_motion_kind normalises the raw count to count.max(1),
+            // so count == 1 means "bare G" (last line) and count > 1
             // means "go to line N". execute_motion's FileBottom arm applies
             // the same `count > 1` check before calling move_bottom, so the
             // convention aligns: pass count straight through.
             // FileBottom is vertical — update_block_vcol is a no-op here
             // (preserves vcol), so the helper is safe to use.
-            execute_motion_with_block_vcol(ed, Motion::FileBottom, count);
+            Motion::FileBottom
         }
-        hjkl_engine::MotionKind::LineEnd => {
-            // `[count]$` / `<End>`: move count-1 lines down then land
-            // at the last character of the destination line.
-            execute_motion_with_block_vcol(ed, Motion::LineEnd, count);
-        }
-        hjkl_engine::MotionKind::FindRepeat => {
-            // `;` — repeat last f/F/t/T in the same direction.
-            // execute_motion resolves FindRepeat via vim(ed).last_find;
-            // no-op if no prior find exists (None arm returns early).
-            execute_motion_with_block_vcol(ed, Motion::FindRepeat { reverse: false }, count);
-        }
-        hjkl_engine::MotionKind::FindRepeatReverse => {
-            // `,` — repeat last f/F/t/T in the reverse direction.
-            // execute_motion resolves FindRepeat via vim(ed).last_find;
-            // no-op if no prior find exists (None arm returns early).
-            execute_motion_with_block_vcol(ed, Motion::FindRepeat { reverse: true }, count);
-        }
-        hjkl_engine::MotionKind::BracketMatch => {
-            // `%` — jump to the matching bracket.
-            // count is passed through; engine-side matching_bracket handles
-            // the no-match case as a no-op (cursor stays). Engine FSM arm
-            // for `%` in parse_motion is kept intact for macro-replay.
-            execute_motion_with_block_vcol(ed, Motion::MatchBracket, count);
-        }
-        hjkl_engine::MotionKind::ViewportTop => {
-            // `H` — cursor to top of visible viewport, then count-1 rows down.
-            // Engine FSM arm for `H` in parse_motion is kept intact for macro-replay.
-            execute_motion_with_block_vcol(ed, Motion::ViewportTop, count);
-        }
-        hjkl_engine::MotionKind::ViewportMiddle => {
-            // `M` — cursor to middle of visible viewport; count ignored.
-            // Engine FSM arm for `M` in parse_motion is kept intact for macro-replay.
-            execute_motion_with_block_vcol(ed, Motion::ViewportMiddle, count);
-        }
-        hjkl_engine::MotionKind::ViewportBottom => {
-            // `L` — cursor to bottom of visible viewport, then count-1 rows up.
-            // Engine FSM arm for `L` in parse_motion is kept intact for macro-replay.
-            execute_motion_with_block_vcol(ed, Motion::ViewportBottom, count);
-        }
+        _ => return false,
+    };
+    execute_motion_with_block_vcol(ed, motion, count);
+    true
+}
+
+fn apply_word_motion_kind<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    kind: hjkl_engine::MotionKind,
+    count: usize,
+) -> bool {
+    let motion = match kind {
+        hjkl_engine::MotionKind::WordForward => Motion::WordFwd,
+        hjkl_engine::MotionKind::BigWordForward => Motion::BigWordFwd,
+        hjkl_engine::MotionKind::WordBackward => Motion::WordBack,
+        hjkl_engine::MotionKind::BigWordBackward => Motion::BigWordBack,
+        hjkl_engine::MotionKind::WordEnd => Motion::WordEnd,
+        hjkl_engine::MotionKind::BigWordEnd => Motion::BigWordEnd,
+        _ => return false,
+    };
+    execute_motion_with_block_vcol(ed, motion, count);
+    true
+}
+
+fn apply_find_and_section_motion_kind<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    kind: hjkl_engine::MotionKind,
+    count: usize,
+) -> bool {
+    let motion = match kind {
+        // `;` — repeat last f/F/t/T in the same direction.
+        // execute_motion resolves FindRepeat via vim(ed).last_find;
+        // no-op if no prior find exists (None arm returns early).
+        hjkl_engine::MotionKind::FindRepeat => Motion::FindRepeat { reverse: false },
+        // `,` — repeat last f/F/t/T in the reverse direction.
+        // execute_motion resolves FindRepeat via vim(ed).last_find;
+        // no-op if no prior find exists (None arm returns early).
+        hjkl_engine::MotionKind::FindRepeatReverse => Motion::FindRepeat { reverse: true },
+        // `%` — jump to the matching bracket.
+        // count is passed through; engine-side matching_bracket handles
+        // the no-match case as a no-op (cursor stays). Engine FSM arm
+        // for `%` in parse_motion is kept intact for macro-replay.
+        hjkl_engine::MotionKind::BracketMatch => Motion::MatchBracket,
+        hjkl_engine::MotionKind::SectionBackward => Motion::SectionBackward,
+        hjkl_engine::MotionKind::SectionForward => Motion::SectionForward,
+        hjkl_engine::MotionKind::SectionEndBackward => Motion::SectionEndBackward,
+        hjkl_engine::MotionKind::SectionEndForward => Motion::SectionEndForward,
+        _ => return false,
+    };
+    execute_motion_with_block_vcol(ed, motion, count);
+    true
+}
+
+fn apply_page_scroll<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    scroll: PageScroll,
+    count: usize,
+) {
+    let delta = match scroll {
+        PageScroll::HalfDown => ed.viewport_half_rows(count) as isize,
+        PageScroll::HalfUp => -(ed.viewport_half_rows(count) as isize),
+        PageScroll::FullDown => ed.viewport_full_rows(count) as isize,
+        PageScroll::FullUp => -(ed.viewport_full_rows(count) as isize),
+    };
+    ed.scroll_cursor_rows(delta);
+}
+
+fn apply_viewport_motion_kind<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    kind: hjkl_engine::MotionKind,
+    count: usize,
+) -> bool {
+    let motion = match kind {
+        // `H` — cursor to top of visible viewport, then count-1 rows down.
+        // Engine FSM arm for `H` in parse_motion is kept intact for macro-replay.
+        hjkl_engine::MotionKind::ViewportTop => Motion::ViewportTop,
+        // `M` — cursor to middle of visible viewport; count ignored.
+        // Engine FSM arm for `M` in parse_motion is kept intact for macro-replay.
+        hjkl_engine::MotionKind::ViewportMiddle => Motion::ViewportMiddle,
+        // `L` — cursor to bottom of visible viewport, then count-1 rows up.
+        // Engine FSM arm for `L` in parse_motion is kept intact for macro-replay.
+        hjkl_engine::MotionKind::ViewportBottom => Motion::ViewportBottom,
         hjkl_engine::MotionKind::HalfPageDown => {
             // `<C-d>` — half page down, count multiplies the distance.
             // Calls scroll_cursor_rows directly rather than adding a Motion enum
             // variant, keeping engine Motion churn minimal.
-            {
-                let d = ed.viewport_half_rows(count) as isize;
-                ed.scroll_cursor_rows(d);
-            }
+            apply_page_scroll(ed, PageScroll::HalfDown, count);
+            return true;
         }
         hjkl_engine::MotionKind::HalfPageUp => {
             // `<C-u>` — half page up, count multiplies the distance.
             // Direct call mirrors the FSM Ctrl-u arm. No new Motion variant.
-            {
-                let d = -(ed.viewport_half_rows(count) as isize);
-                ed.scroll_cursor_rows(d);
-            }
+            apply_page_scroll(ed, PageScroll::HalfUp, count);
+            return true;
         }
         hjkl_engine::MotionKind::FullPageDown => {
             // `<C-f>` — full page down (2-line overlap), count multiplies.
             // Direct call mirrors the FSM Ctrl-f arm. No new Motion variant.
-            {
-                let d = ed.viewport_full_rows(count) as isize;
-                ed.scroll_cursor_rows(d);
-            }
+            apply_page_scroll(ed, PageScroll::FullDown, count);
+            return true;
         }
         hjkl_engine::MotionKind::FullPageUp => {
             // `<C-b>` — full page up (2-line overlap), count multiplies.
             // Direct call mirrors the FSM Ctrl-b arm. No new Motion variant.
-            {
-                let d = -(ed.viewport_full_rows(count) as isize);
-                ed.scroll_cursor_rows(d);
-            }
+            apply_page_scroll(ed, PageScroll::FullUp, count);
+            return true;
         }
-        hjkl_engine::MotionKind::FirstNonBlankLine => {
-            execute_motion_with_block_vcol(ed, Motion::FirstNonBlankLine, count);
-        }
-        hjkl_engine::MotionKind::SectionBackward => {
-            execute_motion_with_block_vcol(ed, Motion::SectionBackward, count);
-        }
-        hjkl_engine::MotionKind::SectionForward => {
-            execute_motion_with_block_vcol(ed, Motion::SectionForward, count);
-        }
-        hjkl_engine::MotionKind::SectionEndBackward => {
-            execute_motion_with_block_vcol(ed, Motion::SectionEndBackward, count);
-        }
-        hjkl_engine::MotionKind::SectionEndForward => {
-            execute_motion_with_block_vcol(ed, Motion::SectionEndForward, count);
-        }
-        // `MotionKind` is `#[non_exhaustive]` and now lives in another crate, so
-        // the engine can add a motion this FSM has never heard of. Ignoring it
-        // is the honest response: a discipline cannot execute a motion it has
-        // no binding for. Every variant that exists today is handled above.
-        _ => {}
-    }
+        _ => return false,
+    };
+    execute_motion_with_block_vcol(ed, motion, count);
+    true
 }
 /// Which of the three `Move` curswant classes a plain motion belongs to
 /// (`docs/backlog/cursor-move-migration.md`). Each variant names its own
