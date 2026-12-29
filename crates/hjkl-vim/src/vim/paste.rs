@@ -433,6 +433,216 @@ fn do_block_paste<H: hjkl_engine::types::Host>(
     ed.set_mark(']', (bot_row, insert_col));
     remember_cursor_column(ed);
 }
+struct PasteRegister {
+    text: String,
+    linewise: bool,
+    blockwise: bool,
+    block_width: usize,
+}
+
+fn read_visual_paste_register<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+) -> PasteRegister {
+    // Resolve the source register (selector or unnamed) BEFORE the delete
+    // overwrites the unnamed register with the cut selection.
+    let selector = vim_mut(ed).pending_register.take();
+    // `"+p`/`"*p` in visual mode: same live-clipboard refresh as normal-mode
+    // paste (audit-r2 fix 4).
+    sync_clipboard_register_for(ed, selector);
+    let (text, linewise, blockwise, block_width) = paste_source(ed, selector);
+    PasteRegister {
+        text,
+        linewise,
+        blockwise,
+        block_width,
+    }
+}
+
+fn visual_paste_linewise<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    reg_text: &str,
+) {
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    let cursor_row = buf_cursor_pos(ed.buffer()).row;
+    let top = cursor_row.min(vim(ed).visual_line_anchor);
+    let bot = cursor_row.max(vim(ed).visual_line_anchor);
+    // Measured before the cut, while the rows are still there. A
+    // trailing newline shows as an empty row past the last content
+    // row.
+    let deleted_through_last = bot >= last_content_row(ed);
+    let ends_in_newline = buf_row_count(ed.buffer()) > last_content_row(ed) + 1;
+    // Delete the selected lines into the unnamed register.
+    cut_vim_range(ed, (top, 0), (bot, 0), RangeKind::Linewise);
+    // Insert the register as fresh line(s) where the selection was.
+    let text = linewise_payload(reg_text).to_string();
+    let line_count = buf_row_count(ed.buffer());
+    if reg_text.is_empty() {
+        // Nothing to put back: vim's `Vp` with an empty register is
+        // `Vd`, and lands the cursor the same way.
+        land_after_linewise_delete(ed, top, deleted_through_last);
+    } else if top == 0 && deleted_through_last {
+        // The selection was the whole buffer, which the cut left as one
+        // empty row: the register replaces that row instead of going in
+        // above it, and the buffer keeps whether it ended in a newline.
+        let newline = if ends_in_newline { "\n" } else { "" };
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(0, 0),
+            text: format!("{text}{newline}"),
+        });
+        buf_set_cursor_rc(ed.buffer_mut(), 0, 0);
+    } else if top >= line_count {
+        // Selection reached the end of the buffer: append below the
+        // (new) last line.
+        let last = line_count.saturating_sub(1);
+        let lc = buf_line_chars(ed.buffer(), last);
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(last, lc),
+            text: format!("\n{text}"),
+        });
+        buf_set_cursor_rc(ed.buffer_mut(), last + 1, 0);
+    } else {
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(top, 0),
+            text: format!("{text}\n"),
+        });
+        buf_set_cursor_rc(ed.buffer_mut(), top, 0);
+    }
+    hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
+}
+
+fn visual_paste_charwise<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    reg_text: &str,
+    reg_linewise: bool,
+) {
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    let anchor = vim(ed).visual_anchor;
+    let cursor = ed.cursor();
+    let (top, bot) = order(anchor, cursor);
+    // Delete the selection into the unnamed register. A selection
+    // ending on a line's NUL takes the line break with it.
+    let (from, to, kind) = charwise_visual_range(ed, top, bot);
+    cut_vim_range(ed, from, to, kind);
+    // Insert the register text where the selection started.
+    if reg_linewise {
+        // Linewise register into a charwise hole: vim splits the line
+        // where the selection was and puts the register's lines
+        // between the two halves.
+        let text = linewise_payload(reg_text).to_string();
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(top.0, top.1),
+            text: format!("\n{text}\n"),
+        });
+        buf_set_cursor_rc(ed.buffer_mut(), top.0 + 1, 0);
+        hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
+    } else {
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(top.0, top.1),
+            text: reg_text.to_owned(),
+        });
+        // Park the cursor on the last char of the inserted text. An
+        // empty register inserts nothing, and a selection cut through
+        // the end of the line leaves that column past the new end.
+        let inserted_len = reg_text.chars().count();
+        let last_col = top.1 + inserted_len.saturating_sub(1);
+        buf_set_cursor_rc(ed.buffer_mut(), top.0, last_col);
+        clamp_cursor_to_normal_mode(ed);
+    }
+}
+
+/// Delete the active visual-block selection (swapping it into the unnamed
+/// register for `p`) and put `reg` at the vacated rectangle.
+fn visual_paste_block<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    before: bool,
+    reg: &PasteRegister,
+) {
+    let (top, bot, cols) = block_rect(ed);
+    let left = block_start_col(ed, top, cols);
+    // Snapshot the rectangle for the `p` swap register.
+    let deleted = block_yank(ed, top, bot, cols);
+    let del_width = block_register_width(&deleted, cols);
+    delete_block_contents(ed, top, bot, cols);
+    // `p` swaps the deleted block into the unnamed register (blockwise);
+    // `P` preserves the source register (restored by `visual_paste` via
+    // `saved_unnamed`).
+    if !before && !deleted.is_empty() {
+        ed.record_yank_to_host(deleted.clone());
+        ed.record_delete_block(deleted, del_width, None);
+    }
+    put_register_over_block(ed, top, bot, left, reg);
+}
+
+/// Put `reg` into the rectangle just vacated by a visual-block cut
+/// (`top..=bot` starting at `left`), choosing placement by register kind.
+///
+/// Verified against nvim v0.12.4 — each register type places differently:
+/// - blockwise reg → re-inserted as columns at the block's top-left,
+///   exactly like a normal-mode block paste.
+/// - linewise reg  → opened as fresh line(s) BELOW the block's bottom row
+///   (not inline).
+/// - single-line charwise reg → replicated at the block's LEFT column on
+///   EVERY row of the (now-deleted) block.
+/// - multi-line charwise reg → a plain inline charwise paste at the
+///   block's top-left (cursor parks at the paste start).
+fn put_register_over_block<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: usize,
+    bot: usize,
+    left: usize,
+    reg: &PasteRegister,
+) {
+    use hjkl_buffer::{
+        Edit,
+        Position,
+    };
+    if reg.blockwise {
+        ed.jump_cursor(top, left);
+        // `before = true` makes `do_block_paste` insert AT `left`
+        // (the block's now-vacated left column) rather than after it.
+        do_block_paste(ed, true, 1, reg.block_width, &reg.text);
+    } else if reg.linewise {
+        let text = linewise_payload(&reg.text).to_string();
+        let lc = buf_line_chars(ed.buffer(), bot);
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(bot, lc),
+            text: format!("\n{text}"),
+        });
+        buf_set_cursor_rc(ed.buffer_mut(), bot + 1, 0);
+        hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
+    } else if reg.text.contains('\n') {
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(top, left),
+            text: reg.text.clone(),
+        });
+        buf_set_cursor_rc(ed.buffer_mut(), top, left);
+    } else {
+        // Single-line charwise: replicate at the left column on every
+        // block row. Rows shorter than `left` are SKIPPED (no
+        // padding) — verified against nvim v0.12.4: pasting "d" over
+        // a col-3 block whose middle row is only 2 chars leaves that
+        // short row untouched.
+        for r in top..=bot {
+            let line_len = buf_line_chars(ed.buffer(), r);
+            if left > line_len {
+                continue;
+            }
+            ed.mutate_edit(Edit::InsertStr {
+                at: Position::new(r, left),
+                text: reg.text.clone(),
+            });
+        }
+        let last_col = left + reg.text.chars().count().saturating_sub(1);
+        buf_set_cursor_rc(ed.buffer_mut(), top, last_col);
+    }
+}
+
 /// Visual-mode `p` / `P` — replace the active selection with the register.
 /// With `p` the deleted selection lands in the unnamed register (vim's swap);
 /// with `P` (`before = true`) the source register is preserved so it can be
@@ -441,19 +651,9 @@ pub fn visual_paste<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     before: bool,
 ) {
-    use hjkl_buffer::{
-        Edit,
-        Position,
-    };
     ed.sync_buffer_content_from_textarea();
 
-    // Resolve the source register (selector or unnamed) BEFORE the delete
-    // overwrites the unnamed register with the cut selection.
-    let selector = vim_mut(ed).pending_register.take();
-    // `"+p`/`"*p` in visual mode: same live-clipboard refresh as normal-mode
-    // paste (audit-r2 fix 4).
-    sync_clipboard_register_for(ed, selector);
-    let (reg_text, reg_linewise, reg_blockwise, reg_block_width) = paste_source(ed, selector);
+    let reg = read_visual_paste_register(ed);
     // For `P`, snapshot the unnamed register so we can restore it afterwards.
     let saved_unnamed = before.then(|| ed.with_registers(|regs| regs.unnamed.clone()));
 
@@ -468,153 +668,10 @@ pub fn visual_paste<H: hjkl_engine::types::Host>(
     buf_set_cursor_rc(ed.buffer_mut(), cursor.0, cursor.1);
 
     match mode {
-        Mode::VisualLine => {
-            let cursor_row = buf_cursor_pos(ed.buffer()).row;
-            let top = cursor_row.min(vim(ed).visual_line_anchor);
-            let bot = cursor_row.max(vim(ed).visual_line_anchor);
-            // Measured before the cut, while the rows are still there. A
-            // trailing newline shows as an empty row past the last content
-            // row.
-            let deleted_through_last = bot >= last_content_row(ed);
-            let ends_in_newline = buf_row_count(ed.buffer()) > last_content_row(ed) + 1;
-            // Delete the selected lines into the unnamed register.
-            cut_vim_range(ed, (top, 0), (bot, 0), RangeKind::Linewise);
-            // Insert the register as fresh line(s) where the selection was.
-            let text = linewise_payload(&reg_text).to_string();
-            let line_count = buf_row_count(ed.buffer());
-            if reg_text.is_empty() {
-                // Nothing to put back: vim's `Vp` with an empty register is
-                // `Vd`, and lands the cursor the same way.
-                land_after_linewise_delete(ed, top, deleted_through_last);
-            } else if top == 0 && deleted_through_last {
-                // The selection was the whole buffer, which the cut left as one
-                // empty row: the register replaces that row instead of going in
-                // above it, and the buffer keeps whether it ended in a newline.
-                let newline = if ends_in_newline { "\n" } else { "" };
-                ed.mutate_edit(Edit::InsertStr {
-                    at: Position::new(0, 0),
-                    text: format!("{text}{newline}"),
-                });
-                buf_set_cursor_rc(ed.buffer_mut(), 0, 0);
-            } else if top >= line_count {
-                // Selection reached the end of the buffer: append below the
-                // (new) last line.
-                let last = line_count.saturating_sub(1);
-                let lc = buf_line_chars(ed.buffer(), last);
-                ed.mutate_edit(Edit::InsertStr {
-                    at: Position::new(last, lc),
-                    text: format!("\n{text}"),
-                });
-                buf_set_cursor_rc(ed.buffer_mut(), last + 1, 0);
-            } else {
-                ed.mutate_edit(Edit::InsertStr {
-                    at: Position::new(top, 0),
-                    text: format!("{text}\n"),
-                });
-                buf_set_cursor_rc(ed.buffer_mut(), top, 0);
-            }
-            hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
-        }
-        Mode::Visual => {
-            let anchor = vim(ed).visual_anchor;
-            let cursor = ed.cursor();
-            let (top, bot) = order(anchor, cursor);
-            // Delete the selection into the unnamed register. A selection
-            // ending on a line's NUL takes the line break with it.
-            let (from, to, kind) = charwise_visual_range(ed, top, bot);
-            cut_vim_range(ed, from, to, kind);
-            // Insert the register text where the selection started.
-            if reg_linewise {
-                // Linewise register into a charwise hole: vim splits the line
-                // where the selection was and puts the register's lines
-                // between the two halves.
-                let text = linewise_payload(&reg_text).to_string();
-                ed.mutate_edit(Edit::InsertStr {
-                    at: Position::new(top.0, top.1),
-                    text: format!("\n{text}\n"),
-                });
-                buf_set_cursor_rc(ed.buffer_mut(), top.0 + 1, 0);
-                hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
-            } else {
-                ed.mutate_edit(Edit::InsertStr {
-                    at: Position::new(top.0, top.1),
-                    text: reg_text.clone(),
-                });
-                // Park the cursor on the last char of the inserted text. An
-                // empty register inserts nothing, and a selection cut through
-                // the end of the line leaves that column past the new end.
-                let inserted_len = reg_text.chars().count();
-                let last_col = top.1 + inserted_len.saturating_sub(1);
-                buf_set_cursor_rc(ed.buffer_mut(), top.0, last_col);
-                clamp_cursor_to_normal_mode(ed);
-            }
-        }
-        Mode::VisualBlock => {
-            // `p`/`P` over a VISUAL-BLOCK selection: delete the rectangle,
-            // then put the source register according to its kind. Verified
-            // against nvim v0.12.4 — each register type places differently:
-            //   - blockwise reg → re-inserted as columns at the block's
-            //     top-left, exactly like a normal-mode block paste.
-            //   - linewise reg  → opened as fresh line(s) BELOW the block's
-            //     bottom row (not inline).
-            //   - single-line charwise reg → replicated at the block's LEFT
-            //     column on EVERY row of the (now-deleted) block.
-            //   - multi-line charwise reg → a plain inline charwise paste at
-            //     the block's top-left (cursor parks at the paste start).
-            let (top, bot, cols) = block_rect(ed);
-            let left = block_start_col(ed, top, cols);
-            // Snapshot the rectangle for the `p` swap register.
-            let deleted = block_yank(ed, top, bot, cols);
-            let del_width = block_register_width(&deleted, cols);
-            delete_block_contents(ed, top, bot, cols);
-            // `p` swaps the deleted block into the unnamed register (blockwise);
-            // `P` preserves the source register (restored below via
-            // `saved_unnamed`).
-            if !before && !deleted.is_empty() {
-                ed.record_yank_to_host(deleted.clone());
-                ed.record_delete_block(deleted, del_width, None);
-            }
-            if reg_blockwise {
-                ed.jump_cursor(top, left);
-                // `before = true` makes `do_block_paste` insert AT `left`
-                // (the block's now-vacated left column) rather than after it.
-                do_block_paste(ed, true, 1, reg_block_width, &reg_text);
-            } else if reg_linewise {
-                let text = linewise_payload(&reg_text).to_string();
-                let lc = buf_line_chars(ed.buffer(), bot);
-                ed.mutate_edit(Edit::InsertStr {
-                    at: Position::new(bot, lc),
-                    text: format!("\n{text}"),
-                });
-                buf_set_cursor_rc(ed.buffer_mut(), bot + 1, 0);
-                hjkl_engine::motions::move_first_non_blank(ed.buffer_mut());
-            } else if reg_text.contains('\n') {
-                ed.mutate_edit(Edit::InsertStr {
-                    at: Position::new(top, left),
-                    text: reg_text.clone(),
-                });
-                buf_set_cursor_rc(ed.buffer_mut(), top, left);
-            } else {
-                // Single-line charwise: replicate at the left column on every
-                // block row. Rows shorter than `left` are SKIPPED (no
-                // padding) — verified against nvim v0.12.4: pasting "d" over
-                // a col-3 block whose middle row is only 2 chars leaves that
-                // short row untouched.
-                for r in top..=bot {
-                    let line_len = buf_line_chars(ed.buffer(), r);
-                    if left > line_len {
-                        continue;
-                    }
-                    ed.mutate_edit(Edit::InsertStr {
-                        at: Position::new(r, left),
-                        text: reg_text.clone(),
-                    });
-                }
-                let last_col = left + reg_text.chars().count().saturating_sub(1);
-                buf_set_cursor_rc(ed.buffer_mut(), top, last_col);
-            }
-        }
-        _ => {}
+        Mode::VisualLine => visual_paste_linewise(ed, &reg.text),
+        Mode::Visual => visual_paste_charwise(ed, &reg.text, reg.linewise),
+        Mode::VisualBlock => visual_paste_block(ed, before, &reg),
+        Mode::Normal | Mode::Insert => {}
     }
 
     // `P` preserves the source register; restore the snapshot.
