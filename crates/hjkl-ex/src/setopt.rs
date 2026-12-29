@@ -1298,7 +1298,7 @@ mod registry_derived {
     use hjkl_engine::options_registry::OptScope;
 
     /// Regression: `:set inv<name>` was offered by completion (there is a
-    /// passing test for that in `complete.rs`) and rejected by the parser for
+    /// passing test for that in `complete/mod.rs`) and rejected by the parser for
     /// EVERY boolean — the `inv` prefix had no arm at all. Driving all of them
     /// through the registry is what makes the two agree by construction.
     #[test]
