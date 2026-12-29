@@ -209,7 +209,7 @@ pub fn apply_block_operator<H: hjkl_engine::types::Host>(
         Operator::Change => {
             ed.push_undo();
             // Record BEFORE entering insert: the `BlockChange` finish site
-            // (comment.rs) patches `inserted` into this entry on Esc, exactly
+            // (insert_session.rs) patches `inserted` into this entry on Esc, exactly
             // as `AfterChange` does for charwise/linewise `c`.
             record_visual_last_change(ed, op, block_extent(top, bot, cols), register, 1);
             // `c`'s replicated typed text always lands at the LEFT column

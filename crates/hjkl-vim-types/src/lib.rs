@@ -451,7 +451,7 @@ pub enum LastChange {
     ///
     /// `d` / `c` / `~`/`u`/`U`/`g?` from Visual — charwise, linewise, AND
     /// blockwise (`VisualExtent::Block`). Block `c` fills `inserted` at its
-    /// own `BlockChange` finish site (`comment.rs`), mirroring the charwise
+    /// own `BlockChange` finish site (`insert_session.rs`), mirroring the charwise
     /// `AfterChange` patch.
     VisualOp {
         op: Operator,
