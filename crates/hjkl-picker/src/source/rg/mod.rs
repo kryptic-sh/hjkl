@@ -13,7 +13,19 @@ pub use backend::{
     parse_rg_json_line,
 };
 
-use std::path::PathBuf;
+use std::io::{
+    BufRead,
+    BufReader,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::process::{
+    Child,
+    Command,
+    Stdio,
+};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{
@@ -240,284 +252,175 @@ impl PickerLogic for RgSource {
         thread::Builder::new()
             .name("hjkl-rg-scan".into())
             .spawn(move || {
-                use std::io::{BufRead, BufReader};
-                use std::process::Stdio;
-
                 let backend = detect_grep_backend();
 
                 match backend {
-                    GrepBackend::Rg => {
-                        let child = std::process::Command::new("rg")
-                            // Same file set the explorer and the file picker
-                            // show — see `hjkl_fs::project`.
-                            .args(hjkl_fs::project::RG_IGNORE_ARGS)
-                            .args([
-                                "--json",
-                                "--no-config",
-                                "--smart-case",
-                                "--max-count",
-                                "200",
-                                "--",
-                                &q,
-                                root.to_str().unwrap_or("."),
-                            ])
-                            .stdout(Stdio::piped())
-                            .stderr(Stdio::null())
-                            .spawn();
-
-                        let Ok(mut child) = child else {
-                            // Spawn failed — clear stale results.
-                            if let Ok(mut g) = items.lock() {
-                                g.clear();
-                            }
-                            return;
-                        };
-
-                        let Some(stdout) = child.stdout.take() else {
-                            if let Ok(mut g) = items.lock() {
-                                g.clear();
-                            }
-                            return;
-                        };
-
-                        let reader = BufReader::new(stdout);
-                        let mut batch: Vec<RgMatch> = Vec::with_capacity(32);
-                        let mut total = 0usize;
-                        // Cleared atomically on first push so old results
-                        // remain visible during rg startup latency.
-                        let mut first_push_done = false;
-                        // `--max-count` is per-file; cap the overall total too
-                        // so a broad pattern over a huge tree can't grow the
-                        // item vec without bound (matches GREP_CAP below).
-                        const RG_CAP: usize = 1000;
-
-                        for line_result in reader.lines() {
-                            if cancel.load(Ordering::Acquire) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                return;
-                            }
-                            let Ok(line) = line_result else { continue };
-                            if let Some(rg_match) = parse_rg_json_line(&line, &root) {
-                                batch.push(rg_match);
-                                total += 1;
-                                if batch.len() >= 32
-                                    && let Ok(mut g) = items.lock()
-                                {
-                                    if !first_push_done {
-                                        g.clear();
-                                        first_push_done = true;
-                                    }
-                                    g.extend(batch.drain(..));
-                                }
-                                if total >= RG_CAP {
-                                    let _ = child.kill();
-                                    break;
-                                }
-                            }
-                            if cancel.load(Ordering::Acquire) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                return;
-                            }
-                        }
-                        // Flush the remaining batch — or clear stale results
-                        // when rg exited with zero matches. Skipped when a
-                        // newer requery superseded this one: `items` belongs
-                        // to the new scan now, so flushing (or clearing)
-                        // would clobber its fresh results.
-                        if let Ok(mut g) = items.lock()
-                            && !cancel.load(Ordering::Acquire)
-                        {
-                            if !first_push_done {
-                                g.clear();
-                            }
-                            g.extend(batch.drain(..));
-                        }
-                        let _ = child.wait();
-                    }
-
-                    GrepBackend::Grep => {
-                        let child = std::process::Command::new("grep")
-                            .args([
-                                "-rn",
-                                "-E",
-                                "--color=never",
-                                // grep cannot read gitignore rules, so this
-                                // backend only approximates `hjkl_fs::project`
-                                // — `.git` is the one exclusion it can express.
-                                "--exclude-dir=.git",
-                                "--",
-                                &q,
-                                root.to_str().unwrap_or("."),
-                            ])
-                            .stdout(Stdio::piped())
-                            .stderr(Stdio::null())
-                            .spawn();
-
-                        let Ok(mut child) = child else {
-                            if let Ok(mut g) = items.lock() {
-                                g.clear();
-                            }
-                            return;
-                        };
-
-                        let Some(stdout) = child.stdout.take() else {
-                            if let Ok(mut g) = items.lock() {
-                                g.clear();
-                            }
-                            return;
-                        };
-
-                        let reader = BufReader::new(stdout);
-                        let mut batch: Vec<RgMatch> = Vec::with_capacity(32);
-                        let mut total = 0usize;
-                        let mut first_push_done = false;
-                        const GREP_CAP: usize = 1000;
-
-                        for line_result in reader.lines() {
-                            if cancel.load(Ordering::Acquire) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                return;
-                            }
-                            let Ok(raw) = line_result else { continue };
-                            if raw.is_empty() {
-                                continue;
-                            }
-                            // Format: path:line_number:text
-                            // Split on ':' from the left, first two segments
-                            // are path and line number; rest is text (may
-                            // contain ':'). Skip lines that don't conform
-                            // (binary file warnings, etc.).
-                            if let Some(m) = parse_grep_line(&raw, &root) {
-                                batch.push(m);
-                                total += 1;
-                                if batch.len() >= 32
-                                    && let Ok(mut g) = items.lock()
-                                {
-                                    if !first_push_done {
-                                        g.clear();
-                                        first_push_done = true;
-                                    }
-                                    g.extend(batch.drain(..));
-                                }
-                                if total >= GREP_CAP {
-                                    let _ = child.kill();
-                                    break;
-                                }
-                            }
-                            if cancel.load(Ordering::Acquire) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                return;
-                            }
-                        }
-                        // Flush / zero-match clear, skipped when superseded
-                        // (see the Rg arm above for rationale).
-                        if let Ok(mut g) = items.lock()
-                            && !cancel.load(Ordering::Acquire)
-                        {
-                            if !first_push_done {
-                                g.clear();
-                            }
-                            g.extend(batch.drain(..));
-                        }
-                        let _ = child.wait();
-                    }
-
-                    GrepBackend::Findstr => {
-                        // Windows-native findstr — see `findstr_argv` for the
-                        // invocation. Output format: path:line:text — same as
-                        // grep -n, so parse_grep_line reads it too.
-                        let child = std::process::Command::new("findstr")
-                            .args(findstr_argv(&q, &root))
-                            .stdout(Stdio::piped())
-                            .stderr(Stdio::null())
-                            .spawn();
-
-                        let Ok(mut child) = child else {
-                            if let Ok(mut g) = items.lock() {
-                                g.clear();
-                            }
-                            return;
-                        };
-
-                        let Some(stdout) = child.stdout.take() else {
-                            if let Ok(mut g) = items.lock() {
-                                g.clear();
-                            }
-                            return;
-                        };
-
-                        let reader = BufReader::new(stdout);
-                        let mut batch: Vec<RgMatch> = Vec::with_capacity(32);
-                        let mut total = 0usize;
-                        let mut first_push_done = false;
-                        const FINDSTR_CAP: usize = 1000;
-
-                        for line_result in reader.lines() {
-                            if cancel.load(Ordering::Acquire) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                return;
-                            }
-                            let Ok(raw) = line_result else { continue };
-                            if raw.is_empty() {
-                                continue;
-                            }
-                            if let Some(m) = parse_grep_line(&raw, &root) {
-                                batch.push(m);
-                                total += 1;
-                                if batch.len() >= 32
-                                    && let Ok(mut g) = items.lock()
-                                {
-                                    if !first_push_done {
-                                        g.clear();
-                                        first_push_done = true;
-                                    }
-                                    g.extend(batch.drain(..));
-                                }
-                                if total >= FINDSTR_CAP {
-                                    let _ = child.kill();
-                                    break;
-                                }
-                            }
-                            if cancel.load(Ordering::Acquire) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                return;
-                            }
-                        }
-                        // Flush / zero-match clear, skipped when superseded
-                        // (see the Rg arm above for rationale).
-                        if let Ok(mut g) = items.lock()
-                            && !cancel.load(Ordering::Acquire)
-                        {
-                            if !first_push_done {
-                                g.clear();
-                            }
-                            g.extend(batch.drain(..));
-                        }
-                        let _ = child.wait();
-                    }
-
-                    GrepBackend::Neither => {
-                        // No search tool found — push sentinel item.
-                        // Clear first so the sentinel replaces stale results.
-                        if let Ok(mut g) = items.lock() {
-                            g.clear();
-                            g.push(RgMatch {
-                                path: PathBuf::new(),
-                                line: 0,
-                                _col: 0,
-                                text: "no grep tool found — install ripgrep, grep, or findstr to use :rg"
-                                    .into(),
-                            });
-                        }
-                    }
+                    GrepBackend::Rg => run_rg(&q, &root, &items, &cancel),
+                    GrepBackend::Grep => run_grep(&q, &root, &items, &cancel),
+                    GrepBackend::Findstr => run_findstr(&q, &root, &items, &cancel),
+                    GrepBackend::Neither => push_no_backend_sentinel(&items),
                 }
             })
             .ok()
     }
+}
+
+/// Spawn `rg --json` and stream matches into `items`.
+fn run_rg(query: &str, root: &Path, items: &Mutex<Vec<RgMatch>>, cancel: &AtomicBool) {
+    let child = Command::new("rg")
+        // Same file set the explorer and the file picker
+        // show — see `hjkl_fs::project`.
+        .args(hjkl_fs::project::RG_IGNORE_ARGS)
+        .args([
+            "--json",
+            "--no-config",
+            "--smart-case",
+            "--max-count",
+            "200",
+            "--",
+            query,
+            root.to_str().unwrap_or("."),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    feed_results(child, root, items, cancel, parse_rg_json_line);
+}
+
+/// Spawn POSIX `grep -rn` and stream matches into `items`.
+fn run_grep(query: &str, root: &Path, items: &Mutex<Vec<RgMatch>>, cancel: &AtomicBool) {
+    let child = Command::new("grep")
+        .args([
+            "-rn",
+            "-E",
+            "--color=never",
+            // grep cannot read gitignore rules, so this
+            // backend only approximates `hjkl_fs::project`
+            // — `.git` is the one exclusion it can express.
+            "--exclude-dir=.git",
+            "--",
+            query,
+            root.to_str().unwrap_or("."),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    // Format: path:line_number:text
+    // Split on ':' from the left, first two segments
+    // are path and line number; rest is text (may
+    // contain ':'). Skip lines that don't conform
+    // (binary file warnings, etc.).
+    feed_results(child, root, items, cancel, parse_grep_line);
+}
+
+/// Spawn Windows `findstr` and stream matches into `items`.
+fn run_findstr(query: &str, root: &Path, items: &Mutex<Vec<RgMatch>>, cancel: &AtomicBool) {
+    // Windows-native findstr — see `findstr_argv` for the
+    // invocation. Output format: path:line:text — same as
+    // grep -n, so parse_grep_line reads it too.
+    let child = Command::new("findstr")
+        .args(findstr_argv(query, root))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    feed_results(child, root, items, cancel, parse_grep_line);
+}
+
+/// Push a sentinel item when no search backend is available on PATH.
+fn push_no_backend_sentinel(items: &Mutex<Vec<RgMatch>>) {
+    // No search tool found — push sentinel item.
+    // Clear first so the sentinel replaces stale results.
+    if let Ok(mut g) = items.lock() {
+        g.clear();
+        g.push(RgMatch {
+            path: PathBuf::new(),
+            line: 0,
+            _col: 0,
+            text: "no grep tool found — install ripgrep, grep, or findstr to use :rg".into(),
+        });
+    }
+}
+
+/// Read lines from a spawned search child, parse them with `parse`, and push
+/// batched matches into `items` until cancelled or capped.
+fn feed_results(
+    child: std::io::Result<Child>,
+    root: &Path,
+    items: &Mutex<Vec<RgMatch>>,
+    cancel: &AtomicBool,
+    parse: fn(&str, &Path) -> Option<RgMatch>,
+) {
+    let Ok(mut child) = child else {
+        // Spawn failed — clear stale results.
+        if let Ok(mut g) = items.lock() {
+            g.clear();
+        }
+        return;
+    };
+
+    let Some(stdout) = child.stdout.take() else {
+        if let Ok(mut g) = items.lock() {
+            g.clear();
+        }
+        return;
+    };
+
+    let reader = BufReader::new(stdout);
+    let mut batch: Vec<RgMatch> = Vec::with_capacity(32);
+    let mut total = 0usize;
+    // Cleared atomically on first push so old results
+    // remain visible during rg startup latency.
+    let mut first_push_done = false;
+    // `--max-count` (for rg) is per-file; cap the overall total too
+    // so a broad pattern over a huge tree can't grow the item vec
+    // without bound.
+    const MATCH_CAP: usize = 1000;
+
+    for line_result in reader.lines() {
+        if cancel.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        let Ok(line) = line_result else { continue };
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(m) = parse(&line, root) {
+            batch.push(m);
+            total += 1;
+            if batch.len() >= 32
+                && let Ok(mut g) = items.lock()
+            {
+                if !first_push_done {
+                    g.clear();
+                    first_push_done = true;
+                }
+                g.extend(batch.drain(..));
+            }
+            if total >= MATCH_CAP {
+                let _ = child.kill();
+                break;
+            }
+        }
+        if cancel.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+    }
+    // Flush the remaining batch — or clear stale results
+    // when the backend exited with zero matches. Skipped when a
+    // newer requery superseded this one: `items` belongs
+    // to the new scan now, so flushing (or clearing)
+    // would clobber its fresh results.
+    if let Ok(mut g) = items.lock()
+        && !cancel.load(Ordering::Acquire)
+    {
+        if !first_push_done {
+            g.clear();
+        }
+        g.extend(batch.drain(..));
+    }
+    let _ = child.wait();
 }
