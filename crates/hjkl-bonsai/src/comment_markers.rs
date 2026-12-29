@@ -365,6 +365,116 @@ impl CommentMarkerPass {
         first_start
     }
 
+    /// Materialise the rope window covering `first_start..last_end` (plus any
+    /// seed lines above `first_start`) and seed the inherited marker word.
+    fn seed_rope_window<'m>(
+        &'m self,
+        rope: &ropey::Rope,
+        first_start: usize,
+        last_end: usize,
+    ) -> (RopeWindow, Option<&'m MarkerWord>) {
+        let rope_len = rope.len_bytes();
+
+        // Materialise a window covering the comment spans, plus the text the
+        // seed scan needs above the first comment. The seed scan reads the
+        // rows above the first comment straight from the rope
+        // (`seed_window_top`), so the window only has to reach up to the
+        // nearest marker line it found — the old fixed `CAP * 200`-byte
+        // (~100 KB) window above the first comment is gone. When no marker
+        // is found the seed is `None` and the window starts at the first
+        // comment itself.
+        // Both edges are snapped outward to char boundaries: the seed window
+        // start (and untrusted span ends) can land mid-way through a
+        // multi-byte char, and `Rope::byte_slice` panics on non-char-boundary
+        // indices.
+        let seed_window_start = if self.inheritance && first_start > 0 && first_start <= rope_len {
+            self.seed_window_top(rope, first_start)
+        } else {
+            first_start
+        };
+        let window_start = floor_char_boundary(rope, seed_window_start.min(rope_len));
+        let window_end = ceil_char_boundary(rope, last_end.min(rope_len));
+
+        let window_str: String = rope.byte_slice(window_start..window_end).to_string();
+        let window = RopeWindow {
+            start: window_start,
+            end: window_end,
+            text: window_str,
+        };
+
+        // Seed the inherited capture by scanning backward from the first comment.
+        let win_first = window.to_win(first_start).unwrap_or(0);
+        let active: Option<&MarkerWord> = if self.inheritance && win_first > 0 {
+            self.seed_active(window.as_bytes(), win_first)
+        } else {
+            None
+        };
+
+        (window, active)
+    }
+
+    /// Check whether `comment_range` inherits from the preceding comment,
+    /// skip its delimiter, and scan its body for marker words.
+    ///
+    /// Resets `active` to `None` when `comment_range` is not consecutive with
+    /// `prev_end`. Returns `None` when the comment falls outside `window` or
+    /// has an empty body.
+    fn scan_rope_comment<'m>(
+        &'m self,
+        window: &RopeWindow,
+        comment_range: &Range<usize>,
+        prev_end: Option<usize>,
+        active: &mut Option<&'m MarkerWord>,
+    ) -> Option<ScannedRopeComment<'m>> {
+        let win_bytes = window.as_bytes();
+        let consecutive = if let Some(pe) = prev_end {
+            if self.inheritance {
+                // is_consecutive reads the gap bytes — translate to window.
+                let win_pe = window.to_win(pe).unwrap_or(0);
+                let win_ns = window.to_win(comment_range.start).unwrap_or(0);
+                if win_pe <= win_ns {
+                    is_consecutive(win_bytes, win_pe, win_ns)
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        if !consecutive {
+            *active = None;
+        }
+
+        let win_cr_start = window.to_win(comment_range.start)?;
+        let win_cr_end = window
+            .to_win(comment_range.end)
+            .unwrap_or(win_bytes.len())
+            .min(win_bytes.len());
+
+        let body_win_start = delimiter_skip(win_bytes, win_cr_start);
+        let body_win_end = win_cr_end;
+
+        if body_win_start >= body_win_end {
+            return None;
+        }
+
+        // scan_markers works in window-relative coords; translate back.
+        let found = scan_markers(win_bytes, body_win_start, body_win_end, &self.markers);
+
+        let body_start = comment_range.start + (body_win_start - win_cr_start);
+        let body_end = comment_range.end;
+
+        Some(ScannedRopeComment {
+            body_win_start,
+            body_start,
+            body_end,
+            found,
+        })
+    }
+
     /// Like [`apply`](CommentMarkerPass::apply) but reads source text from a
     /// `ropey::Rope`. Only the bytes required (a window around the comments)
     /// are materialised — no full-document `String` allocation. The seed scan
@@ -398,161 +508,17 @@ impl CommentMarkerPass {
 
         let first_start = comments[0].start;
         let last_end = comments[comments.len() - 1].end;
-        let rope_len = rope.len_bytes();
-
-        // Materialise a window covering the comment spans, plus the text the
-        // seed scan needs above the first comment. The seed scan reads the
-        // rows above the first comment straight from the rope
-        // (`seed_window_top`), so the window only has to reach up to the
-        // nearest marker line it found — the old fixed `CAP * 200`-byte
-        // (~100 KB) window above the first comment is gone. When no marker
-        // is found the seed is `None` and the window starts at the first
-        // comment itself.
-        // Both edges are snapped outward to char boundaries: the seed window
-        // start (and untrusted span ends) can land mid-way through a
-        // multi-byte char, and `Rope::byte_slice` panics on non-char-boundary
-        // indices.
-        let seed_window_start = if self.inheritance && first_start > 0 && first_start <= rope_len {
-            self.seed_window_top(rope, first_start)
-        } else {
-            first_start
-        };
-        let window_start = floor_char_boundary(rope, seed_window_start.min(rope_len));
-        let window_end = ceil_char_boundary(rope, last_end.min(rope_len));
-
-        let window_str: String = rope.byte_slice(window_start..window_end).to_string();
-        let window: &[u8] = window_str.as_bytes();
-
-        // Translate an absolute byte index into a window-relative index.
-        // Returns `None` when the index falls outside the window.
-        let to_win = |abs: usize| -> Option<usize> {
-            if abs < window_start || abs > window_end {
-                None
-            } else {
-                Some(abs - window_start)
-            }
-        };
-
-        // Seed the inherited capture by scanning backward from the first comment.
-        let win_first = to_win(first_start).unwrap_or(0);
-        let mut active: Option<&MarkerWord> = if self.inheritance && win_first > 0 {
-            self.seed_active(window, win_first)
-        } else {
-            None
-        };
+        let (window, mut active) = self.seed_rope_window(rope, first_start, last_end);
 
         let mut extra: Vec<HighlightSpan> = Vec::new();
         let mut prev_end: Option<usize> = None;
 
         for comment_range in &comments {
-            let consecutive = if let Some(pe) = prev_end {
-                if self.inheritance {
-                    // is_consecutive reads the gap bytes — translate to window.
-                    let win_pe = to_win(pe).unwrap_or(0);
-                    let win_ns = to_win(comment_range.start).unwrap_or(0);
-                    if win_pe <= win_ns {
-                        is_consecutive(window, win_pe, win_ns)
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-
-            if !consecutive {
-                active = None;
-            }
-
-            let Some(win_cr_start) = to_win(comment_range.start) else {
-                prev_end = Some(comment_range.end);
-                continue;
-            };
-            let win_cr_end = to_win(comment_range.end)
-                .unwrap_or(window.len())
-                .min(window.len());
-
-            let body_win_start = delimiter_skip(window, win_cr_start);
-            let body_win_end = win_cr_end;
-
-            if body_win_start >= body_win_end {
-                prev_end = Some(comment_range.end);
-                continue;
-            }
-
-            // scan_markers works in window-relative coords; translate back.
-            let found = scan_markers(window, body_win_start, body_win_end, &self.markers);
-
-            let body_start = comment_range.start + (body_win_start - win_cr_start);
-            let body_end = comment_range.end;
-
-            if found.is_empty() {
-                if let Some(mw) = active {
-                    extra.push(HighlightSpan {
-                        byte_range: body_start..body_end,
-                        capture: Arc::from(mw.tail_capture),
-                        metadata: None,
-                    });
-                }
-                prev_end = Some(comment_range.end);
-                continue;
-            }
-
-            let mut cursor = body_win_start;
-            for m in &found {
-                // Translate window-relative marker positions to absolute.
-                let abs_word_start = window_start + m.word_start;
-                let abs_word_end = window_start + m.word_end;
-                // `word_start - 1` is a raw byte offset; snap back to the
-                // enclosing char boundary when the preceding char is
-                // multi-byte.
-                let label_start =
-                    floor_char_boundary(rope, abs_word_start.saturating_sub(1)).max(body_start);
-                let win_cursor_abs = window_start + cursor;
-                if let Some(mw) = active
-                    && win_cursor_abs < label_start
-                {
-                    extra.push(HighlightSpan {
-                        byte_range: win_cursor_abs..label_start,
-                        capture: Arc::from(mw.tail_capture),
-                        metadata: None,
-                    });
-                }
-                extra.push(HighlightSpan {
-                    byte_range: label_start..abs_word_end,
-                    capture: Arc::from(m.marker.label_capture),
-                    metadata: None,
-                });
-                let trail_end = if abs_word_end < body_end {
-                    // `word_end + 1` can land mid-char when the char after the
-                    // word is multi-byte — snap forward to the char boundary.
-                    ceil_char_boundary(rope, abs_word_end + 1)
-                } else {
-                    abs_word_end
-                };
-                if trail_end > abs_word_end {
-                    extra.push(HighlightSpan {
-                        byte_range: abs_word_end..trail_end,
-                        capture: Arc::from(m.marker.label_capture),
-                        metadata: None,
-                    });
-                }
-                cursor = m.word_end + (trail_end - abs_word_end);
-                active = Some(m.marker);
-            }
-            let win_cursor_abs = window_start + cursor;
-            if let Some(mw) = active
-                && win_cursor_abs < body_end
+            if let Some(scanned) =
+                self.scan_rope_comment(&window, comment_range, prev_end, &mut active)
             {
-                extra.push(HighlightSpan {
-                    byte_range: win_cursor_abs..body_end,
-                    capture: Arc::from(mw.tail_capture),
-                    metadata: None,
-                });
+                emit_rope_comment_spans(rope, window.start, &scanned, &mut active, &mut extra);
             }
-
             prev_end = Some(comment_range.end);
         }
 
@@ -569,6 +535,116 @@ impl Default for CommentMarkerPass {
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/// Materialised byte window from a `ropey::Rope` with its absolute start and
+/// end offsets.
+struct RopeWindow {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+impl RopeWindow {
+    fn as_bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+
+    /// Translate an absolute byte index into a window-relative index.
+    /// Returns `None` when the index falls outside the window.
+    fn to_win(&self, abs: usize) -> Option<usize> {
+        if abs < self.start || abs > self.end {
+            None
+        } else {
+            Some(abs - self.start)
+        }
+    }
+}
+
+/// Scanned marker hits and body bounds for a single comment span inside a
+/// [`RopeWindow`].
+struct ScannedRopeComment<'m> {
+    body_win_start: usize,
+    body_start: usize,
+    body_end: usize,
+    found: Vec<FoundMarker<'m>>,
+}
+
+/// Emit marker label and tail spans for a single scanned comment body, updating
+/// `active` to the last marker word found in the body (if any).
+fn emit_rope_comment_spans<'m>(
+    rope: &ropey::Rope,
+    window_start: usize,
+    scanned: &ScannedRopeComment<'m>,
+    active: &mut Option<&'m MarkerWord>,
+    extra: &mut Vec<HighlightSpan>,
+) {
+    let body_start = scanned.body_start;
+    let body_end = scanned.body_end;
+
+    if scanned.found.is_empty() {
+        if let Some(mw) = *active {
+            extra.push(HighlightSpan {
+                byte_range: body_start..body_end,
+                capture: Arc::from(mw.tail_capture),
+                metadata: None,
+            });
+        }
+        return;
+    }
+
+    let mut cursor = scanned.body_win_start;
+    for m in &scanned.found {
+        // Translate window-relative marker positions to absolute.
+        let abs_word_start = window_start + m.word_start;
+        let abs_word_end = window_start + m.word_end;
+        // `word_start - 1` is a raw byte offset; snap back to the
+        // enclosing char boundary when the preceding char is
+        // multi-byte.
+        let label_start =
+            floor_char_boundary(rope, abs_word_start.saturating_sub(1)).max(body_start);
+        let win_cursor_abs = window_start + cursor;
+        if let Some(mw) = *active
+            && win_cursor_abs < label_start
+        {
+            extra.push(HighlightSpan {
+                byte_range: win_cursor_abs..label_start,
+                capture: Arc::from(mw.tail_capture),
+                metadata: None,
+            });
+        }
+        extra.push(HighlightSpan {
+            byte_range: label_start..abs_word_end,
+            capture: Arc::from(m.marker.label_capture),
+            metadata: None,
+        });
+        let trail_end = if abs_word_end < body_end {
+            // `word_end + 1` can land mid-char when the char after the
+            // word is multi-byte — snap forward to the char boundary.
+            ceil_char_boundary(rope, abs_word_end + 1)
+        } else {
+            abs_word_end
+        };
+        if trail_end > abs_word_end {
+            extra.push(HighlightSpan {
+                byte_range: abs_word_end..trail_end,
+                capture: Arc::from(m.marker.label_capture),
+                metadata: None,
+            });
+        }
+        cursor = m.word_end + (trail_end - abs_word_end);
+        *active = Some(m.marker);
+    }
+    let win_cursor_abs = window_start + cursor;
+    if let Some(mw) = *active
+        && win_cursor_abs < body_end
+    {
+        extra.push(HighlightSpan {
+            byte_range: win_cursor_abs..body_end,
+            capture: Arc::from(mw.tail_capture),
+            metadata: None,
+        });
+    }
+}
 
 /// A found marker in a comment body.
 struct FoundMarker<'m> {
