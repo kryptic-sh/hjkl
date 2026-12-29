@@ -172,144 +172,152 @@ pub fn parse(src: &str) -> Vec<Event> {
         | Options::ENABLE_FOOTNOTES;
     let parser = Parser::new_ext(src, opts);
 
-    let mut events: Vec<Event> = Vec::new();
-    // Inline state.
-    let mut bold = false;
-    let mut italic = false;
-    let mut strike = false;
-    // Block accumulators.
-    let mut heading_level: Option<u8> = None;
-    let mut heading_buf = String::new();
-    let mut code_lang = String::new();
-    let mut code_buf: Option<String> = None;
-    let mut link_text = String::new();
-    let mut link_url = String::new();
-    let mut in_link = false;
-    let mut image_alt = String::new();
-    let mut image_url = String::new();
-    let mut in_image = false;
-    // List tracking.
-    let mut list_ordered_stack: Vec<bool> = Vec::new();
-    let mut list_number_stack: Vec<u64> = Vec::new();
-    // Table tracking.
-    let mut table_aligns: Vec<ColumnAlign> = Vec::new();
-    let mut table_header: Vec<String> = Vec::new();
-    let mut table_rows: Vec<Vec<String>> = Vec::new();
-    let mut table_row: Vec<String> = Vec::new();
-    let mut cell_buf: Option<String> = None;
-    let mut in_table_head = false;
-
-    // Route an inline text fragment to whichever accumulator is active, or emit it.
-    macro_rules! sink_text {
-        ($s:expr, $code_span:expr) => {{
-            let s = $s;
-            if let Some(buf) = cell_buf.as_mut() {
-                buf.push_str(&s);
-            } else if let Some(buf) = code_buf.as_mut() {
-                buf.push_str(&s);
-            } else if heading_level.is_some() {
-                heading_buf.push_str(&s);
-            } else if in_link {
-                link_text.push_str(&s);
-            } else if in_image {
-                image_alt.push_str(&s);
-            } else {
-                events.push(Event::Text {
-                    content: s.to_string(),
-                    bold,
-                    italic,
-                    strikethrough: strike,
-                    code_span: $code_span,
-                });
-            }
-        }};
+    let mut state = ParseState::default();
+    for ev in parser {
+        if state.handle_block_event(&ev)
+            || state.handle_list_event(&ev)
+            || state.handle_table_event(&ev)
+            || state.handle_emphasis_event(&ev)
+            || state.handle_link_or_image_event(&ev)
+        {
+            continue;
+        }
+        state.handle_inline_text_event(&ev);
     }
 
-    for ev in parser {
+    state.events
+}
+
+#[derive(Default)]
+struct ParseState {
+    events: Vec<Event>,
+    // Inline state.
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    // Block accumulators.
+    heading_level: Option<u8>,
+    heading_buf: String,
+    code_lang: String,
+    code_buf: Option<String>,
+    link_text: String,
+    link_url: String,
+    in_link: bool,
+    image_alt: String,
+    image_url: String,
+    in_image: bool,
+    // List tracking.
+    list_ordered_stack: Vec<bool>,
+    list_number_stack: Vec<u64>,
+    // Table tracking.
+    table_aligns: Vec<ColumnAlign>,
+    table_header: Vec<String>,
+    table_rows: Vec<Vec<String>>,
+    table_row: Vec<String>,
+    cell_buf: Option<String>,
+    in_table_head: bool,
+}
+
+impl ParseState {
+    /// Handle block-level opens/closes (headings, code blocks, paragraphs, rules, quotes).
+    fn handle_block_event(&mut self, ev: &pulldown_cmark::Event<'_>) -> bool {
         match ev {
-            // ── Block-level opens/closes ──────────────────────────────────
             pulldown_cmark::Event::Start(Tag::Heading { level, .. }) => {
-                heading_level = Some(level as u8);
-                heading_buf.clear();
+                self.heading_level = Some(*level as u8);
+                self.heading_buf.clear();
             }
             pulldown_cmark::Event::End(TagEnd::Heading(_)) => {
-                if let Some(lvl) = heading_level.take() {
-                    events.push(Event::Heading {
+                if let Some(lvl) = self.heading_level.take() {
+                    self.events.push(Event::Heading {
                         level: lvl,
-                        text: heading_buf.trim_end().to_string(),
+                        text: self.heading_buf.trim_end().to_string(),
                     });
-                    heading_buf.clear();
-                    events.push(Event::Blank);
+                    self.heading_buf.clear();
+                    self.events.push(Event::Blank);
                 }
             }
             pulldown_cmark::Event::Start(Tag::CodeBlock(kind)) => {
-                code_lang = match kind {
+                self.code_lang = match kind {
                     pulldown_cmark::CodeBlockKind::Fenced(s) => s.to_string(),
                     pulldown_cmark::CodeBlockKind::Indented => String::new(),
                 };
-                code_buf = Some(String::new());
+                self.code_buf = Some(String::new());
             }
             pulldown_cmark::Event::End(TagEnd::CodeBlock) => {
-                if let Some(buf) = code_buf.take() {
-                    events.push(Event::CodeBlock {
-                        lang: code_lang.clone(),
+                if let Some(buf) = self.code_buf.take() {
+                    self.events.push(Event::CodeBlock {
+                        lang: self.code_lang.clone(),
                         content: buf.trim_end_matches('\n').to_string(),
                     });
-                    events.push(Event::Blank);
-                    code_lang.clear();
+                    self.events.push(Event::Blank);
+                    self.code_lang.clear();
                 }
             }
             pulldown_cmark::Event::Start(Tag::Paragraph) => {}
             pulldown_cmark::Event::End(TagEnd::Paragraph) => {
-                events.push(Event::Blank);
+                self.events.push(Event::Blank);
             }
             pulldown_cmark::Event::Rule => {
-                events.push(Event::Rule);
-                events.push(Event::Blank);
+                self.events.push(Event::Rule);
+                self.events.push(Event::Blank);
             }
             pulldown_cmark::Event::Start(Tag::BlockQuote(_)) => {
-                events.push(Event::BlockQuoteStart);
+                self.events.push(Event::BlockQuoteStart);
             }
             pulldown_cmark::Event::End(TagEnd::BlockQuote(_)) => {
-                events.push(Event::BlockQuoteEnd);
-                events.push(Event::Blank);
+                self.events.push(Event::BlockQuoteEnd);
+                self.events.push(Event::Blank);
             }
-            // ── Lists ─────────────────────────────────────────────────────
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handle list opens/closes, items, and task-list markers.
+    fn handle_list_event(&mut self, ev: &pulldown_cmark::Event<'_>) -> bool {
+        match ev {
             pulldown_cmark::Event::Start(Tag::List(start)) => {
-                list_ordered_stack.push(start.is_some());
-                list_number_stack.push(start.unwrap_or(1));
+                self.list_ordered_stack.push(start.is_some());
+                self.list_number_stack.push(start.unwrap_or(1));
             }
             pulldown_cmark::Event::End(TagEnd::List(_)) => {
-                list_ordered_stack.pop();
-                list_number_stack.pop();
-                events.push(Event::Blank);
+                self.list_ordered_stack.pop();
+                self.list_number_stack.pop();
+                self.events.push(Event::Blank);
             }
             pulldown_cmark::Event::Start(Tag::Item) => {
-                let ordered = *list_ordered_stack.last().unwrap_or(&false);
-                let number = *list_number_stack.last().unwrap_or(&1);
+                let ordered = *self.list_ordered_stack.last().unwrap_or(&false);
+                let number = *self.list_number_stack.last().unwrap_or(&1);
                 // Saturate instead of `as`-truncating: 256 levels of nesting
                 // must not wrap the depth back to 0.
-                let depth =
-                    u8::try_from(list_ordered_stack.len().saturating_sub(1)).unwrap_or(u8::MAX);
-                events.push(Event::ListItem {
+                let depth = u8::try_from(self.list_ordered_stack.len().saturating_sub(1))
+                    .unwrap_or(u8::MAX);
+                self.events.push(Event::ListItem {
                     depth,
                     bullet: if ordered { '\0' } else { '-' },
                     number,
                     task: None,
                 });
-                if let Some(n) = list_number_stack.last_mut() {
+                if let Some(n) = self.list_number_stack.last_mut() {
                     *n += 1;
                 }
             }
             pulldown_cmark::Event::End(TagEnd::Item) => {}
             pulldown_cmark::Event::TaskListMarker(checked) => {
-                if let Some(Event::ListItem { task, .. }) = events.last_mut() {
-                    *task = Some(checked);
+                if let Some(Event::ListItem { task, .. }) = self.events.last_mut() {
+                    *task = Some(*checked);
                 }
             }
-            // ── Tables ────────────────────────────────────────────────────
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handle GFM table, head, row, and cell events.
+    fn handle_table_event(&mut self, ev: &pulldown_cmark::Event<'_>) -> bool {
+        match ev {
             pulldown_cmark::Event::Start(Tag::Table(aligns)) => {
-                table_aligns = aligns
+                self.table_aligns = aligns
                     .iter()
                     .map(|a| match a {
                         pulldown_cmark::Alignment::Left => ColumnAlign::Left,
@@ -318,118 +326,146 @@ pub fn parse(src: &str) -> Vec<Event> {
                         pulldown_cmark::Alignment::None => ColumnAlign::None,
                     })
                     .collect();
-                table_header.clear();
-                table_rows.clear();
+                self.table_header.clear();
+                self.table_rows.clear();
             }
             pulldown_cmark::Event::End(TagEnd::Table) => {
-                events.push(Event::Table {
-                    aligns: std::mem::take(&mut table_aligns),
-                    header: std::mem::take(&mut table_header),
-                    rows: std::mem::take(&mut table_rows),
+                self.events.push(Event::Table {
+                    aligns: std::mem::take(&mut self.table_aligns),
+                    header: std::mem::take(&mut self.table_header),
+                    rows: std::mem::take(&mut self.table_rows),
                 });
-                events.push(Event::Blank);
+                self.events.push(Event::Blank);
             }
             pulldown_cmark::Event::Start(Tag::TableHead) => {
-                in_table_head = true;
-                table_row.clear();
+                self.in_table_head = true;
+                self.table_row.clear();
             }
             pulldown_cmark::Event::End(TagEnd::TableHead) => {
-                table_header = std::mem::take(&mut table_row);
-                in_table_head = false;
+                self.table_header = std::mem::take(&mut self.table_row);
+                self.in_table_head = false;
             }
             pulldown_cmark::Event::Start(Tag::TableRow) => {
-                table_row.clear();
+                self.table_row.clear();
             }
             pulldown_cmark::Event::End(TagEnd::TableRow) => {
-                if !in_table_head {
-                    table_rows.push(std::mem::take(&mut table_row));
+                if !self.in_table_head {
+                    self.table_rows.push(std::mem::take(&mut self.table_row));
                 }
             }
             pulldown_cmark::Event::Start(Tag::TableCell) => {
-                cell_buf = Some(String::new());
+                self.cell_buf = Some(String::new());
             }
             pulldown_cmark::Event::End(TagEnd::TableCell) => {
-                table_row.push(cell_buf.take().unwrap_or_default().trim().to_string());
+                self.table_row
+                    .push(self.cell_buf.take().unwrap_or_default().trim().to_string());
             }
-            // ── Inline emphasis ───────────────────────────────────────────
-            pulldown_cmark::Event::Start(Tag::Strong) => bold = true,
-            pulldown_cmark::Event::End(TagEnd::Strong) => bold = false,
-            pulldown_cmark::Event::Start(Tag::Emphasis) => italic = true,
-            pulldown_cmark::Event::End(TagEnd::Emphasis) => italic = false,
-            pulldown_cmark::Event::Start(Tag::Strikethrough) => strike = true,
-            pulldown_cmark::Event::End(TagEnd::Strikethrough) => strike = false,
-            // ── Links & images ────────────────────────────────────────────
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handle inline emphasis toggles (strong, emphasis, strikethrough).
+    fn handle_emphasis_event(&mut self, ev: &pulldown_cmark::Event<'_>) -> bool {
+        match ev {
+            pulldown_cmark::Event::Start(Tag::Strong) => self.bold = true,
+            pulldown_cmark::Event::End(TagEnd::Strong) => self.bold = false,
+            pulldown_cmark::Event::Start(Tag::Emphasis) => self.italic = true,
+            pulldown_cmark::Event::End(TagEnd::Emphasis) => self.italic = false,
+            pulldown_cmark::Event::Start(Tag::Strikethrough) => self.strike = true,
+            pulldown_cmark::Event::End(TagEnd::Strikethrough) => self.strike = false,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handle link and image opens/closes, folding nested or block-contained spans.
+    fn handle_link_or_image_event(&mut self, ev: &pulldown_cmark::Event<'_>) -> bool {
+        match ev {
             pulldown_cmark::Event::Start(Tag::Link { dest_url, .. }) => {
-                in_link = true;
-                link_text.clear();
-                link_url = dest_url.to_string();
+                self.in_link = true;
+                self.link_text.clear();
+                self.link_url = dest_url.to_string();
             }
             pulldown_cmark::Event::End(TagEnd::Link) => {
-                in_link = false;
-                if cell_buf.is_some() || code_buf.is_some() || heading_level.is_some() {
+                self.in_link = false;
+                if self.cell_buf.is_some()
+                    || self.code_buf.is_some()
+                    || self.heading_level.is_some()
+                {
                     // The link text was already flattened into the active
                     // block accumulator (table cell / heading); emitting a
                     // standalone Link event here would render the URL as
                     // stray content outside that block.
-                } else if in_image {
+                } else if self.in_image {
                     // Link nested in image alt text — fold the text back
                     // into the alt accumulator.
-                    image_alt.push_str(&link_text);
+                    self.image_alt.push_str(&self.link_text);
                 } else {
-                    events.push(Event::Link {
-                        text: link_text.clone(),
-                        url: link_url.clone(),
+                    self.events.push(Event::Link {
+                        text: self.link_text.clone(),
+                        url: self.link_url.clone(),
                     });
                 }
-                link_text.clear();
-                link_url.clear();
+                self.link_text.clear();
+                self.link_url.clear();
             }
             pulldown_cmark::Event::Start(Tag::Image { dest_url, .. }) => {
-                in_image = true;
-                image_alt.clear();
-                image_url = dest_url.to_string();
+                self.in_image = true;
+                self.image_alt.clear();
+                self.image_url = dest_url.to_string();
             }
             pulldown_cmark::Event::End(TagEnd::Image) => {
-                in_image = false;
-                if cell_buf.is_some() || code_buf.is_some() || heading_level.is_some() {
+                self.in_image = false;
+                if self.cell_buf.is_some()
+                    || self.code_buf.is_some()
+                    || self.heading_level.is_some()
+                {
                     // Alt text already flattened into the active block
                     // accumulator — no standalone Image event.
-                } else if in_link {
+                } else if self.in_link {
                     // Image nested in link text — fold the alt back into
                     // the link text accumulator.
-                    link_text.push_str(&image_alt);
+                    self.link_text.push_str(&self.image_alt);
                 } else {
-                    events.push(Event::Image {
-                        alt: image_alt.clone(),
-                        url: image_url.clone(),
+                    self.events.push(Event::Image {
+                        alt: self.image_alt.clone(),
+                        url: self.image_url.clone(),
                     });
                 }
-                image_alt.clear();
-                image_url.clear();
+                self.image_alt.clear();
+                self.image_url.clear();
             }
-            // ── Inline code & text ────────────────────────────────────────
-            pulldown_cmark::Event::Code(s) => sink_text!(s, true),
-            pulldown_cmark::Event::Text(s) => sink_text!(s, false),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handle inline code spans, text runs, and soft/hard line breaks.
+    fn handle_inline_text_event(&mut self, ev: &pulldown_cmark::Event<'_>) {
+        match ev {
+            pulldown_cmark::Event::Code(s) => self.sink_text(s, true),
+            pulldown_cmark::Event::Text(s) => self.sink_text(s, false),
             pulldown_cmark::Event::SoftBreak | pulldown_cmark::Event::HardBreak => {
-                // Mirror sink_text!'s accumulator priority: a break inside a
+                // Mirror `sink_text`'s accumulator priority: a break inside a
                 // flattened block becomes a single space so words don't glue
                 // together. Code blocks carry their own newlines in Text
                 // events, so no separator is needed there.
-                if let Some(buf) = cell_buf.as_mut() {
+                if let Some(buf) = self.cell_buf.as_mut() {
                     buf.push(' ');
-                } else if code_buf.is_some() {
-                } else if heading_level.is_some() {
-                    heading_buf.push(' ');
-                } else if in_link {
-                    link_text.push(' ');
-                } else if in_image {
-                    image_alt.push(' ');
+                } else if self.code_buf.is_some() {
+                } else if self.heading_level.is_some() {
+                    self.heading_buf.push(' ');
+                } else if self.in_link {
+                    self.link_text.push(' ');
+                } else if self.in_image {
+                    self.image_alt.push(' ');
                 } else {
-                    events.push(Event::Text {
+                    self.events.push(Event::Text {
                         content: "\n".to_string(),
-                        bold,
-                        italic,
-                        strikethrough: strike,
+                        bold: self.bold,
+                        italic: self.italic,
+                        strikethrough: self.strike,
                         code_span: false,
                     });
                 }
@@ -438,7 +474,28 @@ pub fn parse(src: &str) -> Vec<Event> {
         }
     }
 
-    events
+    /// Route an inline text fragment to whichever accumulator is active, or emit it.
+    fn sink_text(&mut self, s: &str, code_span: bool) {
+        if let Some(buf) = self.cell_buf.as_mut() {
+            buf.push_str(s);
+        } else if let Some(buf) = self.code_buf.as_mut() {
+            buf.push_str(s);
+        } else if self.heading_level.is_some() {
+            self.heading_buf.push_str(s);
+        } else if self.in_link {
+            self.link_text.push_str(s);
+        } else if self.in_image {
+            self.image_alt.push_str(s);
+        } else {
+            self.events.push(Event::Text {
+                content: s.to_string(),
+                bold: self.bold,
+                italic: self.italic,
+                strikethrough: self.strike,
+                code_span,
+            });
+        }
+    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
