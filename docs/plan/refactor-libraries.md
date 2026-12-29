@@ -1,8 +1,8 @@
 # Refactor: libraries
 
-**Status: planned, not started (2026-12-23).** Part of
-[the refactor](./refactor.md), which holds the rules, checks and silent
-breakage.
+**Status: in progress (2026-12-29) — moves L1–L15 and cuts LC1–LC11 done;
+LC12–LC14 remain.** Part of [the refactor](./refactor.md), which holds the
+rules, checks and silent breakage.
 
 Covers the other published crates. Every public item keeps its path.
 

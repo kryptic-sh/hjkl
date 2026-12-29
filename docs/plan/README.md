@@ -14,7 +14,8 @@ in [the backlog](../backlog/README.md).
 - [One seam for every command](./command-seam.md) — planned (asked by the owner
   2026-12-26), after the test files.
 - Refactor: engine and vim — done 2026-12-29: slices E1a–E17 and cuts EC1–EC18.
-- [Refactor: libraries](./refactor-libraries.md) — planned.
+- [Refactor: libraries](./refactor-libraries.md) — in progress (2026-12-29):
+  moves L1–L15 and cuts LC1–LC11 done; LC12–LC14 remain.
 - [Refactor: the editor](./refactor-app.md) — planned.
 - [Startup speed](./startup-speed.md) — planned, after the refactor (asked by
   the owner 2026-12-26).
