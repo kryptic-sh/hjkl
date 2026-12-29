@@ -441,7 +441,6 @@ fn plain_insert_char<H: hjkl_engine::types::Host>(
 pub fn insert_newline_bridge<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
 ) -> bool {
-    use hjkl_buffer::Edit;
     ed.sync_buffer_content_from_textarea();
     // A line left with only its auto-indent loses it once the new line has
     // taken its indent from it, as vim's `did_ai` does.
@@ -462,77 +461,117 @@ pub fn insert_newline_bridge<H: hjkl_engine::types::Host>(
     let cursor = buf_cursor_pos(ed.buffer());
     let prev_line = buf_line(ed.buffer(), cursor.row).unwrap_or_default();
 
-    // Open-pair-newline: if autopair is on and the cursor is between a
-    // matching open/close bracket pair, split into two newlines so the
-    // close ends up on its own dedented line.
-    if ed.settings().autopair && !ed.pending_closes().is_empty() {
-        // Check: char before cursor is an open bracket AND char at cursor
-        // is the matching close bracket (from our pending-closes stack).
-        let prev_char = if cursor.col > 0 {
-            prev_line.chars().nth(cursor.col - 1)
-        } else {
-            None
-        };
-        let next_char = prev_line.chars().nth(cursor.col);
-        let is_open_pair = matches!(
-            (prev_char, next_char),
-            (Some('{'), Some('}')) | (Some('('), Some(')')) | (Some('['), Some(']'))
-        );
-        if is_open_pair {
-            // The pending-closes stack refers to the close char at cursor.col.
-            // We clear it because the newline expansion moves the close.
-            ed.pending_closes_mut().clear();
-            // Compute indents: inner gets one extra unit, close gets base.
-            let base_indent: String = prev_line
-                .chars()
-                .take_while(|c| *c == ' ' || *c == '\t')
-                .collect();
-            let inner_indent = if ed.settings().expandtab {
-                let unit = if ed.settings().softtabstop > 0 {
-                    ed.settings().softtabstop
-                } else {
-                    ed.settings().shiftwidth
-                };
-                format!("{base_indent}{}", " ".repeat(unit))
-            } else {
-                format!("{base_indent}\t")
-            };
-            // Insert: \n<inner_indent>\n<base_indent>
-            // Then cursor lands after the first \n (inside the block).
-            let text = format!("\n{inner_indent}\n{base_indent}");
-            ed.mutate_edit(Edit::InsertStr { at: cursor, text });
-            // Move cursor to end of first new line (inner_indent line).
-            let new_row = cursor.row + 1;
-            let new_col = inner_indent.len();
-            buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
-            return true;
-        }
-    }
-
-    // Code-fence expansion: line content is ` ``` ` (3+ backticks) followed
-    // by a non-empty language tag, cursor sits at end of line → insert the
-    // matching closing fence on the line below and park the cursor on a
-    // blank middle line. Matches the open-pair-newline shape but for
-    // markdown / doc-comment code blocks. Gated on a language tag because
-    // a bare ` ``` ` could just as easily be a closing fence — we'd need
-    // full document parity tracking to handle that safely, which v1
-    // doesn't have.
-    if ed.settings().autopair
-        && let Some(fence) = detect_code_fence_opener(&prev_line, cursor.col)
+    if try_open_pair_newline(ed, cursor, &prev_line)
+        || try_code_fence_newline(ed, cursor, &prev_line)
     {
-        ed.pending_closes_mut().clear();
-        let base_indent: String = prev_line
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .collect();
-        let text = format!("\n{base_indent}\n{base_indent}{fence}");
-        ed.mutate_edit(Edit::InsertStr { at: cursor, text });
-        let new_row = cursor.row + 1;
-        let new_col = base_indent.chars().count();
-        buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
         return true;
     }
 
+    let text = newline_comment_or_indent(ed, cursor, &prev_line);
+
+    // Any Enter clears the pending-closes stack (cursor moved off the pair).
+    ed.pending_closes_mut().clear();
+
+    insert_newline_text(ed, cursor, &prev_line, text, unused_indent_row);
+    true
+}
+
+/// Open-pair-newline: if autopair is on and the cursor is between a matching
+/// open/close bracket pair, split into two newlines so the close ends up on
+/// its own dedented line.
+fn try_open_pair_newline<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    prev_line: &str,
+) -> bool {
+    use hjkl_buffer::Edit;
+    if !ed.settings().autopair || ed.pending_closes().is_empty() {
+        return false;
+    }
+    // Check: char before cursor is an open bracket AND char at cursor
+    // is the matching close bracket (from our pending-closes stack).
+    let prev_char = if cursor.col > 0 {
+        prev_line.chars().nth(cursor.col - 1)
+    } else {
+        None
+    };
+    let next_char = prev_line.chars().nth(cursor.col);
+    let is_open_pair = matches!(
+        (prev_char, next_char),
+        (Some('{'), Some('}')) | (Some('('), Some(')')) | (Some('['), Some(']'))
+    );
+    if !is_open_pair {
+        return false;
+    }
+    // The pending-closes stack refers to the close char at cursor.col.
+    // We clear it because the newline expansion moves the close.
+    ed.pending_closes_mut().clear();
+    // Compute indents: inner gets one extra unit, close gets base.
+    let base_indent: String = prev_line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    let inner_indent = if ed.settings().expandtab {
+        let unit = if ed.settings().softtabstop > 0 {
+            ed.settings().softtabstop
+        } else {
+            ed.settings().shiftwidth
+        };
+        format!("{base_indent}{}", " ".repeat(unit))
+    } else {
+        format!("{base_indent}\t")
+    };
+    // Insert: \n<inner_indent>\n<base_indent>
+    // Then cursor lands after the first \n (inside the block).
+    let text = format!("\n{inner_indent}\n{base_indent}");
+    ed.mutate_edit(Edit::InsertStr { at: cursor, text });
+    // Move cursor to end of first new line (inner_indent line).
+    let new_row = cursor.row + 1;
+    let new_col = inner_indent.len();
+    buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
+    true
+}
+
+/// Code-fence expansion: line content is ` ``` ` (3+ backticks) followed by a
+/// non-empty language tag, cursor sits at end of line → insert the matching
+/// closing fence on the line below and park the cursor on a blank middle line.
+/// Matches the open-pair-newline shape but for markdown / doc-comment code
+/// blocks. Gated on a language tag because a bare ` ``` ` could just as easily
+/// be a closing fence — we'd need full document parity tracking to handle that
+/// safely, which v1 doesn't have.
+fn try_code_fence_newline<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    prev_line: &str,
+) -> bool {
+    use hjkl_buffer::Edit;
+    if !ed.settings().autopair {
+        return false;
+    }
+    let Some(fence) = detect_code_fence_opener(prev_line, cursor.col) else {
+        return false;
+    };
+    ed.pending_closes_mut().clear();
+    let base_indent: String = prev_line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    let text = format!("\n{base_indent}\n{base_indent}{fence}");
+    ed.mutate_edit(Edit::InsertStr { at: cursor, text });
+    let new_row = cursor.row + 1;
+    let new_col = base_indent.chars().count();
+    buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
+    true
+}
+
+/// Build the `\n...` text for Enter from either `formatoptions` `r` comment
+/// continuation or autoindent, recording `auto_indent_row` when autoindent
+/// adds non-empty leading whitespace.
+fn newline_comment_or_indent<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    prev_line: &str,
+) -> String {
     // formatoptions `r`: continue comment on Enter in insert mode.
     let comment_cont = if ed.settings().formatoptions.contains('r') {
         continue_comment(ed.buffer(), ed.settings(), cursor.row)
@@ -540,10 +579,7 @@ pub fn insert_newline_bridge<H: hjkl_engine::types::Host>(
         None
     };
 
-    // Any Enter clears the pending-closes stack (cursor moved off the pair).
-    ed.pending_closes_mut().clear();
-
-    let text = if let Some(cont) = comment_cont {
+    if let Some(cont) = comment_cont {
         // Comment continuation overrides autoindent: the indent is already
         // baked into the continuation prefix.
         format!("\n{cont}")
@@ -558,8 +594,19 @@ pub fn insert_newline_bridge<H: hjkl_engine::types::Host>(
             vim_mut(ed).auto_indent_row = Some(cursor.row + 1);
         }
         format!("\n{indent}")
-    };
+    }
+}
 
+/// Insert `text` at `cursor` (replacing moved trailing whitespace under
+/// `autoindent`) and drop any now-unused auto-indent from the previous line.
+fn insert_newline_text<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    cursor: hjkl_buffer::Position,
+    prev_line: &str,
+    text: String,
+    unused_indent_row: Option<usize>,
+) {
+    use hjkl_buffer::Edit;
     // Autoindent REPLACES the moved text's own leading whitespace — it does not
     // prepend to it. Inserting in front of that whitespace compounds it: at
     // column 0 of an indented line the new row keeps the old indent AND gains a
@@ -590,7 +637,6 @@ pub fn insert_newline_bridge<H: hjkl_engine::types::Host>(
     let new_indent_row = std::mem::replace(&mut vim_mut(ed).auto_indent_row, unused_indent_row);
     drop_unused_auto_indent(ed);
     vim_mut(ed).auto_indent_row = new_indent_row;
-    true
 }
 /// Insert a tab character (or spaces up to the next softtabstop boundary when
 /// `expandtab` is set). Returns `true`.
