@@ -116,6 +116,75 @@ pub fn apply_substitute<H: crate::types::Host>(
     cmd: &SubstituteCmd,
     line_range: std::ops::RangeInclusive<u32>,
 ) -> Result<SubstituteOutcome, SubstError> {
+    let compiled = resolve_substitute_regex(ed, cmd)?;
+
+    ed.push_undo();
+
+    let collected = collect_substitute_replacements(
+        ed,
+        cmd,
+        &compiled.regex,
+        &compiled.prev_replacement,
+        line_range,
+    );
+
+    if collected.replacements == 0 {
+        ed.pop_last_undo();
+        return Ok(SubstituteOutcome {
+            replacements: 0,
+            lines_changed: 0,
+            last_row: None,
+        });
+    }
+
+    // `n` flag: report the match count without touching the buffer or cursor.
+    // Still refresh `last_search` so `n`/`N` can repeat the pattern.
+    if cmd.flags.report_only {
+        ed.pop_last_undo();
+        ed.set_last_search(Some(compiled.pattern_str), true);
+        return Ok(SubstituteOutcome {
+            replacements: collected.replacements,
+            lines_changed: collected.lines_changed,
+            last_row: None,
+        });
+    }
+
+    apply_substitute_splice(ed, &collected);
+
+    // Neither `replace_all` nor the splice rebases marks/jumplist/folds (only
+    // `mutate_edit` does); a `\r` in the replacement that adds rows would leave
+    // positions below the change stale. Rebase per changed pre-substitute row;
+    // rows outside the substituted range never grew, so only the in-range rows
+    // need walking.
+    rebase_marks_after_row_growth(ed, &collected.new_lines, collected.start);
+
+    Ok(report_substitute_outcome(
+        ed,
+        &collected,
+        compiled.pattern_str,
+    ))
+}
+
+struct CompiledSubstitute {
+    pattern_str: String,
+    prev_replacement: String,
+    regex: Regex,
+}
+
+struct CollectedSubstitutes {
+    start: usize,
+    clamp_end: usize,
+    clamp_row_chars: usize,
+    new_lines: Vec<String>,
+    replacements: usize,
+    lines_changed: usize,
+    last_changed_row: usize,
+}
+
+fn resolve_substitute_regex<H: crate::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    cmd: &SubstituteCmd,
+) -> Result<CompiledSubstitute, SubstError> {
     // Resolve pattern.
     let pattern_str: String = match &cmd.pattern {
         Some(p) => p.clone(),
@@ -151,9 +220,20 @@ pub fn apply_substitute<H: crate::types::Host>(
     };
 
     let regex = Regex::new(&effective_pattern).map_err(|e| format!("bad pattern: {e}"))?;
+    Ok(CompiledSubstitute {
+        pattern_str,
+        prev_replacement,
+        regex,
+    })
+}
 
-    ed.push_undo();
-
+fn collect_substitute_replacements<H: crate::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    cmd: &SubstituteCmd,
+    regex: &Regex,
+    prev_replacement: &str,
+    line_range: std::ops::RangeInclusive<u32>,
+) -> CollectedSubstitutes {
     let start = *line_range.start() as usize;
     let end = *line_range.end() as usize;
     let rope = crate::types::Query::rope(ed.buffer());
@@ -179,10 +259,10 @@ pub fn apply_substitute<H: crate::types::Host>(
     if start <= clamp_end {
         for (row, line) in new_lines.iter_mut().enumerate() {
             let (replaced, n) = do_replace(
-                &regex,
+                regex,
                 line,
                 &cmd.replacement,
-                &prev_replacement,
+                prev_replacement,
                 cmd.flags.all,
             );
             if n > 0 {
@@ -194,45 +274,21 @@ pub fn apply_substitute<H: crate::types::Host>(
         }
     }
 
-    if replacements == 0 {
-        ed.pop_last_undo();
-        return Ok(SubstituteOutcome {
-            replacements: 0,
-            lines_changed: 0,
-            last_row: None,
-        });
+    CollectedSubstitutes {
+        start,
+        clamp_end,
+        clamp_row_chars,
+        new_lines,
+        replacements,
+        lines_changed,
+        last_changed_row,
     }
+}
 
-    // `n` flag: report the match count without touching the buffer or cursor.
-    // Still refresh `last_search` so `n`/`N` can repeat the pattern.
-    if cmd.flags.report_only {
-        ed.pop_last_undo();
-        ed.set_last_search(Some(pattern_str), true);
-        return Ok(SubstituteOutcome {
-            replacements,
-            lines_changed,
-            last_row: None,
-        });
-    }
-
-    // `last_changed_row` above is a PRE-split row index into the substituted
-    // range: it counts one entry per original row, even though a `\r`/newline
-    // in the replacement can turn one entry into several physical rows once
-    // joined and re-split by the buffer. Map it into POST-split row space
-    // before placing the cursor: earlier rows may have grown (shifting this
-    // row's start down), and this row's own replacement may itself have split
-    // into multiple physical lines — vim lands on the LAST of those. Rows
-    // outside `start..=clamp_end` are untouched and an unsubstituted row never
-    // contains `\n` (ropey splits rows at every line break), so the
-    // full-buffer prefix sum reduces to the in-range rows before it.
-    let changed_local = last_changed_row - start;
-    let newlines_before: usize = new_lines[..changed_local]
-        .iter()
-        .map(|l| l.matches('\n').count())
-        .sum();
-    let newlines_within = new_lines[changed_local].matches('\n').count();
-    let last_changed_row = last_changed_row + newlines_before + newlines_within;
-
+fn apply_substitute_splice<H: crate::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    collected: &CollectedSubstitutes,
+) {
     // Apply the new content by splicing the substituted rows back into the
     // rope (a range remove + insert) instead of a whole-buffer `replace_all` —
     // same resulting text, but O(range) instead of an O(N) rope rebuild. The
@@ -249,15 +305,15 @@ pub fn apply_substitute<H: crate::types::Host>(
             .chars()
             .count() as u32,
     );
-    let range_text = new_lines.join("\n");
+    let range_text = collected.new_lines.join("\n");
     let splice = hjkl_buffer::Edit::Replace {
         // Char range from row `start` col 0 through the end of row
         // `clamp_end`'s content — exactly the segment `range_text` reproduces
         // (row contents joined by `\n`). The end position excludes the
         // separator after `clamp_end`, so a trailing `\n` / phantom empty row
         // is preserved rather than re-added.
-        start: hjkl_buffer::Position::new(start, 0),
-        end: hjkl_buffer::Position::new(clamp_end, clamp_row_chars),
+        start: hjkl_buffer::Position::new(collected.start, 0),
+        end: hjkl_buffer::Position::new(collected.clamp_end, collected.clamp_row_chars),
         with: range_text,
     };
     let _ = ed.buffer_mut().apply_edit(splice);
@@ -272,13 +328,30 @@ pub fn apply_substitute<H: crate::types::Host>(
         String::new()
     };
     emit_whole_buffer_change(ed, pre_end, &new_text);
+}
 
-    // Neither `replace_all` nor the splice rebases marks/jumplist/folds (only
-    // `mutate_edit` does); a `\r` in the replacement that adds rows would leave
-    // positions below the change stale. Rebase per changed pre-substitute row;
-    // rows outside the substituted range never grew, so only the in-range rows
-    // need walking.
-    rebase_marks_after_row_growth(ed, &new_lines, start);
+fn report_substitute_outcome<H: crate::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    collected: &CollectedSubstitutes,
+    pattern_str: String,
+) -> SubstituteOutcome {
+    // `collected.last_changed_row` is a PRE-split row index into the substituted
+    // range: it counts one entry per original row, even though a `\r`/newline
+    // in the replacement can turn one entry into several physical rows once
+    // joined and re-split by the buffer. Map it into POST-split row space
+    // before placing the cursor: earlier rows may have grown (shifting this
+    // row's start down), and this row's own replacement may itself have split
+    // into multiple physical lines — vim lands on the LAST of those. Rows
+    // outside `start..=clamp_end` are untouched and an unsubstituted row never
+    // contains `\n` (ropey splits rows at every line break), so the
+    // full-buffer prefix sum reduces to the in-range rows before it.
+    let changed_local = collected.last_changed_row - collected.start;
+    let newlines_before: usize = collected.new_lines[..changed_local]
+        .iter()
+        .map(|l| l.matches('\n').count())
+        .sum();
+    let newlines_within = collected.new_lines[changed_local].matches('\n').count();
+    let last_changed_row = collected.last_changed_row + newlines_before + newlines_within;
 
     // Cursor lands on the first non-blank of the last changed line (vim). Clamp
     // the row defensively in case of any off-by-one at buffer edges.
@@ -304,11 +377,11 @@ pub fn apply_substitute<H: crate::types::Host>(
     // Update last_search so n/N can repeat the same pattern.
     ed.set_last_search(Some(pattern_str), true);
 
-    Ok(SubstituteOutcome {
-        replacements,
-        lines_changed,
+    SubstituteOutcome {
+        replacements: collected.replacements,
+        lines_changed: collected.lines_changed,
         last_row: Some(cursor_row),
-    })
+    }
 }
 
 /// A single candidate match discovered by [`collect_substitute_matches`].
