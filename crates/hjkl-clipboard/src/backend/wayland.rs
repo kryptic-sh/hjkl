@@ -1,9 +1,9 @@
-//! Linux Wayland connection helpers used by `wayland_thread.rs`.
+//! Linux Wayland connection helpers used by `wayland_thread/`.
 //!
 //! Opens the compositor socket, sends `wl_display.get_registry` +
 //! `wl_display.sync`, and collects `wl_registry.global` events until the sync
 //! callback fires. The resulting `WaylandConnection` (with globals list and id
-//! allocator) is consumed by the bg thread in `wayland_thread.rs`, which
+//! allocator) is consumed by the bg thread in `wayland_thread/`, which
 //! handles all clipboard ops (`set`/`get`/`clear`/`available`) via the
 //! `ext_data_control_v1` / `zwp_primary_selection_v1` protocols.
 
@@ -64,7 +64,7 @@ pub struct Global {
 ///
 /// After `open()` returns, `globals()` lists every interface the compositor
 /// advertised during the registry probe. `into_parts()` hands the socket and
-/// id allocator to the bg thread in `wayland_thread.rs`, which drives all
+/// id allocator to the bg thread in `wayland_thread/`, which drives all
 /// clipboard operations from that point forward.
 pub struct WaylandConnection {
     socket: WaylandSocket,
