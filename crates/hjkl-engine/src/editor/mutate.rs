@@ -16,6 +16,17 @@ use crate::buf_helpers::{
     buf_set_cursor_rc,
 };
 
+/// Pre-edit geometry captured before applying a buffer mutation so
+/// marks, folds, and jump-list entries can be rebased against the
+/// resulting row delta.
+#[derive(Clone, Copy)]
+struct EditRebasePlan {
+    pre_row: usize,
+    pre_rows: usize,
+    charwise_join: Option<(usize, usize, usize)>,
+    rebase_row: usize,
+}
+
 impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// Apply `edit` against the buffer and return the inverse so the
     /// host can push it onto an undo stack. Side effects: dirty
@@ -26,6 +37,37 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// route mutations through here so the side effects fire
     /// uniformly.
     pub fn mutate_edit(&mut self, edit: hjkl_buffer::Edit) -> hjkl_buffer::Edit {
+        if let Some(noop) = self.refuse_edit() {
+            let _ = edit;
+            return noop;
+        }
+        self.shift_extra_selections(&edit);
+        let plan = self.edit_rebase_plan(&edit);
+        self.snapshot_u_line(plan.pre_row);
+        // Capture the pre-edit cursor for the dot mark (`'.` / `` `. ``).
+        // Vim's `:h '.` says "the position where the last change was made",
+        // meaning the change-start, not the post-insert cursor. We snap it
+        // here before `apply_buffer_edit` moves the cursor.
+        let pre_edit_pos = buf_cursor_rc(&self.buffer);
+
+        let inverse = self.apply_edit_to_buffer(edit);
+        let post_edit_pos = buf_cursor_rc(&self.buffer);
+        // Row-count delta the edit produced, needed both to decide how
+        // folds react (below) and to shift marks/jumplist (below).
+        // Computed here, right after the buffer mutation, so both use
+        // the same value.
+        let post_rows = buf_row_count(&self.buffer);
+        let delta = post_rows as isize - plan.pre_rows as isize;
+
+        self.shift_marks_and_folds(plan, &inverse, post_edit_pos.0, delta);
+        self.record_change(pre_edit_pos, post_edit_pos);
+        self.mark_content_dirty();
+        inverse
+    }
+
+    /// Return a self-inverse no-op edit when the buffer refuses mutations,
+    /// or `None` when the edit may proceed.
+    fn refuse_edit(&self) -> Option<hjkl_buffer::Edit> {
         // `nomodifiable` OR the BLAME view overlay short-circuits every
         // mutation funnel: no buffer change, no dirty flag, no undo entry,
         // no change-log emission. We swallow the requested `edit` and hand
@@ -34,40 +76,51 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         // stack still get a structurally valid round trip.
         // Note: `readonly` no longer blocks edits here — it only gates `:w`.
         if !self.settings.modifiable || self.view == crate::ViewMode::Blame {
-            let _ = edit;
-            return hjkl_buffer::Edit::InsertStr {
+            Some(hjkl_buffer::Edit::InsertStr {
                 at: buf_cursor_pos(&self.buffer),
                 text: String::new(),
-            };
+            })
+        } else {
+            None
         }
+    }
+
+    /// Rewrite secondary selections against the pre-edit buffer geometry,
+    /// dropping any selection that cannot be tracked exactly.
+    fn shift_extra_selections(&mut self, edit: &hjkl_buffer::Edit) {
         // Multi-cursor (#63): every edit cascades, so the secondary selections
         // have to be rewritten against the *pre-edit* geometry or they end up
         // pointing at the wrong text. This is the single edit funnel, so doing it
         // here covers every mutation in the engine by construction. BOTH ends move
         // together, and a selection the shift cannot track exactly is dropped
         // whole, never guessed and never half-tracked — see `selection_shift`.
-        if !self.extra_selections.is_empty() {
-            let edit_ref = &edit;
-            // `JoinLines` geometry depends on how long each row was *before* the
-            // join, so the metrics have to be read here — after `apply_buffer_edit`
-            // they describe the wrong buffer.
-            let rows = buf_row_count(&self.buffer);
-            let lens: Vec<usize> = (0..rows).map(|r| buf_line_chars(&self.buffer, r)).collect();
-            self.extra_selections.retain_mut(|s| {
-                match crate::selection_shift::shift_sel(
-                    *s,
-                    edit_ref,
-                    |r| lens.get(r).copied().unwrap_or(0),
-                    rows,
-                ) {
-                    Some(shifted) => {
-                        *s = shifted;
-                        true
-                    }
-                    None => false,
-                }
-            });
+        if self.extra_selections.is_empty() {
+            return;
         }
+        // `JoinLines` geometry depends on how long each row was *before* the
+        // join, so the metrics have to be read here — after `apply_buffer_edit`
+        // they describe the wrong buffer.
+        let rows = buf_row_count(&self.buffer);
+        let lens: Vec<usize> = (0..rows).map(|r| buf_line_chars(&self.buffer, r)).collect();
+        self.extra_selections.retain_mut(|s| {
+            match crate::selection_shift::shift_sel(
+                *s,
+                edit,
+                |r| lens.get(r).copied().unwrap_or(0),
+                rows,
+            ) {
+                Some(shifted) => {
+                    *s = shifted;
+                    true
+                }
+                None => false,
+            }
+        });
+    }
+
+    /// Compute the pre-edit row count, cursor row, charwise join span, and
+    /// mark/fold rebase anchor row for `edit`.
+    fn edit_rebase_plan(&self, edit: &hjkl_buffer::Edit) -> EditRebasePlan {
         let pre_row = buf_cursor_row(&self.buffer);
         let pre_rows = buf_row_count(&self.buffer);
         // The row marks, folds and jumps rebase from. A linewise delete removes
@@ -75,7 +128,7 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         // went upward (`dk`, `d'a`); every other edit rebases from the cursor.
         // A charwise delete across rows joins its last row onto its first,
         // which survives: only the rows between and the last one go.
-        let charwise_join = match &edit {
+        let charwise_join = match edit {
             hjkl_buffer::Edit::DeleteRange {
                 start,
                 end,
@@ -91,9 +144,22 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
                 };
                 Some((top.row, bot.row, top.col))
             }
-            _ => None,
+            hjkl_buffer::Edit::DeleteRange {
+                kind:
+                    hjkl_buffer::MotionKind::Char
+                    | hjkl_buffer::MotionKind::Line
+                    | hjkl_buffer::MotionKind::Block,
+                ..
+            }
+            | hjkl_buffer::Edit::Replace { .. }
+            | hjkl_buffer::Edit::InsertChar { .. }
+            | hjkl_buffer::Edit::InsertStr { .. }
+            | hjkl_buffer::Edit::JoinLines { .. }
+            | hjkl_buffer::Edit::SplitLines { .. }
+            | hjkl_buffer::Edit::InsertBlock { .. }
+            | hjkl_buffer::Edit::DeleteBlockChunks { .. } => None,
         };
-        let rebase_row = match &edit {
+        let rebase_row = match edit {
             hjkl_buffer::Edit::DeleteRange {
                 start,
                 end,
@@ -101,29 +167,50 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
             } => start.row.min(end.row),
             // `gJ` keeps `row` and folds the rows after it into it.
             hjkl_buffer::Edit::JoinLines { row, .. } => row + 1,
-            _ => match charwise_join {
+            hjkl_buffer::Edit::DeleteRange {
+                kind: hjkl_buffer::MotionKind::Char | hjkl_buffer::MotionKind::Block,
+                ..
+            }
+            | hjkl_buffer::Edit::InsertChar { .. }
+            | hjkl_buffer::Edit::InsertStr { .. }
+            | hjkl_buffer::Edit::SplitLines { .. }
+            | hjkl_buffer::Edit::Replace { .. }
+            | hjkl_buffer::Edit::InsertBlock { .. }
+            | hjkl_buffer::Edit::DeleteBlockChunks { .. } => match charwise_join {
                 Some((top, _, _)) => top + 1,
                 None => pre_row,
             },
         };
+        EditRebasePlan {
+            pre_row,
+            pre_rows,
+            charwise_join,
+            rebase_row,
+        }
+    }
+
+    /// Snapshot `pre_row` for `U` (`:h U`) line-undo tracking when the edit
+    /// moves onto a different row.
+    fn snapshot_u_line(&mut self, pre_row: usize) {
         // `U` (`:h U`) bookkeeping: remember `pre_row`'s text before the
         // first change lands on it, so `undo_line` can restore it later.
         // Reset (fresh snapshot) whenever a change lands on a DIFFERENT
         // row than the one currently tracked. `undo_line` sets
         // `suppress_u_line_track` around its own restoring edits so this
         // generic path doesn't clobber the toggle swap it just performed.
-        if !self.suppress_u_line_track {
-            let mut bank = self.change_bank.lock().unwrap();
-            let fresh = !matches!(&bank.u_line, Some((row, _)) if *row == pre_row);
-            if fresh {
-                bank.u_line = Some((pre_row, buf_line(&self.buffer, pre_row).unwrap_or_default()));
-            }
+        if self.suppress_u_line_track {
+            return;
         }
-        // Capture the pre-edit cursor for the dot mark (`'.` / `` `. ``).
-        // Vim's `:h '.` says "the position where the last change was made",
-        // meaning the change-start, not the post-insert cursor. We snap it
-        // here before `apply_buffer_edit` moves the cursor.
-        let (pre_edit_row, pre_edit_col) = buf_cursor_rc(&self.buffer);
+        let mut bank = self.change_bank.lock().unwrap();
+        let fresh = !matches!(&bank.u_line, Some((row, _)) if *row == pre_row);
+        if fresh {
+            bank.u_line = Some((pre_row, buf_line(&self.buffer, pre_row).unwrap_or_default()));
+        }
+    }
+
+    /// Emit change-log and `ContentEdit` events, apply `edit` to the buffer,
+    /// and return its inverse.
+    fn apply_edit_to_buffer(&mut self, edit: hjkl_buffer::Edit) -> hjkl_buffer::Edit {
         // Map the underlying buffer edit to a SPEC EditOp for
         // change-log emission before consuming it. Coarse — see
         // change_log field doc on the struct. Skipped entirely when no
@@ -144,15 +231,18 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         // the 0.0.42 plan — see that fn's doc comment). The free fn
         // takes `&mut hjkl_buffer::View` so the editor body itself
         // no longer carries a `self.buffer.<inherent>` hop.
-        let inverse = apply_buffer_edit(&mut self.buffer, edit);
-        let (pos_row, pos_col) = buf_cursor_rc(&self.buffer);
-        let post_edit_pos = (pos_row, pos_col);
-        // Row-count delta the edit produced, needed both to decide how
-        // folds react (below) and to shift marks/jumplist (below).
-        // Computed here, right after the buffer mutation, so both use
-        // the same value.
-        let post_rows = buf_row_count(&self.buffer);
-        let delta = post_rows as isize - pre_rows as isize;
+        apply_buffer_edit(&mut self.buffer, edit)
+    }
+
+    /// Invalidate folds for same-row-count edits, or migrate marks,
+    /// jump-list entries, and folds when the row count changed.
+    fn shift_marks_and_folds(
+        &mut self,
+        plan: EditRebasePlan,
+        inverse: &hjkl_buffer::Edit,
+        post_row: usize,
+        delta: isize,
+    ) {
         if delta == 0 {
             // No row-count change: approximate vim's "opening the fold
             // you just edited inside" by dropping any fold covering
@@ -164,13 +254,41 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
             // through `shift_marks_after_edit` -> `rebase_folds` below,
             // which grows/shrinks/clips/drops a fold precisely instead of
             // always dropping it (#audit-r2 fix 1).
-            let lo = pre_row.min(pos_row);
-            let hi = pre_row.max(pos_row);
+            let lo = plan.pre_row.min(post_row);
+            let hi = plan.pre_row.max(post_row);
             self.apply_fold_op(crate::types::FoldOp::Invalidate {
                 start_row: lo,
                 end_row: hi,
             });
+            return;
         }
+        // Shift / drop marks + jump-list entries (and folds, via
+        // `rebase_folds` inside `shift_marks_after_edit`) to track the row
+        // delta the edit produced. Without this, every line-changing
+        // edit silently invalidates `'a`-style positions.
+        if let Some((top, bot, top_col)) = plan.charwise_join {
+            self.join_row_marks(bot, top, |c| c + top_col);
+        }
+        // Each joined row's marks follow its text to where it now
+        // starts on `row`: the length `row` had before that join, plus
+        // the space the join put in.
+        if let hjkl_buffer::Edit::SplitLines {
+            row,
+            cols,
+            inserted_spaces,
+        } = inverse
+        {
+            for (i, (&col, &space)) in cols.iter().zip(inserted_spaces).enumerate() {
+                let start = col + usize::from(space);
+                self.join_row_marks(row + 1 + i, *row, |c| c + start);
+            }
+        }
+        self.shift_marks_after_edit(plan.rebase_row, delta);
+    }
+
+    /// Update the dot mark (`'.` / `` `. ``) and change-list ring in
+    /// `change_bank` for this edit.
+    fn record_change(&mut self, pre_edit_pos: (usize, usize), post_edit_pos: (usize, usize)) {
         // Dot mark / changelist record the PRE-edit position (change
         // start), matching vim's `:h '.` semantics — verified against real
         // nvim across single-/multi-char inserts, appends, `dw`, `dd`, and
@@ -198,19 +316,18 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         // live in the shared `ChangeBank`, so an edit here is visible to
         // `` `. `` / `g;` from any other window/split on this same buffer.
         let mut bank = self.change_bank.lock().unwrap();
-        let same_burst = bank.last_edit_end == Some((pre_edit_row, pre_edit_col));
+        let same_burst = bank.last_edit_end == Some(pre_edit_pos);
         if !same_burst {
-            bank.last_edit = Some((pre_edit_row, pre_edit_col));
+            bank.last_edit = Some(pre_edit_pos);
             // Append to the change-list ring (skip when the cursor sits on
             // the same cell as the last entry — back-to-back keystrokes on
             // one column shouldn't pollute the ring). A new edit while
             // walking the ring trims the forward half, vim style.
-            let entry = (pre_edit_row, pre_edit_col);
-            if bank.list.last() != Some(&entry) {
+            if bank.list.last() != Some(&pre_edit_pos) {
                 if let Some(idx) = bank.cursor.take() {
                     bank.list.truncate(idx + 1);
                 }
-                bank.list.push(entry);
+                bank.list.push(pre_edit_pos);
                 let len = bank.list.len();
                 if len > crate::types::CHANGE_LIST_MAX {
                     bank.list.drain(0..len - crate::types::CHANGE_LIST_MAX);
@@ -219,33 +336,6 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         }
         bank.cursor = None;
         bank.last_edit_end = Some(post_edit_pos);
-        drop(bank);
-        // Shift / drop marks + jump-list entries (and folds, via
-        // `rebase_folds` inside `shift_marks_after_edit`) to track the row
-        // delta the edit produced. Without this, every line-changing
-        // edit silently invalidates `'a`-style positions.
-        if delta != 0 {
-            if let Some((top, bot, top_col)) = charwise_join {
-                self.join_row_marks(bot, top, |c| c + top_col);
-            }
-            // Each joined row's marks follow its text to where it now
-            // starts on `row`: the length `row` had before that join, plus
-            // the space the join put in.
-            if let hjkl_buffer::Edit::SplitLines {
-                row,
-                cols,
-                inserted_spaces,
-            } = &inverse
-            {
-                for (i, (&col, &space)) in cols.iter().zip(inserted_spaces).enumerate() {
-                    let start = col + usize::from(space);
-                    self.join_row_marks(row + 1 + i, *row, |c| c + start);
-                }
-            }
-            self.shift_marks_after_edit(rebase_row, delta);
-        }
-        self.mark_content_dirty();
-        inverse
     }
 
     /// Replace rows `top..=bot` (0-based, inclusive) with `new_lines` via a
