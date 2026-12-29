@@ -382,92 +382,117 @@ pub fn apply_after_g<H: hjkl_engine::types::Host>(
     ch: char,
     count: usize,
 ) {
-    match ch {
-        'g' => {
-            // gg — top / jump to line count.
-            let pre = ed.cursor();
-            if count > 1 {
-                ed.jump_cursor(count - 1, 0);
-            } else {
-                ed.jump_cursor(0, 0);
-            }
-            move_first_non_whitespace(ed);
-            // Update sticky_col to the first-non-blank column so j/k after
-            // gg aim for the correct column per vim semantics.
-            remember_cursor_column(ed);
-            if vim(ed).mode == Mode::VisualBlock {
-                update_block_vcol(ed, &Motion::FileTop);
-            }
-            if ed.cursor() != pre {
-                ed.push_jump(pre);
-            }
+    if apply_after_g_operator(ed, ch, count) {
+        return;
+    }
+    if apply_after_g_motion(ed, ch, count) {
+        return;
+    }
+    apply_after_g_other(ed, ch, count);
+}
+
+fn apply_after_g_operator<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    ch: char,
+    count: usize,
+) -> bool {
+    let op = match ch {
+        // Case operators: `gU` / `gu` / `g~`. Enter operator-pending
+        // so the next input is treated as the motion / text object /
+        // shorthand double (`gUU`, `guu`, `g~~`).
+        'U' => Operator::Uppercase,
+        'u' => Operator::Lowercase,
+        '~' => Operator::ToggleCase,
+        // `g?{motion}` — ROT13 operator (`g??` / `g?g?` doubled).
+        '?' => Operator::Rot13,
+        // `gq{motion}` — text reflow operator. Subsequent motion
+        // / textobj rides the same operator pipeline.
+        'q' => Operator::Reflow,
+        // `gw{motion}` — same reflow as `gq` but cursor stays at
+        // its pre-reflow position (clamped to new EOL if shorter).
+        'w' => Operator::ReflowKeepCursor,
+        // `gc` — enter operator-pending for the comment-toggle operator.
+        // `gcc` (doubled 'c') is the line-wise form; `gc{motion}` is the
+        // motion form. The operator is Comment — the app layer (or the
+        // doubled-char path in handle_after_op) calls toggle_comment_range.
+        'c' => Operator::Comment,
+        _ => return false,
+    };
+    vim_mut(ed).pending = Pending::Op { op, count1: count };
+    true
+}
+
+fn apply_after_g_motion<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    ch: char,
+    count: usize,
+) -> bool {
+    if ch == 'g' {
+        // gg — top / jump to line count.
+        let pre = ed.cursor();
+        if count > 1 {
+            ed.jump_cursor(count - 1, 0);
+        } else {
+            ed.jump_cursor(0, 0);
         }
-        'e' => execute_motion_with_block_vcol(ed, Motion::WordEndBack, count),
-        'E' => execute_motion_with_block_vcol(ed, Motion::BigWordEndBack, count),
+        move_first_non_whitespace(ed);
+        // Update sticky_col to the first-non-blank column so j/k after
+        // gg aim for the correct column per vim semantics.
+        remember_cursor_column(ed);
+        if vim(ed).mode == Mode::VisualBlock {
+            update_block_vcol(ed, &Motion::FileTop);
+        }
+        if ed.cursor() != pre {
+            ed.push_jump(pre);
+        }
+        return true;
+    }
+    let motion = match ch {
+        'e' => Motion::WordEndBack,
+        'E' => Motion::BigWordEndBack,
         // `g_` — last non-blank on the line.
-        '_' => execute_motion_with_block_vcol(ed, Motion::LastNonBlank, count),
+        '_' => Motion::LastNonBlank,
         // `gM` — middle char column of the current line.
-        'M' => execute_motion_with_block_vcol(ed, Motion::LineMiddle, count),
+        'M' => Motion::LineMiddle,
         // `gm` — middle of the screen line (viewport_width/2, clamped to EOL).
-        'm' => execute_motion_with_block_vcol(ed, Motion::ScreenLineMiddle, count),
+        'm' => Motion::ScreenLineMiddle,
         // `g0` / `g^` / `g$` — start, first non-blank and end of the screen line.
-        '0' => execute_motion_with_block_vcol(ed, Motion::ScreenLineStart, count),
-        '^' => execute_motion_with_block_vcol(ed, Motion::ScreenLineFirstNonBlank, count),
-        '$' => execute_motion_with_block_vcol(ed, Motion::ScreenLineEnd, count),
+        '0' => Motion::ScreenLineStart,
+        '^' => Motion::ScreenLineFirstNonBlank,
+        '$' => Motion::ScreenLineEnd,
+        // `gj` / `gk` — display-line down / up. Walks one screen
+        // segment at a time under `:set wrap`; falls back to `j`/`k`
+        // when wrap is off (View::move_screen_* handles the branch).
+        'j' => Motion::ScreenDown,
+        'k' => Motion::ScreenUp,
+        // `g*` / `g#` — like `*` / `#` but match substrings (no `\b`
+        // boundary anchors), so the cursor on `foo` finds it inside
+        // `foobar` too.
+        '*' => Motion::WordAtCursor {
+            forward: true,
+            whole_word: false,
+        },
+        '#' => Motion::WordAtCursor {
+            forward: false,
+            whole_word: false,
+        },
+        _ => return false,
+    };
+    execute_motion_with_block_vcol(ed, motion, count);
+    true
+}
+
+fn apply_after_g_other<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    ch: char,
+    count: usize,
+) {
+    match ch {
         // `gv` — re-enter the last visual selection. Calls the bridge in this
         // module directly; routing back out through the `Editor` wrapper was
         // pure indirection, and that wrapper now lives on
         // `hjkl_vim::VimEditorExt` (#267).
         'v' => reenter_last_visual_bridge(ed),
-        // `gj` / `gk` — display-line down / up. Walks one screen
-        // segment at a time under `:set wrap`; falls back to `j`/`k`
-        // when wrap is off (View::move_screen_* handles the branch).
-        'j' => execute_motion_with_block_vcol(ed, Motion::ScreenDown, count),
-        'k' => execute_motion_with_block_vcol(ed, Motion::ScreenUp, count),
-        // Case operators: `gU` / `gu` / `g~`. Enter operator-pending
-        // so the next input is treated as the motion / text object /
-        // shorthand double (`gUU`, `guu`, `g~~`).
-        'U' => {
-            vim_mut(ed).pending = Pending::Op {
-                op: Operator::Uppercase,
-                count1: count,
-            };
-        }
-        'u' => {
-            vim_mut(ed).pending = Pending::Op {
-                op: Operator::Lowercase,
-                count1: count,
-            };
-        }
-        '~' => {
-            vim_mut(ed).pending = Pending::Op {
-                op: Operator::ToggleCase,
-                count1: count,
-            };
-        }
-        '?' => {
-            // `g?{motion}` — ROT13 operator (`g??` / `g?g?` doubled).
-            vim_mut(ed).pending = Pending::Op {
-                op: Operator::Rot13,
-                count1: count,
-            };
-        }
-        'q' => {
-            // `gq{motion}` — text reflow operator. Subsequent motion
-            // / textobj rides the same operator pipeline.
-            vim_mut(ed).pending = Pending::Op {
-                op: Operator::Reflow,
-                count1: count,
-            };
-        }
-        'w' => {
-            // `gw{motion}` — same reflow as `gq` but cursor stays at
-            // its pre-reflow position (clamped to new EOL if shorter).
-            vim_mut(ed).pending = Pending::Op {
-                op: Operator::ReflowKeepCursor,
-                count1: count,
-            };
-        }
         'J' => {
             // `gJ` — join line below without inserting a space. `[count]gJ`
             // joins `count` lines (`count - 1` joins), like `J`.
@@ -507,16 +532,6 @@ pub fn apply_after_g<H: hjkl_engine::types::Host>(
             ed.jump_cursor(row, 0);
             begin_insert(ed, count.max(1), InsertReason::Enter(InsertEntry::GShiftI));
         }
-        // `gc` — enter operator-pending for the comment-toggle operator.
-        // `gcc` (doubled 'c') is the line-wise form; `gc{motion}` is the
-        // motion form. The operator is Comment — the app layer (or the
-        // doubled-char path in handle_after_op) calls toggle_comment_range.
-        'c' => {
-            vim_mut(ed).pending = Pending::Op {
-                op: Operator::Comment,
-                count1: count,
-            };
-        }
         // `gp` / `gP` — paste like `p`/`P` but leave the cursor just after
         // the pasted text.
         'p' => paste_bridge(ed, false, count.max(1), true, false),
@@ -528,25 +543,6 @@ pub fn apply_after_g<H: hjkl_engine::types::Host>(
         // entries, `g,` toward newer.
         ';' => walk_change_list(ed, -1, count.max(1)),
         ',' => walk_change_list(ed, 1, count.max(1)),
-        // `g*` / `g#` — like `*` / `#` but match substrings (no `\b`
-        // boundary anchors), so the cursor on `foo` finds it inside
-        // `foobar` too.
-        '*' => execute_motion_with_block_vcol(
-            ed,
-            Motion::WordAtCursor {
-                forward: true,
-                whole_word: false,
-            },
-            count,
-        ),
-        '#' => execute_motion_with_block_vcol(
-            ed,
-            Motion::WordAtCursor {
-                forward: false,
-                whole_word: false,
-            },
-            count,
-        ),
         // G1: `g-` / `g+` — undo time-travel by `[count]` steps (`:h g-`).
         // Same primitives `:earlier`/`:later` already use; `g-`/`g+` are
         // just the normal-mode keystroke form with a leading count instead
