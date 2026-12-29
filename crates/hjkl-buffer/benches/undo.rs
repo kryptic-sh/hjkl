@@ -1,7 +1,7 @@
 //! Cold undo-tree node jump cost vs history depth — the regression guard for
 //! the "keyframe materialization" item of issue #302.
 //!
-//! Storage (`src/undo.rs`, Phase 3a): the root holds a full base rope, every
+//! Storage (`src/undo/`, Phase 3a): the root holds a full base rope, every
 //! other edge holds a reversible `Delta`, and a node's content is reconstructed
 //! on demand behind a bounded warm LRU. `u` / `<C-r>` have an adjacent-node fast
 //! path (one inverse delta apply), but `g-` / `g+` (`seq_earlier_step` /
@@ -64,7 +64,7 @@ const DEPTHS: [usize; 4] = [16, 64, 256, 1024];
 /// lands cold: the timed jump measures the steady-state per-step cost of holding
 /// `g-` instead. The worst-case cold bound (`< KEYFRAME_INTERVAL` delta applies
 /// from any node) is asserted directly in
-/// `undo.rs::keyframes_bound_the_cold_replay_distance`, which is a sharper tool
+/// `undo/tests.rs::keyframes_bound_the_cold_replay_distance`, which is a sharper tool
 /// for it than a wall-clock bench.
 const WALKBACK: usize = 20;
 
@@ -89,7 +89,7 @@ fn base_text() -> String {
 /// One node per edit, using the only public commit path there is — the same
 /// pre-edit-snapshot dance `Editor::push_undo_at` + `mutate_edit` performs in
 /// `hjkl-engine`, and the same one the in-crate tests use
-/// (`buffer.rs::undo_stack_shared_across_views`, `undo.rs::Driver::edit`):
+/// (`buffer.rs::undo_stack_shared_across_views`, `undo/tests.rs::Driver::edit`):
 /// push an `UndoEntry` holding the PRE-edit rope/cursor/marks, then mutate the
 /// buffer. Timestamps are deterministic (`UNIX_EPOCH + i s`) like the tests'
 /// fixtures, so no wall-clock jitter leaks into the history shape.
