@@ -370,289 +370,21 @@ impl Options {
     /// `OptionValue::Int(0)`/`Int(non_zero)`. Integers accept only
     /// `Int(_)`. Strings accept only `String(_)`.
     pub fn set_by_name(&mut self, name: &str, val: OptionValue) -> Result<(), EngineError> {
-        macro_rules! set_bool {
-            ($field:ident) => {{
-                self.$field = match val {
-                    OptionValue::Bool(b) => b,
-                    OptionValue::Int(n) => n != 0,
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects bool, got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }};
+        let mut val = val;
+        for apply in [
+            Self::set_editing_option,
+            Self::set_search_option,
+            Self::set_buffer_option,
+            Self::set_display_option,
+            Self::set_fold_option,
+            Self::set_highlight_option,
+        ] {
+            match apply(self, name, val) {
+                OptionMatch::Done(res) => return res,
+                OptionMatch::Unknown(next_val) => val = next_val,
+            }
         }
-        macro_rules! set_u32 {
-            ($field:ident) => {{
-                self.$field = match val {
-                    OptionValue::Int(n) if n >= 0 && n <= u32::MAX as i64 => n as u32,
-                    OptionValue::Int(n) => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` out of u32 range: {n}"
-                        )));
-                    }
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects int, got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }};
-        }
-        macro_rules! set_string {
-            ($field:ident) => {{
-                self.$field = match val {
-                    OptionValue::String(s) => s,
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects string, got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }};
-        }
-        match name {
-            "tabstop" | "ts" => set_u32!(tabstop),
-            "shiftwidth" | "sw" => set_u32!(shiftwidth),
-            "softtabstop" | "sts" => set_u32!(softtabstop),
-            "textwidth" | "tw" => set_u32!(textwidth),
-            "expandtab" | "et" => set_bool!(expandtab),
-            "iskeyword" | "isk" => set_string!(iskeyword),
-            "ignorecase" | "ic" => set_bool!(ignorecase),
-            "smartcase" | "scs" => set_bool!(smartcase),
-            "hlsearch" | "hls" => set_bool!(hlsearch),
-            "incsearch" | "is" => set_bool!(incsearch),
-            "wrapscan" | "ws" => set_bool!(wrapscan),
-            "autoindent" | "ai" => set_bool!(autoindent),
-            "smartindent" | "si" => set_bool!(smartindent),
-            "timeoutlen" | "tm" => {
-                self.timeout_len = match val {
-                    OptionValue::Int(n) if n >= 0 => core::time::Duration::from_millis(n as u64),
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects non-negative int (millis), got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }
-            "undolevels" | "ul" => set_u32!(undo_levels),
-            "undobreak" => set_bool!(undo_break_on_motion),
-            "readonly" | "ro" => set_bool!(readonly),
-            "modifiable" | "ma" => set_bool!(modifiable),
-            "wrap" => {
-                let on = match val {
-                    OptionValue::Bool(b) => b,
-                    OptionValue::Int(n) => n != 0,
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects bool, got {other:?}"
-                        )));
-                    }
-                };
-                self.wrap = match (on, self.wrap) {
-                    (false, _) => WrapMode::None,
-                    (true, WrapMode::Word) => WrapMode::Word,
-                    (true, _) => WrapMode::Char,
-                };
-                Ok(())
-            }
-            "linebreak" | "lbr" => {
-                let on = match val {
-                    OptionValue::Bool(b) => b,
-                    OptionValue::Int(n) => n != 0,
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects bool, got {other:?}"
-                        )));
-                    }
-                };
-                self.wrap = match (on, self.wrap) {
-                    (true, _) => WrapMode::Word,
-                    (false, WrapMode::Word) => WrapMode::Char,
-                    (false, other) => other,
-                };
-                Ok(())
-            }
-            "number" | "nu" => set_bool!(number),
-            "relativenumber" | "rnu" => set_bool!(relativenumber),
-            "numberwidth" | "nuw" => {
-                self.numberwidth = match val {
-                    OptionValue::Int(n) if (1..=20).contains(&n) => n as usize,
-                    OptionValue::Int(n) => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` must be in range 1..=20, got {n}"
-                        )));
-                    }
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects int, got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }
-            "cursorline" | "cul" => set_bool!(cursorline),
-            "cursorcolumn" | "cuc" => set_bool!(cursorcolumn),
-            "signcolumn" | "scl" => {
-                self.signcolumn = match val {
-                    OptionValue::String(ref s) => match s.as_str() {
-                        "yes" => SignColumnMode::Yes,
-                        "no" => SignColumnMode::No,
-                        "auto" => SignColumnMode::Auto,
-                        other => {
-                            return Err(EngineError::Ex(format!(
-                                "option `{name}` must be `yes`, `no`, or `auto`, got {other:?}"
-                            )));
-                        }
-                    },
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects string (yes/no/auto), got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }
-            "foldcolumn" | "fdc" => {
-                self.foldcolumn = match val {
-                    OptionValue::Int(n) if (0..=12).contains(&n) => n as u32,
-                    OptionValue::Int(n) => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` must be in range 0..=12, got {n}"
-                        )));
-                    }
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects int (0-12), got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }
-            "foldmethod" | "fdm" => {
-                self.foldmethod = match val {
-                    OptionValue::String(ref s) => match s.as_str() {
-                        "manual" => FoldMethod::Manual,
-                        "expr" | "syntax" => FoldMethod::Expr,
-                        "marker" => FoldMethod::Marker,
-                        other => {
-                            return Err(EngineError::Ex(format!(
-                                "option `{name}` must be `manual`, `expr`, `syntax`, or `marker`, got `{other}`"
-                            )));
-                        }
-                    },
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects string, got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }
-            "foldenable" | "fen" => set_bool!(foldenable),
-            "foldlevelstart" | "fls" => set_u32!(foldlevelstart),
-            "colorcolumn" | "cc" => set_string!(colorcolumn),
-            "formatoptions" | "fo" => set_string!(formatoptions),
-            "comments" | "com" => set_string!(comments),
-            "filetype" | "ft" => set_string!(filetype),
-            "scrolloff" | "so" => {
-                self.scrolloff = match val {
-                    OptionValue::Int(n) if n >= 0 => n as usize,
-                    OptionValue::Int(n) => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` must be >= 0, got {n}"
-                        )));
-                    }
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects int, got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }
-            "sidescrolloff" | "siso" => {
-                self.sidescrolloff = match val {
-                    OptionValue::Int(n) if n >= 0 => n as usize,
-                    OptionValue::Int(n) => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` must be >= 0, got {n}"
-                        )));
-                    }
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects int, got {other:?}"
-                        )));
-                    }
-                };
-                Ok(())
-            }
-            "modeline" | "ml" => set_bool!(modeline),
-            "autoreload" | "ar" => set_bool!(autoreload),
-            "modelines" | "mls" => set_u32!(modelines),
-            "motion_sneak" | "snk" => set_bool!(motion_sneak),
-            "list" => set_bool!(list),
-            "listchars" | "lcs" => {
-                let s = match val {
-                    OptionValue::String(s) => s,
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects string, got {other:?}"
-                        )));
-                    }
-                };
-                self.listchars = ListChars::parse(&s).map_err(EngineError::Ex)?;
-                Ok(())
-            }
-            "indent_guides" | "ig" => set_bool!(indent_guides),
-            "colorizer" | "clz" => set_bool!(colorizer),
-            "colorizer_filetypes" | "clzft" => {
-                let s = match val {
-                    OptionValue::String(s) => s,
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects string, got {other:?}"
-                        )));
-                    }
-                };
-                self.colorizer_filetypes = s
-                    .split(',')
-                    .map(|p| p.trim().to_string())
-                    .filter(|p| !p.is_empty())
-                    .collect();
-                Ok(())
-            }
-            "indent_guide_char" | "igc" => {
-                let s = match val {
-                    OptionValue::String(s) => s,
-                    other => {
-                        return Err(EngineError::Ex(format!(
-                            "option `{name}` expects a single-char string, got {other:?}"
-                        )));
-                    }
-                };
-                let mut chars = s.chars();
-                let (Some(ch), None) = (chars.next(), chars.next()) else {
-                    return Err(EngineError::Ex(format!(
-                        "option `{name}` expects exactly one character, got {s:?}"
-                    )));
-                };
-                self.indent_guide_char = ch;
-                Ok(())
-            }
-            "format_on_save" | "fos" => set_bool!(format_on_save),
-            "trim_trailing_whitespace" | "tts" => set_bool!(trim_trailing_whitespace),
-            "rainbow_brackets" | "rb" => set_bool!(rainbow_brackets),
-            "updatetime" | "ut" => set_u32!(updatetime),
-            "matchparen" | "mps" => set_bool!(matchparen),
-            "fixendofline" | "fixeol" => set_bool!(fixendofline),
-            other => Err(EngineError::Ex(format!("unknown option `{other}`"))),
-        }
+        Err(EngineError::Ex(format!("unknown option `{name}`")))
     }
 
     /// Read an option by name. `None` for unknown names.
@@ -729,6 +461,302 @@ impl Options {
             _ => return None,
         })
     }
+}
+
+enum OptionMatch {
+    Done(Result<(), EngineError>),
+    Unknown(OptionValue),
+}
+
+impl Options {
+    fn set_editing_option(&mut self, name: &str, val: OptionValue) -> OptionMatch {
+        let res = match name {
+            "tabstop" | "ts" => parse_option_u32(name, &val).map(|v| self.tabstop = v),
+            "shiftwidth" | "sw" => parse_option_u32(name, &val).map(|v| self.shiftwidth = v),
+            "softtabstop" | "sts" => parse_option_u32(name, &val).map(|v| self.softtabstop = v),
+            "textwidth" | "tw" => parse_option_u32(name, &val).map(|v| self.textwidth = v),
+            "expandtab" | "et" => parse_option_bool(name, &val).map(|v| self.expandtab = v),
+            "autoindent" | "ai" => parse_option_bool(name, &val).map(|v| self.autoindent = v),
+            "smartindent" | "si" => parse_option_bool(name, &val).map(|v| self.smartindent = v),
+            "iskeyword" | "isk" => parse_option_string(name, val).map(|v| self.iskeyword = v),
+            "formatoptions" | "fo" => {
+                parse_option_string(name, val).map(|v| self.formatoptions = v)
+            }
+            "comments" | "com" => parse_option_string(name, val).map(|v| self.comments = v),
+            "filetype" | "ft" => parse_option_string(name, val).map(|v| self.filetype = v),
+            _ => return OptionMatch::Unknown(val),
+        };
+        OptionMatch::Done(res)
+    }
+
+    fn set_search_option(&mut self, name: &str, val: OptionValue) -> OptionMatch {
+        let res = match name {
+            "ignorecase" | "ic" => parse_option_bool(name, &val).map(|v| self.ignorecase = v),
+            "smartcase" | "scs" => parse_option_bool(name, &val).map(|v| self.smartcase = v),
+            "hlsearch" | "hls" => parse_option_bool(name, &val).map(|v| self.hlsearch = v),
+            "incsearch" | "is" => parse_option_bool(name, &val).map(|v| self.incsearch = v),
+            "wrapscan" | "ws" => parse_option_bool(name, &val).map(|v| self.wrapscan = v),
+            "motion_sneak" | "snk" => parse_option_bool(name, &val).map(|v| self.motion_sneak = v),
+            _ => return OptionMatch::Unknown(val),
+        };
+        OptionMatch::Done(res)
+    }
+
+    fn set_buffer_option(&mut self, name: &str, val: OptionValue) -> OptionMatch {
+        let res = match name {
+            "timeoutlen" | "tm" => parse_option_timeout_len(name, &val).map(|v| {
+                self.timeout_len = v;
+            }),
+            "undolevels" | "ul" => parse_option_u32(name, &val).map(|v| self.undo_levels = v),
+            "undobreak" => parse_option_bool(name, &val).map(|v| self.undo_break_on_motion = v),
+            "readonly" | "ro" => parse_option_bool(name, &val).map(|v| self.readonly = v),
+            "modifiable" | "ma" => parse_option_bool(name, &val).map(|v| self.modifiable = v),
+            "modeline" | "ml" => parse_option_bool(name, &val).map(|v| self.modeline = v),
+            "modelines" | "mls" => parse_option_u32(name, &val).map(|v| self.modelines = v),
+            "autoreload" | "ar" => parse_option_bool(name, &val).map(|v| self.autoreload = v),
+            "updatetime" | "ut" => parse_option_u32(name, &val).map(|v| self.updatetime = v),
+            "format_on_save" | "fos" => {
+                parse_option_bool(name, &val).map(|v| self.format_on_save = v)
+            }
+            "trim_trailing_whitespace" | "tts" => {
+                parse_option_bool(name, &val).map(|v| self.trim_trailing_whitespace = v)
+            }
+            "fixendofline" | "fixeol" => {
+                parse_option_bool(name, &val).map(|v| self.fixendofline = v)
+            }
+            _ => return OptionMatch::Unknown(val),
+        };
+        OptionMatch::Done(res)
+    }
+
+    fn set_display_option(&mut self, name: &str, val: OptionValue) -> OptionMatch {
+        let res = match name {
+            "wrap" => parse_option_bool(name, &val).map(|on| {
+                self.wrap = match (on, self.wrap) {
+                    (false, WrapMode::None | WrapMode::Char | WrapMode::Word) => WrapMode::None,
+                    (true, WrapMode::Word) => WrapMode::Word,
+                    (true, WrapMode::None | WrapMode::Char) => WrapMode::Char,
+                };
+            }),
+            "linebreak" | "lbr" => parse_option_bool(name, &val).map(|on| {
+                self.wrap = match (on, self.wrap) {
+                    (true, WrapMode::None | WrapMode::Char | WrapMode::Word) => WrapMode::Word,
+                    (false, WrapMode::Word) => WrapMode::Char,
+                    (false, other @ (WrapMode::None | WrapMode::Char)) => other,
+                };
+            }),
+            "number" | "nu" => parse_option_bool(name, &val).map(|v| self.number = v),
+            "relativenumber" | "rnu" => {
+                parse_option_bool(name, &val).map(|v| self.relativenumber = v)
+            }
+            "numberwidth" | "nuw" => {
+                parse_option_numberwidth(name, &val).map(|v| self.numberwidth = v)
+            }
+            "cursorline" | "cul" => parse_option_bool(name, &val).map(|v| self.cursorline = v),
+            "cursorcolumn" | "cuc" => parse_option_bool(name, &val).map(|v| self.cursorcolumn = v),
+            "signcolumn" | "scl" => {
+                parse_option_signcolumn(name, &val).map(|v| self.signcolumn = v)
+            }
+            "colorcolumn" | "cc" => parse_option_string(name, val).map(|v| self.colorcolumn = v),
+            "scrolloff" | "so" => {
+                parse_option_non_negative_usize(name, &val).map(|v| self.scrolloff = v)
+            }
+            "sidescrolloff" | "siso" => {
+                parse_option_non_negative_usize(name, &val).map(|v| self.sidescrolloff = v)
+            }
+            "list" => parse_option_bool(name, &val).map(|v| self.list = v),
+            "listchars" | "lcs" => parse_option_listchars(name, &val).map(|v| self.listchars = v),
+            _ => return OptionMatch::Unknown(val),
+        };
+        OptionMatch::Done(res)
+    }
+
+    fn set_fold_option(&mut self, name: &str, val: OptionValue) -> OptionMatch {
+        let res = match name {
+            "foldcolumn" | "fdc" => {
+                parse_option_foldcolumn(name, &val).map(|v| self.foldcolumn = v)
+            }
+            "foldmethod" | "fdm" => {
+                parse_option_foldmethod(name, &val).map(|v| self.foldmethod = v)
+            }
+            "foldenable" | "fen" => parse_option_bool(name, &val).map(|v| self.foldenable = v),
+            "foldlevelstart" | "fls" => {
+                parse_option_u32(name, &val).map(|v| self.foldlevelstart = v)
+            }
+            _ => return OptionMatch::Unknown(val),
+        };
+        OptionMatch::Done(res)
+    }
+
+    fn set_highlight_option(&mut self, name: &str, val: OptionValue) -> OptionMatch {
+        let res = match name {
+            "indent_guides" | "ig" => parse_option_bool(name, &val).map(|v| self.indent_guides = v),
+            "indent_guide_char" | "igc" => {
+                parse_option_single_char(name, &val).map(|v| self.indent_guide_char = v)
+            }
+            "colorizer" | "clz" => parse_option_bool(name, &val).map(|v| self.colorizer = v),
+            "colorizer_filetypes" | "clzft" => {
+                parse_option_colorizer_filetypes(name, &val).map(|v| self.colorizer_filetypes = v)
+            }
+            "rainbow_brackets" | "rb" => {
+                parse_option_bool(name, &val).map(|v| self.rainbow_brackets = v)
+            }
+            "matchparen" | "mps" => parse_option_bool(name, &val).map(|v| self.matchparen = v),
+            _ => return OptionMatch::Unknown(val),
+        };
+        OptionMatch::Done(res)
+    }
+}
+
+fn parse_option_bool(name: &str, val: &OptionValue) -> Result<bool, EngineError> {
+    match val {
+        OptionValue::Bool(b) => Ok(*b),
+        OptionValue::Int(n) => Ok(*n != 0),
+        other @ OptionValue::String(_) => Err(EngineError::Ex(format!(
+            "option `{name}` expects bool, got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_u32(name: &str, val: &OptionValue) -> Result<u32, EngineError> {
+    match val {
+        OptionValue::Int(n) if *n >= 0 && *n <= u32::MAX as i64 => Ok(*n as u32),
+        OptionValue::Int(n) => Err(EngineError::Ex(format!(
+            "option `{name}` out of u32 range: {n}"
+        ))),
+        other @ (OptionValue::Bool(_) | OptionValue::String(_)) => Err(EngineError::Ex(format!(
+            "option `{name}` expects int, got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_str<'a>(name: &str, val: &'a OptionValue) -> Result<&'a str, EngineError> {
+    match val {
+        OptionValue::String(s) => Ok(s.as_str()),
+        other @ (OptionValue::Bool(_) | OptionValue::Int(_)) => Err(EngineError::Ex(format!(
+            "option `{name}` expects string, got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_string(name: &str, val: OptionValue) -> Result<String, EngineError> {
+    match val {
+        OptionValue::String(s) => Ok(s),
+        other @ (OptionValue::Bool(_) | OptionValue::Int(_)) => Err(EngineError::Ex(format!(
+            "option `{name}` expects string, got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_timeout_len(
+    name: &str,
+    val: &OptionValue,
+) -> Result<core::time::Duration, EngineError> {
+    match val {
+        OptionValue::Int(n) if *n >= 0 => Ok(core::time::Duration::from_millis(*n as u64)),
+        other @ (OptionValue::Int(_) | OptionValue::Bool(_) | OptionValue::String(_)) => {
+            Err(EngineError::Ex(format!(
+                "option `{name}` expects non-negative int (millis), got {other:?}"
+            )))
+        }
+    }
+}
+
+fn parse_option_numberwidth(name: &str, val: &OptionValue) -> Result<usize, EngineError> {
+    match val {
+        OptionValue::Int(n) if (1..=20).contains(n) => Ok(*n as usize),
+        OptionValue::Int(n) => Err(EngineError::Ex(format!(
+            "option `{name}` must be in range 1..=20, got {n}"
+        ))),
+        other @ (OptionValue::Bool(_) | OptionValue::String(_)) => Err(EngineError::Ex(format!(
+            "option `{name}` expects int, got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_non_negative_usize(name: &str, val: &OptionValue) -> Result<usize, EngineError> {
+    match val {
+        OptionValue::Int(n) if *n >= 0 => Ok(*n as usize),
+        OptionValue::Int(n) => Err(EngineError::Ex(format!(
+            "option `{name}` must be >= 0, got {n}"
+        ))),
+        other @ (OptionValue::Bool(_) | OptionValue::String(_)) => Err(EngineError::Ex(format!(
+            "option `{name}` expects int, got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_signcolumn(name: &str, val: &OptionValue) -> Result<SignColumnMode, EngineError> {
+    match val {
+        OptionValue::String(s) => match s.as_str() {
+            "yes" => Ok(SignColumnMode::Yes),
+            "no" => Ok(SignColumnMode::No),
+            "auto" => Ok(SignColumnMode::Auto),
+            other => Err(EngineError::Ex(format!(
+                "option `{name}` must be `yes`, `no`, or `auto`, got {other:?}"
+            ))),
+        },
+        other @ (OptionValue::Bool(_) | OptionValue::Int(_)) => Err(EngineError::Ex(format!(
+            "option `{name}` expects string (yes/no/auto), got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_foldcolumn(name: &str, val: &OptionValue) -> Result<u32, EngineError> {
+    match val {
+        OptionValue::Int(n) if (0..=12).contains(n) => Ok(*n as u32),
+        OptionValue::Int(n) => Err(EngineError::Ex(format!(
+            "option `{name}` must be in range 0..=12, got {n}"
+        ))),
+        other @ (OptionValue::Bool(_) | OptionValue::String(_)) => Err(EngineError::Ex(format!(
+            "option `{name}` expects int (0-12), got {other:?}"
+        ))),
+    }
+}
+
+fn parse_option_foldmethod(name: &str, val: &OptionValue) -> Result<FoldMethod, EngineError> {
+    match parse_option_str(name, val)? {
+        "manual" => Ok(FoldMethod::Manual),
+        "expr" | "syntax" => Ok(FoldMethod::Expr),
+        "marker" => Ok(FoldMethod::Marker),
+        other => Err(EngineError::Ex(format!(
+            "option `{name}` must be `manual`, `expr`, `syntax`, or `marker`, got `{other}`"
+        ))),
+    }
+}
+
+fn parse_option_listchars(name: &str, val: &OptionValue) -> Result<ListChars, EngineError> {
+    let s = parse_option_str(name, val)?;
+    ListChars::parse(s).map_err(EngineError::Ex)
+}
+
+fn parse_option_colorizer_filetypes(
+    name: &str,
+    val: &OptionValue,
+) -> Result<Vec<String>, EngineError> {
+    let s = parse_option_str(name, val)?;
+    Ok(s.split(',')
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect())
+}
+
+fn parse_option_single_char(name: &str, val: &OptionValue) -> Result<char, EngineError> {
+    let s = match val {
+        OptionValue::String(s) => s.as_str(),
+        other @ (OptionValue::Bool(_) | OptionValue::Int(_)) => {
+            return Err(EngineError::Ex(format!(
+                "option `{name}` expects a single-char string, got {other:?}"
+            )));
+        }
+    };
+    let mut chars = s.chars();
+    let (Some(ch), None) = (chars.next(), chars.next()) else {
+        return Err(EngineError::Ex(format!(
+            "option `{name}` expects exactly one character, got {s:?}"
+        )));
+    };
+    Ok(ch)
 }
 
 #[cfg(test)]
