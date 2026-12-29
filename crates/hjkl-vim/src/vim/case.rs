@@ -1,6 +1,7 @@
 //! Vim FSM: case transformation operators (`gU`, `gu`, `g~`, `g?`).
 
 use hjkl_vim_types::{
+    LastChange,
     Mode,
     Operator,
     RangeKind,
@@ -10,11 +11,17 @@ use super::command::{
     cut_vim_range_inner,
     order,
     read_vim_range,
+    toggle_case_at_cursor,
 };
 use super::rot13_str;
-use crate::vim_state::vim_mut;
+use super::visual_ops::remember_operator_column;
+use crate::vim_state::{
+    vim,
+    vim_mut,
+};
 use hjkl_engine::Editor;
 use hjkl_engine::buf_helpers::{
+    buf_cursor_pos,
     buf_line_chars,
     buf_row_count,
     buf_set_cursor_rc,
@@ -123,6 +130,38 @@ pub fn toggle_case_str(s: &str) -> String {
         .collect()
 }
 
+/// `~` — toggle the case of `count` chars from the cursor, advancing right.
+/// Records `LastChange::ToggleCase` for dot-repeat.
+pub fn toggle_case_at_cursor_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    count: usize,
+) {
+    // One undo group for the whole counted command: nvim reverts `5~` with a
+    // single `u`, not one per char. A group that ends up mutating nothing
+    // (cursor past EOL) leaves zero undo entries, also matching nvim.
+    let _group = ed.undo_group();
+    for _ in 0..count.max(1) {
+        ed.push_undo();
+        if !toggle_case_at_cursor(ed) {
+            break;
+        }
+    }
+    // B21: a counted `~` that runs past EOL can leave the cursor one past
+    // the new end — vim clamps to the last column in Normal mode.
+    let cursor = buf_cursor_pos(ed.buffer());
+    let line_chars = buf_line_chars(ed.buffer(), cursor.row);
+    if line_chars > 0 && cursor.col >= line_chars {
+        buf_set_cursor_rc(ed.buffer_mut(), cursor.row, line_chars - 1);
+    }
+    // `~` moves the cursor, so vim resets curswant: `~j` aims for the column
+    // `~` left, not the one it started on.
+    remember_operator_column(ed);
+    if !vim(ed).replaying {
+        vim_mut(ed).last_change = Some(LastChange::ToggleCase {
+            count: count.max(1),
+        });
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::{

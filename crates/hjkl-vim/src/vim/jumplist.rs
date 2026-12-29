@@ -66,3 +66,27 @@ pub fn is_big_jump(motion: &Motion) -> bool {
             | Motion::ViewportBottom
     )
 }
+/// `<C-o>` — jump back `count` entries in the jumplist, saving the current
+/// position on the forward stack so `<C-i>` can return.
+pub fn jump_back_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    count: usize,
+) {
+    for _ in 0..count.max(1) {
+        if !jump_back(ed) {
+            break;
+        }
+    }
+}
+/// `<C-i>` / `Tab` — redo `count` jumps on the forward stack, saving the
+/// current position on the backward stack.
+pub fn jump_forward_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    count: usize,
+) {
+    for _ in 0..count.max(1) {
+        if !jump_forward(ed) {
+            break;
+        }
+    }
+}

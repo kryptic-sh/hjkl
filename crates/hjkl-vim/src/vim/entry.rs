@@ -281,3 +281,36 @@ pub(super) fn compute_enter_indent(settings: &hjkl_engine::Settings, prev_line: 
 
     base
 }
+/// `n` / `N` — repeat the last search `count` times. `forward = true` means
+/// repeat in the original search direction; `false` inverts it (like `N`).
+pub fn search_repeat_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    forward: bool,
+    count: usize,
+) {
+    if let Some(pattern) = ed.last_search_pattern() {
+        ed.push_search_pattern(&pattern);
+    }
+    if ed.search_state().pattern.is_none() {
+        return;
+    }
+    let go_forward = ed.last_search_forward() == forward;
+    for _ in 0..count.max(1) {
+        if go_forward {
+            ed.search_advance_forward(true);
+        } else {
+            ed.search_advance_backward(true);
+        }
+    }
+}
+/// `*` / `#` / `g*` / `g#` — search for the word under the cursor.
+/// `forward` picks search direction; `whole_word` wraps in `\b...\b`.
+/// `count` repeats the advance.
+pub fn word_search_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    forward: bool,
+    whole_word: bool,
+    count: usize,
+) {
+    word_at_cursor_search(ed, forward, whole_word, count.max(1));
+}

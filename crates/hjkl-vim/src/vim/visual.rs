@@ -15,7 +15,11 @@ use crate::vim_state::{
     vim_mut,
 };
 use hjkl_engine::Editor;
-use hjkl_engine::buf_helpers::buf_set_cursor_rc;
+use hjkl_engine::buf_helpers::{
+    buf_line,
+    buf_row_count,
+    buf_set_cursor_rc,
+};
 
 /// Drop the `Blame` view overlay whenever the input mode is no longer
 /// `Normal`. BLAME is a Normal-only read-only view; entering Insert/Visual/etc.
@@ -393,4 +397,41 @@ pub fn op_is_change(op: Operator) -> bool {
             | Operator::Reflow
             | Operator::ReflowKeepCursor
     )
+}
+pub fn force_normal_bridge<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>) {
+    vim_mut(ed).force_normal();
+    // Visual may stand on a line's NUL (`5v`, a word object that ran out of
+    // words); Normal mode puts the cursor back on the last character.
+    clamp_cursor_to_normal_mode(ed);
+}
+pub fn mouse_click_doc_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    row: usize,
+    col: usize,
+) {
+    if vim(ed).is_visual() {
+        vim_mut(ed).force_normal();
+    }
+    // Mouse-position click counts as a motion — break the active
+    // insert-mode undo group when the toggle is on (vim parity).
+    break_undo_group_in_insert(ed);
+
+    let max_row = buf_row_count(ed.buffer()).saturating_sub(1);
+    let r = row.min(max_row);
+    let line_len = buf_line(ed.buffer(), r).map_or(0, |l| l.chars().count());
+    let cap = if vim(ed).current_mode == hjkl_engine::VimMode::Insert {
+        line_len
+    } else {
+        line_len.saturating_sub(1)
+    };
+    let c = col.min(cap);
+    buf_set_cursor_rc(ed.buffer_mut(), r, c);
+    remember_cursor_column(ed);
+    // In Insert mode a click is a cursor move like `<Left>`.
+    restart_insert_at_cursor(ed);
+}
+pub fn mouse_begin_drag_bridge<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>) {
+    if !vim(ed).is_visual_char() {
+        enter_visual_char_bridge(ed);
+    }
 }

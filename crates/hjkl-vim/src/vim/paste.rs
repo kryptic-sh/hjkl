@@ -1,6 +1,7 @@
 //! Vim FSM: paste (`p` / `P` / `gp` / `gP` / `]p` / `[p`).
 
 use hjkl_vim_types::{
+    LastChange,
     Mode,
     RangeKind,
 };
@@ -622,4 +623,45 @@ pub fn visual_paste<H: hjkl_engine::types::Host>(
     }
     vim_mut(ed).mode = Mode::Normal;
     remember_cursor_column(ed);
+}
+/// `p` — paste the unnamed register (or `"reg` register) after the cursor.
+/// Linewise yanks open a new line below; charwise pastes inline.
+/// Records `LastChange::Paste` for dot-repeat.
+pub fn paste_after_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    count: usize,
+) {
+    paste_bridge(ed, false, count, false, false);
+}
+/// `P` — paste the unnamed register (or `"reg` register) before the cursor.
+/// Linewise yanks open a new line above; charwise pastes inline.
+/// Records `LastChange::Paste` for dot-repeat.
+pub fn paste_before_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    count: usize,
+) {
+    paste_bridge(ed, true, count, false, false);
+}
+/// Shared paste entry for `p`/`P`, `gp`/`gP` (`cursor_after`), and
+/// `]p`/`[p` (`reindent`). Records `LastChange::Paste` for dot-repeat.
+pub fn paste_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    before: bool,
+    count: usize,
+    cursor_after: bool,
+    reindent: bool,
+) {
+    let count = count.clamp(1, MAX_COUNT);
+    // Peeked before `do_paste` consumes it, so `"ap` then `.` pastes register
+    // `a` again rather than falling back to the unnamed one.
+    let register = vim(ed).pending_register;
+    if do_paste(ed, before, count, cursor_after, reindent) && !vim(ed).replaying {
+        vim_mut(ed).last_change = Some(LastChange::Paste {
+            before,
+            count,
+            cursor_after,
+            reindent,
+            register,
+        });
+    }
 }

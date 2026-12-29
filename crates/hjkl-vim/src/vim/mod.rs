@@ -21,14 +21,15 @@
 pub(crate) mod abbrev;
 pub(crate) mod block;
 pub(crate) mod block_ops;
-pub(crate) mod bridges;
 pub(crate) mod case;
 pub mod command;
 pub(crate) mod comment;
+pub(crate) mod delete;
 pub(crate) mod dot_repeat;
 pub(crate) mod entry;
 pub(crate) mod indent;
 pub(crate) mod insert_bridges;
+pub(crate) mod insert_entry;
 pub(crate) mod insert_ops;
 pub(crate) mod insert_session;
 pub(crate) mod join;
@@ -83,14 +84,15 @@ pub use hjkl_vim_types::{
 pub(crate) use abbrev::*;
 pub(crate) use block::*;
 pub(crate) use block_ops::*;
-pub(crate) use bridges::*;
 pub(crate) use case::*;
 pub(crate) use command::*;
 pub(crate) use comment::*;
+pub(crate) use delete::*;
 pub(crate) use dot_repeat::*;
 pub(crate) use entry::*;
 pub(crate) use indent::*;
 pub(crate) use insert_bridges::*;
+pub(crate) use insert_entry::*;
 pub(crate) use insert_ops::*;
 pub(crate) use insert_session::*;
 pub(crate) use join::*;
@@ -104,10 +106,6 @@ pub(crate) use motion::*;
 pub(crate) use number::*;
 pub(crate) use op_motion::*;
 pub(crate) use operator::*;
-#[expect(
-    unused_imports,
-    reason = "flat vim namespace; items also re-exported by `command` for public path compatibility"
-)]
 pub(crate) use paste::*;
 pub(crate) use range_ops::*;
 pub(crate) use reflow::*;

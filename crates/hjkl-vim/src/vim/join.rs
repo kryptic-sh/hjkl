@@ -241,3 +241,29 @@ pub fn visual_join<H: hjkl_engine::types::Host>(
     vim_mut(ed).mode = Mode::Normal;
     remember_cursor_column(ed);
 }
+/// `J` — join `count` lines (default 2) onto the current one, inserting a
+/// single space between each pair (vim semantics). Records for dot-repeat.
+pub fn join_line_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    count: usize,
+) {
+    // vim `[count]J` joins `count` lines together — i.e. `count - 1` joins.
+    // Bare `J` (and `1J`) join the current line with the one below (1 join).
+    // One undo group for the whole counted command: nvim reverts `3J` with a
+    // single `u`, not one per join. A group that ends up mutating nothing
+    // (no line below) leaves zero undo entries, also matching nvim.
+    let joins = count.max(2) - 1;
+    reset_column_for_counted_join_on_last_line(ed, count);
+    let _group = ed.undo_group();
+    let mut run = JoinRun::default();
+    for _ in 0..joins {
+        ed.push_undo();
+        if !join_next_line(ed, &mut run) {
+            break;
+        }
+    }
+    if !vim(ed).replaying {
+        vim_mut(ed).last_change = Some(LastChange::JoinLine { count: joins });
+    }
+    remember_cursor_column(ed);
+}

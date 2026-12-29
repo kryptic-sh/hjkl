@@ -4,6 +4,7 @@
 
 use hjkl_vim_types::{
     Mode,
+    Motion,
     Operator,
     RangeKind,
 };
@@ -265,4 +266,63 @@ pub fn text_object_around_big_word_bridge<H: hjkl_engine::types::Host>(
     ed: &Editor<hjkl_buffer::View, H>,
 ) -> Option<((usize, usize), (usize, usize))> {
     word_text_object(ed, false, true, 1)
+}
+pub fn range_for_op_motion_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    motion_key: char,
+    total_count: usize,
+) -> Option<(usize, usize)> {
+    let start = ed.cursor();
+    // Reuse the same logic as apply_op_motion_key but only read the
+    // target row — we parse the motion, apply it to move the cursor,
+    // then immediately restore.
+    let input = hjkl_engine::input::Input {
+        key: hjkl_engine::input::Key::Char(motion_key),
+        ctrl: false,
+        alt: false,
+        shift: false,
+    };
+    let motion = parse_motion(&input)?;
+    // Resolve FindRepeat and cw/cW quirks just like apply_op_motion_key.
+    let motion = match motion {
+        Motion::FindRepeat { reverse } => match vim(ed).last_find {
+            Some((ch, forward, till)) => Motion::Find {
+                ch,
+                forward: if reverse { !forward } else { forward },
+                till,
+            },
+            None => return None,
+        },
+        m => m,
+    };
+    apply_motion_cursor_ctx(ed, &motion, total_count, true);
+    let end = ed.cursor();
+    // Restore cursor.
+    buf_set_cursor_rc(ed.buffer_mut(), start.0, start.1);
+    let (r0, r1) = (start.0.min(end.0), start.0.max(end.0));
+    Some((r0, r1))
+}
+pub fn range_for_op_g_bridge<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    ch: char,
+    total_count: usize,
+) -> Option<(usize, usize)> {
+    let start = ed.cursor();
+    let motion = op_g_motion(ch)?;
+    apply_motion_cursor_ctx(ed, &motion, total_count, true);
+    let end = ed.cursor();
+    buf_set_cursor_rc(ed.buffer_mut(), start.0, start.1);
+    let (r0, r1) = (start.0.min(end.0), start.0.max(end.0));
+    Some((r0, r1))
+}
+pub fn range_for_op_text_obj_bridge<H: hjkl_engine::types::Host>(
+    ed: &Editor<hjkl_buffer::View, H>,
+    ch: char,
+    inner: bool,
+    total_count: usize,
+) -> Option<(usize, usize)> {
+    let obj = text_object_from_char(ch)?;
+    let (start, end, _kind) = text_object_range(ed, obj, inner, total_count.max(1))?;
+    let (r0, r1) = (start.0.min(end.0), start.0.max(end.0));
+    Some((r0, r1))
 }
