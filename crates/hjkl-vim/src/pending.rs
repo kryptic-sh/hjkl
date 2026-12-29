@@ -145,242 +145,316 @@ pub enum Key {
 
 pub fn step(state: PendingState, key: Key) -> Outcome {
     match state {
-        PendingState::Replace { count } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ReplaceChar { ch, count }),
-            Key::Enter => Outcome::Commit(crate::cmd::EngineCmd::ReplaceChar { ch: '\n', count }),
-            _ => Outcome::Cancel,
-        },
+        PendingState::Replace { count } => step_replace(count, key),
         PendingState::Find {
             count,
             forward,
             till,
-        } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::FindChar {
-                ch,
-                forward,
-                till,
-                count,
-            }),
-            // Any non-char key cancels (vim cancels f<non-char>).
-            _ => Outcome::Cancel,
-        },
-        PendingState::AfterG { count } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterGChord { ch, count }),
-            // Any non-char key cancels (mirrors Find arm).
-            _ => Outcome::Cancel,
-        },
-        PendingState::AfterZ { count } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterZChord { ch, count }),
-            // Any non-char key cancels (mirrors AfterG arm).
-            _ => Outcome::Cancel,
-        },
+        } => step_find(count, forward, till, key),
+        PendingState::AfterG { count } => step_after_g(count, key),
+        PendingState::AfterZ { count } => step_after_z(count, key),
         PendingState::AfterOp {
             op,
             count1,
             inner_count,
-        } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(d @ '0'..='9') => {
-                // Vim quirk: bare `0` with inner_count==0 is LineStart motion.
-                if d == '0' && inner_count == 0 {
-                    // Treat as motion key — engine will parse '0' as LineStart.
-                    let total = count1.max(1);
-                    Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMotion {
-                        op,
-                        motion_key: '0',
-                        total_count: total,
-                    })
-                } else {
-                    let new_inner = inner_count
-                        .saturating_mul(10)
-                        .saturating_add(d as usize - '0' as usize);
-                    Outcome::Wait(PendingState::AfterOp {
-                        op,
-                        count1,
-                        inner_count: new_inner,
-                    })
-                }
-            }
-            Key::Char(ch) => {
-                let total = count1.max(1).saturating_mul(inner_count.max(1));
-                // Doubled letter → line op (dd/yy/cc/>>/<<).
-                if ch == op.double_char() {
-                    Outcome::Commit(crate::cmd::EngineCmd::ApplyOpDouble {
-                        op,
-                        total_count: total,
-                    })
-                // Text object: `i` → inner, `a` → outer. Transition to
-                // `OpTextObj` so the reducer owns the next char instead of
-                // delegating to the engine FSM (mirrors OpFind pattern).
-                } else if ch == 'i' {
-                    Outcome::Wait(PendingState::OpTextObj {
-                        op,
-                        total_count: total,
-                        inner: true,
-                    })
-                } else if ch == 'a' {
-                    Outcome::Wait(PendingState::OpTextObj {
-                        op,
-                        total_count: total,
-                        inner: false,
-                    })
-                // g-chord sub-pending (dgg, dge, etc.): transition to OpG so
-                // the reducer owns the second char instead of delegating to the
-                // engine FSM. `total_count` collapses both counts at transition
-                // time (mirrors OpFind / OpTextObj pattern).
-                } else if ch == 'g' {
-                    Outcome::Wait(PendingState::OpG {
-                        op,
-                        total_count: total,
-                    })
-                // Find sub-pending (df/dF/dt/dT): transition to OpFind instead
-                // of setting engine Pending::OpFind. `total_count` collapses
-                // both counts at transition time.
-                } else if ch == 'f' {
-                    Outcome::Wait(PendingState::OpFind {
-                        op,
-                        total_count: total,
-                        forward: true,
-                        till: false,
-                    })
-                } else if ch == 'F' {
-                    Outcome::Wait(PendingState::OpFind {
-                        op,
-                        total_count: total,
-                        forward: false,
-                        till: false,
-                    })
-                } else if ch == 't' {
-                    Outcome::Wait(PendingState::OpFind {
-                        op,
-                        total_count: total,
-                        forward: true,
-                        till: true,
-                    })
-                } else if ch == 'T' {
-                    Outcome::Wait(PendingState::OpFind {
-                        op,
-                        total_count: total,
-                        forward: false,
-                        till: true,
-                    })
-                } else if ch == '\'' || ch == '`' {
-                    Outcome::Wait(PendingState::OpMark {
-                        op,
-                        linewise: ch == '\'',
-                    })
-                } else {
-                    // All other chars: treat as motion key and let the engine
-                    // parse it via parse_motion. Unknown keys no-op in the engine.
-                    Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMotion {
-                        op,
-                        motion_key: ch,
-                        total_count: total,
-                    })
-                }
-            }
-            // Non-char, non-Esc → cancel (mirrors Find/AfterG arms).
-            _ => Outcome::Cancel,
-        },
+        } => step_after_op(op, count1, inner_count, key),
         PendingState::OpFind {
             op,
             total_count,
             forward,
             till,
-        } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpFind {
-                op,
-                ch,
-                forward,
-                till,
-                total_count,
-            }),
-            // Any non-char key cancels (vim's f<non-char> cancel semantics apply).
-            _ => Outcome::Cancel,
-        },
+        } => step_op_find(op, total_count, forward, till, key),
         PendingState::OpTextObj {
             op,
             total_count,
             inner,
-        } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpTextObj {
-                op,
-                ch,
-                inner,
-                total_count,
-            }),
-            // Any non-char key cancels; engine handles invalid chars as no-ops.
-            _ => Outcome::Cancel,
-        },
-        PendingState::OpG { op, total_count } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpG {
-                op,
-                ch,
-                total_count,
-            }),
-            // Any non-char key cancels; engine apply_op_g handles unknown chars
-            // as a no-op (mirrors OpTextObj arm).
-            _ => Outcome::Cancel,
-        },
-        PendingState::OpMark { op, linewise } => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => {
-                Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMark { op, ch, linewise })
+        } => step_op_text_obj(op, total_count, inner, key),
+        PendingState::OpG { op, total_count } => step_op_g(op, total_count, key),
+        PendingState::OpMark { op, linewise } => step_op_mark(op, linewise, key),
+        PendingState::SelectRegister => step_select_register(key),
+        PendingState::SetMark => step_set_mark(key),
+        PendingState::GotoMarkLine => step_goto_mark_line(key),
+        PendingState::GotoMarkChar => step_goto_mark_char(key),
+        PendingState::RecordMacroTarget => step_record_macro_target(key),
+        PendingState::PlayMacroTarget { count } => step_play_macro_target(count, key),
+    }
+}
+
+fn step_replace(count: usize, key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ReplaceChar { ch, count }),
+        Key::Enter => Outcome::Commit(crate::cmd::EngineCmd::ReplaceChar { ch: '\n', count }),
+        Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_find(count: usize, forward: bool, till: bool, key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::FindChar {
+            ch,
+            forward,
+            till,
+            count,
+        }),
+        // Any non-char key cancels (vim cancels f<non-char>).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_after_g(count: usize, key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterGChord { ch, count }),
+        // Any non-char key cancels (mirrors Find arm).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_after_z(count: usize, key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterZChord { ch, count }),
+        // Any non-char key cancels (mirrors AfterG arm).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_after_op(
+    op: crate::operator::OperatorKind,
+    count1: usize,
+    inner_count: usize,
+    key: Key,
+) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(d @ '0'..='9') => {
+            // Vim quirk: bare `0` with inner_count==0 is LineStart motion.
+            if d == '0' && inner_count == 0 {
+                // Treat as motion key — engine will parse '0' as LineStart.
+                let total = count1.max(1);
+                Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMotion {
+                    op,
+                    motion_key: '0',
+                    total_count: total,
+                })
+            } else {
+                let new_inner = inner_count
+                    .saturating_mul(10)
+                    .saturating_add(d as usize - '0' as usize);
+                Outcome::Wait(PendingState::AfterOp {
+                    op,
+                    count1,
+                    inner_count: new_inner,
+                })
             }
-            // Any non-char key cancels (mirrors the GotoMark arms).
-            _ => Outcome::Cancel,
-        },
-        PendingState::SelectRegister => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetPendingRegister { reg: ch }),
-            // Any non-char key cancels (mirrors AfterG / Find arms).
-            _ => Outcome::Cancel,
-        },
-        PendingState::SetMark => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetMark { ch }),
-            // Any non-char key cancels (mirrors SelectRegister / AfterG arms).
-            _ => Outcome::Cancel,
-        },
-        PendingState::GotoMarkLine => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkLine { ch }),
-            // Any non-char key cancels (mirrors SetMark arm).
-            _ => Outcome::Cancel,
-        },
-        PendingState::GotoMarkChar => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkChar { ch }),
-            // Any non-char key cancels (mirrors GotoMarkLine arm).
-            _ => Outcome::Cancel,
-        },
-        PendingState::RecordMacroTarget => match key {
-            Key::Esc => Outcome::Cancel,
-            Key::Char(ch) if ch.is_ascii_alphabetic() || ch.is_ascii_digit() => {
-                Outcome::Commit(crate::cmd::EngineCmd::StartMacroRecord { reg: ch })
+        }
+        Key::Char(ch) => {
+            let total = count1.max(1).saturating_mul(inner_count.max(1));
+            // Doubled letter → line op (dd/yy/cc/>>/<<).
+            if ch == op.double_char() {
+                Outcome::Commit(crate::cmd::EngineCmd::ApplyOpDouble {
+                    op,
+                    total_count: total,
+                })
+            // Text object: `i` → inner, `a` → outer. Transition to
+            // `OpTextObj` so the reducer owns the next char instead of
+            // delegating to the engine FSM (mirrors OpFind pattern).
+            } else if ch == 'i' {
+                Outcome::Wait(PendingState::OpTextObj {
+                    op,
+                    total_count: total,
+                    inner: true,
+                })
+            } else if ch == 'a' {
+                Outcome::Wait(PendingState::OpTextObj {
+                    op,
+                    total_count: total,
+                    inner: false,
+                })
+            // g-chord sub-pending (dgg, dge, etc.): transition to OpG so
+            // the reducer owns the second char instead of delegating to the
+            // engine FSM. `total_count` collapses both counts at transition
+            // time (mirrors OpFind / OpTextObj pattern).
+            } else if ch == 'g' {
+                Outcome::Wait(PendingState::OpG {
+                    op,
+                    total_count: total,
+                })
+            // Find sub-pending (df/dF/dt/dT): transition to OpFind instead
+            // of setting engine Pending::OpFind. `total_count` collapses
+            // both counts at transition time.
+            } else if ch == 'f' {
+                Outcome::Wait(PendingState::OpFind {
+                    op,
+                    total_count: total,
+                    forward: true,
+                    till: false,
+                })
+            } else if ch == 'F' {
+                Outcome::Wait(PendingState::OpFind {
+                    op,
+                    total_count: total,
+                    forward: false,
+                    till: false,
+                })
+            } else if ch == 't' {
+                Outcome::Wait(PendingState::OpFind {
+                    op,
+                    total_count: total,
+                    forward: true,
+                    till: true,
+                })
+            } else if ch == 'T' {
+                Outcome::Wait(PendingState::OpFind {
+                    op,
+                    total_count: total,
+                    forward: false,
+                    till: true,
+                })
+            } else if ch == '\'' || ch == '`' {
+                Outcome::Wait(PendingState::OpMark {
+                    op,
+                    linewise: ch == '\'',
+                })
+            } else {
+                // All other chars: treat as motion key and let the engine
+                // parse it via parse_motion. Unknown keys no-op in the engine.
+                Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMotion {
+                    op,
+                    motion_key: ch,
+                    total_count: total,
+                })
             }
-            // Non-alphabetic/digit char or non-char key cancels (no recording started).
-            _ => Outcome::Cancel,
-        },
-        PendingState::PlayMacroTarget { count } => match key {
-            Key::Esc => Outcome::Cancel,
-            // `@@` — repeat-last semantics; pass literal '@' and let the host resolve.
-            Key::Char('@') => Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: '@', count }),
-            // `@:` — last-ex-repeat; host handles app-side storage (Phase 5d).
-            Key::Char(':') => Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: ':', count }),
-            Key::Char(ch) if ch.is_ascii_alphabetic() || ch.is_ascii_digit() => {
-                Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: ch, count })
-            }
-            // Any other char or non-char key cancels.
-            _ => Outcome::Cancel,
-        },
+        }
+        // Non-char, non-Esc → cancel (mirrors Find/AfterG arms).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_op_find(
+    op: crate::operator::OperatorKind,
+    total_count: usize,
+    forward: bool,
+    till: bool,
+    key: Key,
+) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpFind {
+            op,
+            ch,
+            forward,
+            till,
+            total_count,
+        }),
+        // Any non-char key cancels (vim's f<non-char> cancel semantics apply).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_op_text_obj(
+    op: crate::operator::OperatorKind,
+    total_count: usize,
+    inner: bool,
+    key: Key,
+) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpTextObj {
+            op,
+            ch,
+            inner,
+            total_count,
+        }),
+        // Any non-char key cancels; engine handles invalid chars as no-ops.
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_op_g(op: crate::operator::OperatorKind, total_count: usize, key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpG {
+            op,
+            ch,
+            total_count,
+        }),
+        // Any non-char key cancels; engine apply_op_g handles unknown chars
+        // as a no-op (mirrors OpTextObj arm).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_op_mark(op: crate::operator::OperatorKind, linewise: bool, key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMark { op, ch, linewise }),
+        // Any non-char key cancels (mirrors the GotoMark arms).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_select_register(key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetPendingRegister { reg: ch }),
+        // Any non-char key cancels (mirrors AfterG / Find arms).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_set_mark(key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetMark { ch }),
+        // Any non-char key cancels (mirrors SelectRegister / AfterG arms).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_goto_mark_line(key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkLine { ch }),
+        // Any non-char key cancels (mirrors SetMark arm).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_goto_mark_char(key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkChar { ch }),
+        // Any non-char key cancels (mirrors GotoMarkLine arm).
+        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_record_macro_target(key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        Key::Char(ch) if ch.is_ascii_alphabetic() || ch.is_ascii_digit() => {
+            Outcome::Commit(crate::cmd::EngineCmd::StartMacroRecord { reg: ch })
+        }
+        // Non-alphabetic/digit char or non-char key cancels (no recording started).
+        Key::Char(_) | Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    }
+}
+
+fn step_play_macro_target(count: usize, key: Key) -> Outcome {
+    match key {
+        Key::Esc => Outcome::Cancel,
+        // `@@` — repeat-last semantics; pass literal '@' and let the host resolve.
+        Key::Char('@') => Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: '@', count }),
+        // `@:` — last-ex-repeat; host handles app-side storage (Phase 5d).
+        Key::Char(':') => Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: ':', count }),
+        Key::Char(ch) if ch.is_ascii_alphabetic() || ch.is_ascii_digit() => {
+            Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: ch, count })
+        }
+        // Any other char or non-char key cancels.
+        Key::Char(_) | Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
     }
 }
 
