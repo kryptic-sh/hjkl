@@ -1,8 +1,8 @@
-//! Linux X11 connection helpers used by `x11_thread.rs`.
+//! Linux X11 connection helpers used by `x11_thread/`.
 //!
 //! Opens a libxcb connection via `dlopen`, interns the atom table, and reads
 //! screen info from the XCB setup reply. The resulting `X11Connection` is
-//! consumed by the bg thread in `x11_thread.rs`, which owns an invisible
+//! consumed by the bg thread in `x11_thread/`, which owns an invisible
 //! window, handles `SelectionRequest` events, and performs all clipboard ops
 //! (`set`/`get`/`clear`/`available`) including INCR and auto-`SAVE_TARGETS`.
 
