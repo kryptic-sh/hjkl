@@ -304,303 +304,152 @@ pub(super) fn content_edits_from_buffer_edit(
     edit: &hjkl_buffer::Edit,
 ) -> Vec<crate::types::ContentEdit> {
     use hjkl_buffer::Edit as B;
-    use hjkl_buffer::Position;
-
-    let mut out: Vec<crate::types::ContentEdit> = Vec::new();
 
     match edit {
-        B::InsertChar { at, ch } => {
-            let (start_byte, start_pos) = position_to_byte_coords(buf, *at);
-            let new_end_byte = start_byte + ch.len_utf8();
-            let new_end_pos = (start_pos.0, start_pos.1 + ch.len_utf8() as u32);
-            out.push(crate::types::ContentEdit {
-                start_byte,
-                old_end_byte: start_byte,
-                new_end_byte,
-                start_position: start_pos,
-                old_end_position: start_pos,
-                new_end_position: new_end_pos,
-            });
-        }
-        B::InsertStr { at, text } => {
-            let (start_byte, start_pos) = position_to_byte_coords(buf, *at);
-            let (new_end_byte, new_end_pos) = advance_by_text(text, start_byte, start_pos);
-            out.push(crate::types::ContentEdit {
-                start_byte,
-                old_end_byte: start_byte,
-                new_end_byte,
-                start_position: start_pos,
-                old_end_position: start_pos,
-                new_end_position: new_end_pos,
-            });
-        }
-        B::DeleteRange { start, end, kind } => {
-            let (start, end) = if start <= end {
-                (*start, *end)
-            } else {
-                (*end, *start)
-            };
-            match kind {
-                hjkl_buffer::MotionKind::Char => {
-                    let (start_byte, start_pos) = position_to_byte_coords(buf, start);
-                    let (old_end_byte, old_end_pos) = position_to_byte_coords(buf, end);
-                    out.push(crate::types::ContentEdit {
-                        start_byte,
-                        old_end_byte,
-                        new_end_byte: start_byte,
-                        start_position: start_pos,
-                        old_end_position: old_end_pos,
-                        new_end_position: start_pos,
-                    });
-                }
-                hjkl_buffer::MotionKind::Line => {
-                    // Linewise delete drops rows [lo..=hi] (both clamped,
-                    // matching `do_delete_range`). When `hi` is not the
-                    // last row the removed bytes are [byte_of_row(lo),
-                    // byte_of_row(hi + 1)). When `hi` IS the last row the
-                    // buffer removes through the true end of the document
-                    // and — when rows survive above — ALSO the '\n' that
-                    // ends row `lo - 1` (so no trailing-newline orphan is
-                    // left), so the edit must start at EOL of row lo-1.
-                    let n = buf.row_count();
-                    let lo = start.row.min(n.saturating_sub(1));
-                    let hi = end.row.min(n.saturating_sub(1));
-                    let rope = buf.rope();
-                    let (start_byte, start_position) = if hi + 1 < n {
-                        (buffer_byte_of_row(buf, lo), (lo as u32, 0))
-                    } else if lo > 0 {
-                        let prev_len = hjkl_buffer::rope_line_bytes(&rope, lo - 1);
-                        (
-                            buffer_byte_of_row(buf, lo) - 1,
-                            ((lo - 1) as u32, prev_len as u32),
-                        )
-                    } else {
-                        (0, (0, 0))
-                    };
-                    let (old_end_byte, old_end_position) = if hi + 1 < n {
-                        (buffer_byte_of_row(buf, hi + 1), ((hi + 1) as u32, 0))
-                    } else {
-                        let len = rope.len_bytes();
-                        (len, rope_byte_to_row_col(&rope, len))
-                    };
-                    out.push(crate::types::ContentEdit {
-                        start_byte,
-                        old_end_byte,
-                        new_end_byte: start_byte,
-                        start_position,
-                        old_end_position,
-                        new_end_position: start_position,
-                    });
-                }
-                hjkl_buffer::MotionKind::Block => {
-                    // Block delete removes a rectangle of chars per row.
-                    // Fan out to one ContentEdit per row, in DESCENDING
-                    // row order: consumers (tree-sitter `tree.edit`, LSP
-                    // didChange, sibling rebase) apply the batch
-                    // sequentially, each edit against the document as
-                    // already modified by the previous ones. Bottom-up,
-                    // every edit's pre-edit byte offsets stay valid
-                    // because prior edits only touched bytes strictly
-                    // after it. (Ascending emission left each later
-                    // row's byte offsets too high by the widths already
-                    // deleted above it.) Rows past the last row are
-                    // skipped, matching `do_delete_range`'s clamp —
-                    // iterating them would emit duplicate edits for the
-                    // clamped last row.
-                    let (left_col, right_col) = (start.col.min(end.col), start.col.max(end.col));
-                    let hi_row = end.row.min(buf.row_count().saturating_sub(1));
-                    for row in (start.row..=hi_row).rev() {
-                        let row_start_pos = Position::new(row, left_col);
-                        let row_end_pos = Position::new(row, right_col + 1);
-                        let (sb, sp) = position_to_byte_coords(buf, row_start_pos);
-                        let (eb, ep) = position_to_byte_coords(buf, row_end_pos);
-                        if eb <= sb {
-                            continue;
-                        }
-                        out.push(crate::types::ContentEdit {
-                            start_byte: sb,
-                            old_end_byte: eb,
-                            new_end_byte: sb,
-                            start_position: sp,
-                            old_end_position: ep,
-                            new_end_position: sp,
-                        });
-                    }
-                }
-            }
-        }
-        B::Replace { start, end, with } => {
-            let (start, end) = if start <= end {
-                (*start, *end)
-            } else {
-                (*end, *start)
-            };
-            let (start_byte, start_pos) = position_to_byte_coords(buf, start);
-            let (old_end_byte, old_end_pos) = position_to_byte_coords(buf, end);
-            let (new_end_byte, new_end_pos) = advance_by_text(with, start_byte, start_pos);
-            out.push(crate::types::ContentEdit {
-                start_byte,
-                old_end_byte,
-                new_end_byte,
-                start_position: start_pos,
-                old_end_position: old_end_pos,
-                new_end_position: new_end_pos,
-            });
-        }
+        B::InsertChar { at, ch } => vec![content_edit_insert_char(buf, *at, *ch)],
+        B::InsertStr { at, text } => vec![content_edit_insert_str(buf, *at, text)],
+        B::DeleteRange { start, end, kind } => content_edits_delete_range(buf, *start, *end, *kind),
+        B::Replace { start, end, with } => vec![content_edit_replace(buf, *start, *end, with)],
         B::JoinLines {
             row,
             count,
             with_space,
-        } => {
-            // Mirrors `do_join_lines` exactly: each join removes the
-            // single '\n' byte that ends `row` and, when `with_space`
-            // and BOTH the accumulated line and the incoming line are
-            // non-empty, inserts one space in its place. The joined
-            // line's content is KEPT in the buffer, so the per-join
-            // byte change is exactly `"\n" → ""` or `"\n" → " "` —
-            // never the whole span down to EOL of the last joined row.
-            // One ContentEdit per join, each expressed against the
-            // document as already modified by the previous joins (the
-            // sequential-consumer contract shared by tree-sitter
-            // `tree.edit`, LSP didChange and sibling rebase).
-            let n = buf.row_count();
-            let row = (*row).min(n.saturating_sub(1));
-            let buf_rope = buf.rope();
-            let row_start_byte = buffer_byte_of_row(buf, row);
-            // Evolving byte length of the merged line, and how many
-            // rows the document still has before each join.
-            let mut line_bytes = hjkl_buffer::rope_line_bytes(&buf_rope, row);
-            let mut rows_left = n;
-            for k in 0..(*count).max(1) {
-                if row + 1 >= rows_left {
-                    break; // same stop condition as `do_join_lines`
-                }
-                // Pre-edit index of the line being pulled up.
-                let next_bytes = hjkl_buffer::rope_line_bytes(&buf_rope, row + 1 + k);
-                let start_byte = row_start_byte + line_bytes;
-                let start_pos = (row as u32, line_bytes as u32);
-                let insert_space = *with_space && line_bytes > 0 && next_bytes > 0;
-                let (new_end_byte, new_end_pos) = if insert_space {
-                    (start_byte + 1, (row as u32, line_bytes as u32 + 1))
-                } else {
-                    (start_byte, start_pos)
-                };
-                out.push(crate::types::ContentEdit {
-                    start_byte,
-                    old_end_byte: start_byte + 1, // the '\n'
-                    new_end_byte,
-                    start_position: start_pos,
-                    old_end_position: ((row + 1) as u32, 0),
-                    new_end_position: new_end_pos,
-                });
-                line_bytes += next_bytes + usize::from(insert_space);
-                rows_left -= 1;
-            }
-        }
+        } => content_edits_join_lines(buf, *row, *count, *with_space),
         B::SplitLines {
             row,
             cols,
             inserted_spaces,
-        } => {
-            // `do_split_lines` applies `cols` in REVERSE (right-to-left) —
-            // not left-to-right — so later-processed (rightward) splits
-            // never shift the byte offsets of an earlier-processed
-            // (leftward) one. Mirror that order: cols.iter().rev().
-            //
-            // `inserted_spaces[idx]` (per-col — audit-r2 fix 6; NOT a
-            // uniform flag, since a multi-join batch can mix joins that
-            // did and didn't insert a space) tells us whether THIS split
-            // REPLACES a space byte with '\n' (remove the space, then
-            // insert '\n' at the same index) rather than a bare "\n"
-            // insert — but ONLY when that col is still within the row's
-            // *current* (shrinking, as each split truncates the row) char
-            // count AND the char actually there is a space, mirroring
-            // `do_split_lines`'s own defensive double-check. Track a
-            // shrinking `current_lc` (the row's live char count, exactly
-            // as `do_split_lines` recomputes via `rope_line_char_count`)
-            // so this arm reproduces that exactly, byte-for-byte.
-            let row = (*row).min(buf.row_count().saturating_sub(1));
-            let split_rope = buf.rope();
-            let line = hjkl_buffer::rope_line_str(&split_rope, row);
-            let mut current_lc = line.chars().count();
-            for (idx, &col) in cols.iter().enumerate().rev() {
-                let col_inserted_space = inserted_spaces.get(idx).copied().unwrap_or(false);
-                let has_space =
-                    col_inserted_space && col < current_lc && line.chars().nth(col) == Some(' ');
-                // `do_split_lines` never clamps `split_col` when this col's
-                // flag is set (even when out of range — see the
-                // has_space=false-past-EOL case above); only the no-space
-                // branch clamps to the live row length.
-                let split_col = if col_inserted_space {
-                    col
-                } else {
-                    col.min(current_lc)
-                };
-                let start_pos = Position::new(row, split_col);
-                let (start_byte, start_p) = position_to_byte_coords(buf, start_pos);
-                if has_space {
-                    // Space (1 byte) replaced by '\n' (1 byte).
-                    let end_pos = Position::new(row, split_col + 1);
-                    let (old_end_byte, old_end_p) = position_to_byte_coords(buf, end_pos);
-                    out.push(crate::types::ContentEdit {
-                        start_byte,
-                        old_end_byte,
-                        new_end_byte: start_byte + 1,
-                        start_position: start_p,
-                        old_end_position: old_end_p,
-                        new_end_position: (start_p.0 + 1, 0),
-                    });
-                } else {
-                    let (new_end_byte, new_end_pos) = advance_by_text("\n", start_byte, start_p);
-                    out.push(crate::types::ContentEdit {
-                        start_byte,
-                        old_end_byte: start_byte,
-                        new_end_byte,
-                        start_position: start_p,
-                        old_end_position: start_p,
-                        new_end_position: new_end_pos,
-                    });
-                }
-                current_lc = split_col;
-            }
-        }
-        B::InsertBlock { at, chunks } => {
-            // One ContentEdit per chunk, each landing at `(at.row + i,
-            // at.col)` in the pre-edit buffer. Rows share one contiguous
-            // rope, so inserting into an upper row shifts the byte
-            // offsets of every row below it — emit DESCENDING (bottom
-            // row first), same fix as block-delete (commit a57161d8):
-            // a lower row's edit, applied first by a sequential
-            // consumer, never touches bytes above it, so every row's
-            // pre-edit offset (computed once here, against `buf`) stays
-            // valid through the whole batch.
-            for (i, chunk) in chunks.iter().enumerate().rev() {
-                let pos = Position::new(at.row + i, at.col);
-                let (start_byte, start_pos) = position_to_byte_coords(buf, pos);
-                let (new_end_byte, new_end_pos) = advance_by_text(chunk, start_byte, start_pos);
-                out.push(crate::types::ContentEdit {
-                    start_byte,
-                    old_end_byte: start_byte,
-                    new_end_byte,
-                    start_position: start_pos,
-                    old_end_position: start_pos,
-                    new_end_position: new_end_pos,
-                });
-            }
-        }
+        } => content_edits_split_lines(buf, *row, cols, inserted_spaces),
+        B::InsertBlock { at, chunks } => content_edits_insert_block(buf, *at, chunks),
         B::DeleteBlockChunks { at, widths, pads } => {
-            // Same descending-order requirement as InsertBlock above.
-            for (i, w) in widths.iter().enumerate().rev() {
-                let row = at.row + i;
-                // `pads[i]` extends the removed span to the left of
-                // at.col (see the `Edit::DeleteBlockChunks` field doc) —
-                // include it so this stays byte-exact for the padded case
-                // too, not just the chunk-only span.
-                let pad = pads.get(i).copied().unwrap_or(0);
-                let start_pos = Position::new(row, at.col.saturating_sub(pad));
-                let end_pos = Position::new(row, at.col + *w);
-                let (sb, sp) = position_to_byte_coords(buf, start_pos);
-                let (eb, ep) = position_to_byte_coords(buf, end_pos);
+            content_edits_delete_block_chunks(buf, *at, widths, pads)
+        }
+    }
+}
+
+fn content_edit_insert_char(
+    buf: &hjkl_buffer::View,
+    at: hjkl_buffer::Position,
+    ch: char,
+) -> crate::types::ContentEdit {
+    let (start_byte, start_pos) = position_to_byte_coords(buf, at);
+    let new_end_byte = start_byte + ch.len_utf8();
+    let new_end_pos = (start_pos.0, start_pos.1 + ch.len_utf8() as u32);
+    crate::types::ContentEdit {
+        start_byte,
+        old_end_byte: start_byte,
+        new_end_byte,
+        start_position: start_pos,
+        old_end_position: start_pos,
+        new_end_position: new_end_pos,
+    }
+}
+
+fn content_edit_insert_str(
+    buf: &hjkl_buffer::View,
+    at: hjkl_buffer::Position,
+    text: &str,
+) -> crate::types::ContentEdit {
+    let (start_byte, start_pos) = position_to_byte_coords(buf, at);
+    let (new_end_byte, new_end_pos) = advance_by_text(text, start_byte, start_pos);
+    crate::types::ContentEdit {
+        start_byte,
+        old_end_byte: start_byte,
+        new_end_byte,
+        start_position: start_pos,
+        old_end_position: start_pos,
+        new_end_position: new_end_pos,
+    }
+}
+
+fn content_edits_delete_range(
+    buf: &hjkl_buffer::View,
+    start: hjkl_buffer::Position,
+    end: hjkl_buffer::Position,
+    kind: hjkl_buffer::MotionKind,
+) -> Vec<crate::types::ContentEdit> {
+    use hjkl_buffer::Position;
+
+    let (start, end) = if start <= end {
+        (start, end)
+    } else {
+        (end, start)
+    };
+    match kind {
+        hjkl_buffer::MotionKind::Char => {
+            let (start_byte, start_pos) = position_to_byte_coords(buf, start);
+            let (old_end_byte, old_end_pos) = position_to_byte_coords(buf, end);
+            vec![crate::types::ContentEdit {
+                start_byte,
+                old_end_byte,
+                new_end_byte: start_byte,
+                start_position: start_pos,
+                old_end_position: old_end_pos,
+                new_end_position: start_pos,
+            }]
+        }
+        hjkl_buffer::MotionKind::Line => {
+            // Linewise delete drops rows [lo..=hi] (both clamped,
+            // matching `do_delete_range`). When `hi` is not the
+            // last row the removed bytes are [byte_of_row(lo),
+            // byte_of_row(hi + 1)). When `hi` IS the last row the
+            // buffer removes through the true end of the document
+            // and — when rows survive above — ALSO the '\n' that
+            // ends row `lo - 1` (so no trailing-newline orphan is
+            // left), so the edit must start at EOL of row lo-1.
+            let n = buf.row_count();
+            let lo = start.row.min(n.saturating_sub(1));
+            let hi = end.row.min(n.saturating_sub(1));
+            let rope = buf.rope();
+            let (start_byte, start_position) = if hi + 1 < n {
+                (buffer_byte_of_row(buf, lo), (lo as u32, 0))
+            } else if lo > 0 {
+                let prev_len = hjkl_buffer::rope_line_bytes(&rope, lo - 1);
+                (
+                    buffer_byte_of_row(buf, lo) - 1,
+                    ((lo - 1) as u32, prev_len as u32),
+                )
+            } else {
+                (0, (0, 0))
+            };
+            let (old_end_byte, old_end_position) = if hi + 1 < n {
+                (buffer_byte_of_row(buf, hi + 1), ((hi + 1) as u32, 0))
+            } else {
+                let len = rope.len_bytes();
+                (len, rope_byte_to_row_col(&rope, len))
+            };
+            vec![crate::types::ContentEdit {
+                start_byte,
+                old_end_byte,
+                new_end_byte: start_byte,
+                start_position,
+                old_end_position,
+                new_end_position: start_position,
+            }]
+        }
+        hjkl_buffer::MotionKind::Block => {
+            // Block delete removes a rectangle of chars per row.
+            // Fan out to one ContentEdit per row, in DESCENDING
+            // row order: consumers (tree-sitter `tree.edit`, LSP
+            // didChange, sibling rebase) apply the batch
+            // sequentially, each edit against the document as
+            // already modified by the previous ones. Bottom-up,
+            // every edit's pre-edit byte offsets stay valid
+            // because prior edits only touched bytes strictly
+            // after it. (Ascending emission left each later
+            // row's byte offsets too high by the widths already
+            // deleted above it.) Rows past the last row are
+            // skipped, matching `do_delete_range`'s clamp —
+            // iterating them would emit duplicate edits for the
+            // clamped last row.
+            let mut out = Vec::new();
+            let (left_col, right_col) = (start.col.min(end.col), start.col.max(end.col));
+            let hi_row = end.row.min(buf.row_count().saturating_sub(1));
+            for row in (start.row..=hi_row).rev() {
+                let row_start_pos = Position::new(row, left_col);
+                let row_end_pos = Position::new(row, right_col + 1);
+                let (sb, sp) = position_to_byte_coords(buf, row_start_pos);
+                let (eb, ep) = position_to_byte_coords(buf, row_end_pos);
                 if eb <= sb {
                     continue;
                 }
@@ -613,9 +462,228 @@ pub(super) fn content_edits_from_buffer_edit(
                     new_end_position: sp,
                 });
             }
+            out
         }
     }
+}
 
+fn content_edit_replace(
+    buf: &hjkl_buffer::View,
+    start: hjkl_buffer::Position,
+    end: hjkl_buffer::Position,
+    with: &str,
+) -> crate::types::ContentEdit {
+    let (start, end) = if start <= end {
+        (start, end)
+    } else {
+        (end, start)
+    };
+    let (start_byte, start_pos) = position_to_byte_coords(buf, start);
+    let (old_end_byte, old_end_pos) = position_to_byte_coords(buf, end);
+    let (new_end_byte, new_end_pos) = advance_by_text(with, start_byte, start_pos);
+    crate::types::ContentEdit {
+        start_byte,
+        old_end_byte,
+        new_end_byte,
+        start_position: start_pos,
+        old_end_position: old_end_pos,
+        new_end_position: new_end_pos,
+    }
+}
+
+fn content_edits_join_lines(
+    buf: &hjkl_buffer::View,
+    row: usize,
+    count: usize,
+    with_space: bool,
+) -> Vec<crate::types::ContentEdit> {
+    // Mirrors `do_join_lines` exactly: each join removes the
+    // single '\n' byte that ends `row` and, when `with_space`
+    // and BOTH the accumulated line and the incoming line are
+    // non-empty, inserts one space in its place. The joined
+    // line's content is KEPT in the buffer, so the per-join
+    // byte change is exactly `"\n" → ""` or `"\n" → " "` —
+    // never the whole span down to EOL of the last joined row.
+    // One ContentEdit per join, each expressed against the
+    // document as already modified by the previous joins (the
+    // sequential-consumer contract shared by tree-sitter
+    // `tree.edit`, LSP didChange and sibling rebase).
+    let mut out = Vec::new();
+    let n = buf.row_count();
+    let row = row.min(n.saturating_sub(1));
+    let buf_rope = buf.rope();
+    let row_start_byte = buffer_byte_of_row(buf, row);
+    // Evolving byte length of the merged line, and how many
+    // rows the document still has before each join.
+    let mut line_bytes = hjkl_buffer::rope_line_bytes(&buf_rope, row);
+    let mut rows_left = n;
+    for k in 0..count.max(1) {
+        if row + 1 >= rows_left {
+            break; // same stop condition as `do_join_lines`
+        }
+        // Pre-edit index of the line being pulled up.
+        let next_bytes = hjkl_buffer::rope_line_bytes(&buf_rope, row + 1 + k);
+        let start_byte = row_start_byte + line_bytes;
+        let start_pos = (row as u32, line_bytes as u32);
+        let insert_space = with_space && line_bytes > 0 && next_bytes > 0;
+        let (new_end_byte, new_end_pos) = if insert_space {
+            (start_byte + 1, (row as u32, line_bytes as u32 + 1))
+        } else {
+            (start_byte, start_pos)
+        };
+        out.push(crate::types::ContentEdit {
+            start_byte,
+            old_end_byte: start_byte + 1, // the '\n'
+            new_end_byte,
+            start_position: start_pos,
+            old_end_position: ((row + 1) as u32, 0),
+            new_end_position: new_end_pos,
+        });
+        line_bytes += next_bytes + usize::from(insert_space);
+        rows_left -= 1;
+    }
+    out
+}
+
+fn content_edits_split_lines(
+    buf: &hjkl_buffer::View,
+    row: usize,
+    cols: &[usize],
+    inserted_spaces: &[bool],
+) -> Vec<crate::types::ContentEdit> {
+    use hjkl_buffer::Position;
+
+    // `do_split_lines` applies `cols` in REVERSE (right-to-left) —
+    // not left-to-right — so later-processed (rightward) splits
+    // never shift the byte offsets of an earlier-processed
+    // (leftward) one. Mirror that order: cols.iter().rev().
+    //
+    // `inserted_spaces[idx]` (per-col — audit-r2 fix 6; NOT a
+    // uniform flag, since a multi-join batch can mix joins that
+    // did and didn't insert a space) tells us whether THIS split
+    // REPLACES a space byte with '\n' (remove the space, then
+    // insert '\n' at the same index) rather than a bare "\n"
+    // insert — but ONLY when that col is still within the row's
+    // *current* (shrinking, as each split truncates the row) char
+    // count AND the char actually there is a space, mirroring
+    // `do_split_lines`'s own defensive double-check. Track a
+    // shrinking `current_lc` (the row's live char count, exactly
+    // as `do_split_lines` recomputes via `rope_line_char_count`)
+    // so this arm reproduces that exactly, byte-for-byte.
+    let mut out = Vec::new();
+    let row = row.min(buf.row_count().saturating_sub(1));
+    let split_rope = buf.rope();
+    let line = hjkl_buffer::rope_line_str(&split_rope, row);
+    let mut current_lc = line.chars().count();
+    for (idx, &col) in cols.iter().enumerate().rev() {
+        let col_inserted_space = inserted_spaces.get(idx).copied().unwrap_or(false);
+        let has_space =
+            col_inserted_space && col < current_lc && line.chars().nth(col) == Some(' ');
+        // `do_split_lines` never clamps `split_col` when this col's
+        // flag is set (even when out of range — see the
+        // has_space=false-past-EOL case above); only the no-space
+        // branch clamps to the live row length.
+        let split_col = if col_inserted_space {
+            col
+        } else {
+            col.min(current_lc)
+        };
+        let start_pos = Position::new(row, split_col);
+        let (start_byte, start_p) = position_to_byte_coords(buf, start_pos);
+        if has_space {
+            // Space (1 byte) replaced by '\n' (1 byte).
+            let end_pos = Position::new(row, split_col + 1);
+            let (old_end_byte, old_end_p) = position_to_byte_coords(buf, end_pos);
+            out.push(crate::types::ContentEdit {
+                start_byte,
+                old_end_byte,
+                new_end_byte: start_byte + 1,
+                start_position: start_p,
+                old_end_position: old_end_p,
+                new_end_position: (start_p.0 + 1, 0),
+            });
+        } else {
+            let (new_end_byte, new_end_pos) = advance_by_text("\n", start_byte, start_p);
+            out.push(crate::types::ContentEdit {
+                start_byte,
+                old_end_byte: start_byte,
+                new_end_byte,
+                start_position: start_p,
+                old_end_position: start_p,
+                new_end_position: new_end_pos,
+            });
+        }
+        current_lc = split_col;
+    }
+    out
+}
+
+fn content_edits_insert_block(
+    buf: &hjkl_buffer::View,
+    at: hjkl_buffer::Position,
+    chunks: &[String],
+) -> Vec<crate::types::ContentEdit> {
+    use hjkl_buffer::Position;
+
+    // One ContentEdit per chunk, each landing at `(at.row + i,
+    // at.col)` in the pre-edit buffer. Rows share one contiguous
+    // rope, so inserting into an upper row shifts the byte
+    // offsets of every row below it — emit DESCENDING (bottom
+    // row first), same fix as block-delete (commit a57161d8):
+    // a lower row's edit, applied first by a sequential
+    // consumer, never touches bytes above it, so every row's
+    // pre-edit offset (computed once here, against `buf`) stays
+    // valid through the whole batch.
+    let mut out = Vec::new();
+    for (i, chunk) in chunks.iter().enumerate().rev() {
+        let pos = Position::new(at.row + i, at.col);
+        let (start_byte, start_pos) = position_to_byte_coords(buf, pos);
+        let (new_end_byte, new_end_pos) = advance_by_text(chunk, start_byte, start_pos);
+        out.push(crate::types::ContentEdit {
+            start_byte,
+            old_end_byte: start_byte,
+            new_end_byte,
+            start_position: start_pos,
+            old_end_position: start_pos,
+            new_end_position: new_end_pos,
+        });
+    }
+    out
+}
+
+fn content_edits_delete_block_chunks(
+    buf: &hjkl_buffer::View,
+    at: hjkl_buffer::Position,
+    widths: &[usize],
+    pads: &[usize],
+) -> Vec<crate::types::ContentEdit> {
+    use hjkl_buffer::Position;
+
+    // Same descending-order requirement as InsertBlock above.
+    let mut out = Vec::new();
+    for (i, w) in widths.iter().enumerate().rev() {
+        let row = at.row + i;
+        // `pads[i]` extends the removed span to the left of
+        // at.col (see the `Edit::DeleteBlockChunks` field doc) —
+        // include it so this stays byte-exact for the padded case
+        // too, not just the chunk-only span.
+        let pad = pads.get(i).copied().unwrap_or(0);
+        let start_pos = Position::new(row, at.col.saturating_sub(pad));
+        let end_pos = Position::new(row, at.col + *w);
+        let (sb, sp) = position_to_byte_coords(buf, start_pos);
+        let (eb, ep) = position_to_byte_coords(buf, end_pos);
+        if eb <= sb {
+            continue;
+        }
+        out.push(crate::types::ContentEdit {
+            start_byte: sb,
+            old_end_byte: eb,
+            new_end_byte: sb,
+            start_position: sp,
+            old_end_position: ep,
+            new_end_position: sp,
+        });
+    }
     out
 }
 
