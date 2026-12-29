@@ -177,257 +177,323 @@ fn visual_operator_body<H: hjkl_engine::types::Host>(
         return;
     }
     match vim(ed).mode {
-        Mode::VisualLine => {
-            let (cursor_row, cursor_col) = ed.cursor();
-            let anchor_row = vim(ed).visual_line_anchor;
-            let top = cursor_row.min(anchor_row);
-            let bot = cursor_row.max(anchor_row);
-            ed.set_yank_linewise(true);
-            // vim takes the Visual-line anchor at column 0, and the earlier of
-            // it and the cursor as the operator's start — the cursor the undo
-            // step saves and where a yank leaves it: `V>u` returns to
-            // (top, 0), `Vk>u` and `Vky` to the cursor. `gq` / `gw` keep the
-            // cursor.
-            let start_col = if cursor_row < anchor_row {
-                cursor_col
-            } else {
-                0
-            };
-            if !matches!(op, Operator::Reflow | Operator::ReflowKeepCursor) {
-                buf_set_cursor_rc(ed.buffer_mut(), top, start_col);
-            }
-            match op {
-                Operator::Yank => {
-                    let text = read_vim_range(ed, (top, 0), (bot, 0), RangeKind::Linewise);
-                    if !text.is_empty() {
-                        ed.record_yank_to_host(text.clone());
-                        let target = vim_mut(ed).pending_register.take();
-                        ed.record_yank(text, true, target);
-                    }
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::Delete => {
-                    ed.push_undo();
-                    // Capture `total` (incl. ropey's phantom trailing row)
-                    // before the cut so the phantom-row clamp below can decide
-                    // where the cursor lands. Same reasoning as the `dd`
-                    // (linewise.rs) and `run_operator_over_range` (op_motion.rs)
-                    // delete paths — a linewise Visual delete reaching the true
-                    // last row must not park the cursor on the phantom empty
-                    // final line.
-                    let total = buf_row_count(ed.buffer());
-                    let deleted_through_last = bot + 1 >= total;
-                    cut_vim_range(ed, (top, 0), (bot, 0), RangeKind::Linewise);
-                    land_after_linewise_delete(ed, top, deleted_through_last);
-                    record_visual_last_change(
-                        ed,
-                        op,
-                        VisualExtent::Line {
-                            lines: bot - top + 1,
-                        },
-                        register,
-                        1,
-                    );
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::Change => {
-                    // Vim `Vc` / `Vjc`: same linewise-change semantics as
-                    // `cc` — preserve first line's indent, enter insert.
-                    // Record BEFORE entering insert: `AfterChange` patches
-                    // `inserted` into this entry when the user hits Esc.
-                    record_visual_last_change(
-                        ed,
-                        op,
-                        VisualExtent::Line {
-                            lines: bot - top + 1,
-                        },
-                        register,
-                        1,
-                    );
-                    change_linewise_rows(ed, top, bot, ed.cursor().1);
-                }
-                Operator::Uppercase
-                | Operator::Lowercase
-                | Operator::ToggleCase
-                | Operator::Rot13 => {
-                    apply_case_op_to_selection(ed, op, (top, 0), (bot, 0), RangeKind::Linewise);
-                    // Back to the operator's start, which also becomes the
-                    // `j` / `k` column: `VkU` lands where `Vk` left the
-                    // cursor, pulled off Visual's one-past-the-end cell.
-                    let last_col = buf_line_chars(ed.buffer(), top).saturating_sub(1);
-                    ed.move_cursor(Move::Jump {
-                        row: top,
-                        col: start_col.min(last_col),
-                    });
-                    record_visual_last_change(
-                        ed,
-                        op,
-                        VisualExtent::Line {
-                            lines: bot - top + 1,
-                        },
-                        register,
-                        1,
-                    );
-                }
-                Operator::Indent | Operator::Outdent => {
-                    ed.push_undo();
-                    if op == Operator::Indent {
-                        indent_rows(ed, top, bot, levels);
-                    } else {
-                        outdent_rows(ed, top, bot, levels);
-                    }
-                    record_visual_last_change(
-                        ed,
-                        op,
-                        VisualExtent::Line {
-                            lines: bot - top + 1,
-                        },
-                        register,
-                        levels,
-                    );
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::Reflow => {
-                    ed.push_undo();
-                    let (cursor_row, _) = ed.cursor();
-                    let bot = cursor_row.max(vim(ed).visual_line_anchor);
-                    reflow_rows(ed, top, bot);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::ReflowKeepCursor => {
-                    let saved = ed.cursor();
-                    ed.push_undo();
-                    let (cursor_row, _) = ed.cursor();
-                    let bot = cursor_row.max(vim(ed).visual_line_anchor);
-                    let (before, after, opts) = reflow_rows_keep_cursor(ed, top, bot);
-                    let (new_row, new_col) =
-                        reflow_keep_cursor(top, saved.0, saved.1, &before, &after, opts);
-                    buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::AutoIndent => {
-                    ed.push_undo();
-                    auto_indent_rows(ed, top, bot);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                // Filter is dispatched through Editor::filter_range, not here.
-                Operator::Filter => {}
-                // Comment is dispatched through the app layer (engine_actions.rs), not here.
-                Operator::Comment => {}
-                // Visual `zf` is handled inline in `handle_after_z`,
-                // never routed through this dispatcher.
-                Operator::Fold => unreachable!("Visual zf takes its own path"),
-            }
-        }
-        Mode::Visual => {
-            ed.set_yank_linewise(false);
-            let anchor = vim(ed).visual_anchor;
-            let cursor = ed.cursor();
-            let (top, bot) = order(anchor, cursor);
-            // As in Visual-line: the selection's start is the operator's
-            // start, the cursor the undo step saves (`vll~u` returns to the
-            // first selected character). `gq` / `gw` keep the cursor.
-            if !matches!(op, Operator::Reflow | Operator::ReflowKeepCursor) {
-                buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
-            }
-            match op {
-                Operator::Yank => {
-                    let (from, to, kind) = charwise_visual_range(ed, top, bot);
-                    let text = read_vim_range(ed, from, to, kind);
-                    if !text.is_empty() {
-                        ed.record_yank_to_host(text.clone());
-                        let target = vim_mut(ed).pending_register.take();
-                        ed.record_yank(text, false, target);
-                    }
-                    buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::Delete => {
-                    ed.push_undo();
-                    let (from, to, kind) = charwise_visual_range(ed, top, bot);
-                    cut_vim_range(ed, from, to, kind);
-                    // A cut through the end of the line leaves the cursor past
-                    // the new end; Normal mode puts it on the last character.
-                    clamp_cursor_to_normal_mode(ed);
-                    record_visual_last_change(ed, op, charwise_extent(top, bot), register, 1);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::Change => {
-                    ed.push_undo();
-                    // Record BEFORE entering insert: `AfterChange` patches
-                    // `inserted` into this entry when the user hits Esc.
-                    record_visual_last_change(ed, op, charwise_extent(top, bot), register, 1);
-                    let (from, to, kind) = charwise_visual_range(ed, top, bot);
-                    cut_vim_range(ed, from, to, kind);
-                    begin_insert_noundo(ed, 1, InsertReason::AfterChange);
-                }
-                Operator::Uppercase
-                | Operator::Lowercase
-                | Operator::ToggleCase
-                | Operator::Rot13 => {
-                    let (from, to, kind) = charwise_visual_range(ed, top, bot);
-                    apply_case_op_to_selection(ed, op, from, to, kind);
-                    record_visual_last_change(ed, op, charwise_extent(top, bot), register, 1);
-                }
-                Operator::Indent | Operator::Outdent => {
-                    ed.push_undo();
-                    if op == Operator::Indent {
-                        indent_rows(ed, top.0, bot.0, levels);
-                    } else {
-                        outdent_rows(ed, top.0, bot.0, levels);
-                    }
-                    // Indent/outdent always act linewise regardless of the
-                    // originating charwise selection (`:h v_>` — columns are
-                    // ignored), so the dot-repeat extent is Line, not Char.
-                    record_visual_last_change(
-                        ed,
-                        op,
-                        VisualExtent::Line {
-                            lines: bot.0 - top.0 + 1,
-                        },
-                        register,
-                        levels,
-                    );
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::Reflow => {
-                    ed.push_undo();
-                    let anchor = vim(ed).visual_anchor;
-                    let cursor = ed.cursor();
-                    let (top, bot) = order(anchor, cursor);
-                    reflow_rows(ed, top.0, bot.0);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::ReflowKeepCursor => {
-                    let saved = ed.cursor();
-                    ed.push_undo();
-                    let anchor = vim(ed).visual_anchor;
-                    let cursor = ed.cursor();
-                    let (top, bot) = order(anchor, cursor);
-                    let (before, after, opts) = reflow_rows_keep_cursor(ed, top.0, bot.0);
-                    let (new_row, new_col) =
-                        reflow_keep_cursor(top.0, saved.0, saved.1, &before, &after, opts);
-                    buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                Operator::AutoIndent => {
-                    ed.push_undo();
-                    let anchor = vim(ed).visual_anchor;
-                    let cursor = ed.cursor();
-                    let (top, bot) = order(anchor, cursor);
-                    auto_indent_rows(ed, top.0, bot.0);
-                    vim_mut(ed).mode = Mode::Normal;
-                }
-                // Filter is dispatched through Editor::filter_range, not here.
-                Operator::Filter => {}
-                // Comment is dispatched through the app layer (engine_actions.rs), not here.
-                Operator::Comment => {}
-                Operator::Fold => unreachable!("Visual zf takes its own path"),
-            }
-        }
+        Mode::VisualLine => visual_line_operator(ed, op, levels, register),
+        Mode::Visual => visual_char_operator(ed, op, levels, register),
         Mode::VisualBlock => apply_block_operator(ed, op, levels),
-        _ => {}
+        Mode::Normal | Mode::Insert => {}
     }
+}
+
+fn visual_line_operator<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    levels: usize,
+    register: Option<char>,
+) {
+    let (cursor_row, cursor_col) = ed.cursor();
+    let anchor_row = vim(ed).visual_line_anchor;
+    let top = cursor_row.min(anchor_row);
+    let bot = cursor_row.max(anchor_row);
+    ed.set_yank_linewise(true);
+    // vim takes the Visual-line anchor at column 0, and the earlier of
+    // it and the cursor as the operator's start — the cursor the undo
+    // step saves and where a yank leaves it: `V>u` returns to
+    // (top, 0), `Vk>u` and `Vky` to the cursor. `gq` / `gw` keep the
+    // cursor.
+    let start_col = if cursor_row < anchor_row {
+        cursor_col
+    } else {
+        0
+    };
+    if !matches!(op, Operator::Reflow | Operator::ReflowKeepCursor) {
+        buf_set_cursor_rc(ed.buffer_mut(), top, start_col);
+    }
+    match op {
+        Operator::Yank => visual_line_yank(ed, top, bot),
+        Operator::Delete => visual_line_delete(ed, op, top, bot, register),
+        Operator::Change => visual_line_change(ed, op, top, bot, register),
+        Operator::Uppercase | Operator::Lowercase | Operator::ToggleCase | Operator::Rot13 => {
+            visual_line_case(ed, op, top, bot, start_col, register);
+        }
+        Operator::Indent | Operator::Outdent => {
+            visual_indent(ed, op, top, bot, levels, register);
+        }
+        Operator::Reflow => visual_reflow(ed, top, bot),
+        Operator::ReflowKeepCursor => visual_reflow_keep_cursor(ed, top, bot),
+        Operator::AutoIndent => visual_line_auto_indent(ed, top, bot),
+        // Filter is dispatched through Editor::filter_range, not here.
+        Operator::Filter => {}
+        // Comment is dispatched through the app layer (engine_actions.rs), not here.
+        Operator::Comment => {}
+        // Visual `zf` is handled inline in `handle_after_z`,
+        // never routed through this dispatcher.
+        Operator::Fold => unreachable!("Visual zf takes its own path"),
+    }
+}
+
+fn visual_line_yank<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: usize,
+    bot: usize,
+) {
+    let text = read_vim_range(ed, (top, 0), (bot, 0), RangeKind::Linewise);
+    if !text.is_empty() {
+        ed.record_yank_to_host(text.clone());
+        let target = vim_mut(ed).pending_register.take();
+        ed.record_yank(text, true, target);
+    }
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_line_delete<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top: usize,
+    bot: usize,
+    register: Option<char>,
+) {
+    ed.push_undo();
+    // Capture `total` (incl. ropey's phantom trailing row)
+    // before the cut so the phantom-row clamp below can decide
+    // where the cursor lands. Same reasoning as the `dd`
+    // (linewise.rs) and `run_operator_over_range` (op_motion.rs)
+    // delete paths — a linewise Visual delete reaching the true
+    // last row must not park the cursor on the phantom empty
+    // final line.
+    let total = buf_row_count(ed.buffer());
+    let deleted_through_last = bot + 1 >= total;
+    cut_vim_range(ed, (top, 0), (bot, 0), RangeKind::Linewise);
+    land_after_linewise_delete(ed, top, deleted_through_last);
+    record_visual_last_change(
+        ed,
+        op,
+        VisualExtent::Line {
+            lines: bot - top + 1,
+        },
+        register,
+        1,
+    );
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_line_change<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top: usize,
+    bot: usize,
+    register: Option<char>,
+) {
+    // Vim `Vc` / `Vjc`: same linewise-change semantics as
+    // `cc` — preserve first line's indent, enter insert.
+    // Record BEFORE entering insert: `AfterChange` patches
+    // `inserted` into this entry when the user hits Esc.
+    record_visual_last_change(
+        ed,
+        op,
+        VisualExtent::Line {
+            lines: bot - top + 1,
+        },
+        register,
+        1,
+    );
+    change_linewise_rows(ed, top, bot, ed.cursor().1);
+}
+
+fn visual_line_case<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top: usize,
+    bot: usize,
+    start_col: usize,
+    register: Option<char>,
+) {
+    apply_case_op_to_selection(ed, op, (top, 0), (bot, 0), RangeKind::Linewise);
+    // Back to the operator's start, which also becomes the
+    // `j` / `k` column: `VkU` lands where `Vk` left the
+    // cursor, pulled off Visual's one-past-the-end cell.
+    let last_col = buf_line_chars(ed.buffer(), top).saturating_sub(1);
+    ed.move_cursor(Move::Jump {
+        row: top,
+        col: start_col.min(last_col),
+    });
+    record_visual_last_change(
+        ed,
+        op,
+        VisualExtent::Line {
+            lines: bot - top + 1,
+        },
+        register,
+        1,
+    );
+}
+
+fn visual_line_auto_indent<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: usize,
+    bot: usize,
+) {
+    ed.push_undo();
+    auto_indent_rows(ed, top, bot);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_char_operator<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    levels: usize,
+    register: Option<char>,
+) {
+    ed.set_yank_linewise(false);
+    let anchor = vim(ed).visual_anchor;
+    let cursor = ed.cursor();
+    let (top, bot) = order(anchor, cursor);
+    // As in Visual-line: the selection's start is the operator's
+    // start, the cursor the undo step saves (`vll~u` returns to the
+    // first selected character). `gq` / `gw` keep the cursor.
+    if !matches!(op, Operator::Reflow | Operator::ReflowKeepCursor) {
+        buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
+    }
+    match op {
+        Operator::Yank => visual_char_yank(ed, top, bot),
+        Operator::Delete => visual_char_delete(ed, op, top, bot, register),
+        Operator::Change => visual_char_change(ed, op, top, bot, register),
+        Operator::Uppercase | Operator::Lowercase | Operator::ToggleCase | Operator::Rot13 => {
+            visual_char_case(ed, op, top, bot, register);
+        }
+        Operator::Indent | Operator::Outdent => {
+            visual_indent(ed, op, top.0, bot.0, levels, register);
+        }
+        Operator::Reflow => visual_reflow(ed, top.0, bot.0),
+        Operator::ReflowKeepCursor => visual_reflow_keep_cursor(ed, top.0, bot.0),
+        Operator::AutoIndent => visual_char_auto_indent(ed),
+        // Filter is dispatched through Editor::filter_range, not here.
+        Operator::Filter => {}
+        // Comment is dispatched through the app layer (engine_actions.rs), not here.
+        Operator::Comment => {}
+        Operator::Fold => unreachable!("Visual zf takes its own path"),
+    }
+}
+
+fn visual_char_yank<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top: (usize, usize),
+    bot: (usize, usize),
+) {
+    let (from, to, kind) = charwise_visual_range(ed, top, bot);
+    let text = read_vim_range(ed, from, to, kind);
+    if !text.is_empty() {
+        ed.record_yank_to_host(text.clone());
+        let target = vim_mut(ed).pending_register.take();
+        ed.record_yank(text, false, target);
+    }
+    buf_set_cursor_rc(ed.buffer_mut(), top.0, top.1);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_char_delete<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top: (usize, usize),
+    bot: (usize, usize),
+    register: Option<char>,
+) {
+    ed.push_undo();
+    let (from, to, kind) = charwise_visual_range(ed, top, bot);
+    cut_vim_range(ed, from, to, kind);
+    // A cut through the end of the line leaves the cursor past
+    // the new end; Normal mode puts it on the last character.
+    clamp_cursor_to_normal_mode(ed);
+    record_visual_last_change(ed, op, charwise_extent(top, bot), register, 1);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_char_change<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top: (usize, usize),
+    bot: (usize, usize),
+    register: Option<char>,
+) {
+    ed.push_undo();
+    // Record BEFORE entering insert: `AfterChange` patches
+    // `inserted` into this entry when the user hits Esc.
+    record_visual_last_change(ed, op, charwise_extent(top, bot), register, 1);
+    let (from, to, kind) = charwise_visual_range(ed, top, bot);
+    cut_vim_range(ed, from, to, kind);
+    begin_insert_noundo(ed, 1, InsertReason::AfterChange);
+}
+
+fn visual_char_case<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top: (usize, usize),
+    bot: (usize, usize),
+    register: Option<char>,
+) {
+    let (from, to, kind) = charwise_visual_range(ed, top, bot);
+    apply_case_op_to_selection(ed, op, from, to, kind);
+    record_visual_last_change(ed, op, charwise_extent(top, bot), register, 1);
+}
+
+fn visual_char_auto_indent<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_buffer::View, H>) {
+    ed.push_undo();
+    let anchor = vim(ed).visual_anchor;
+    let cursor = ed.cursor();
+    let (top, bot) = order(anchor, cursor);
+    auto_indent_rows(ed, top.0, bot.0);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_indent<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    op: Operator,
+    top_row: usize,
+    bot_row: usize,
+    levels: usize,
+    register: Option<char>,
+) {
+    ed.push_undo();
+    if op == Operator::Indent {
+        indent_rows(ed, top_row, bot_row, levels);
+    } else {
+        outdent_rows(ed, top_row, bot_row, levels);
+    }
+    // Indent/outdent always act linewise regardless of the
+    // originating charwise selection (`:h v_>` — columns are
+    // ignored), so the dot-repeat extent is Line, not Char.
+    record_visual_last_change(
+        ed,
+        op,
+        VisualExtent::Line {
+            lines: bot_row - top_row + 1,
+        },
+        register,
+        levels,
+    );
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_reflow<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top_row: usize,
+    bot_row: usize,
+) {
+    ed.push_undo();
+    reflow_rows(ed, top_row, bot_row);
+    vim_mut(ed).mode = Mode::Normal;
+}
+
+fn visual_reflow_keep_cursor<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+    top_row: usize,
+    bot_row: usize,
+) {
+    let saved = ed.cursor();
+    ed.push_undo();
+    let (before, after, opts) = reflow_rows_keep_cursor(ed, top_row, bot_row);
+    let (new_row, new_col) = reflow_keep_cursor(top_row, saved.0, saved.1, &before, &after, opts);
+    buf_set_cursor_rc(ed.buffer_mut(), new_row, new_col);
+    vim_mut(ed).mode = Mode::Normal;
 }
 /// B1: record `LastChange::VisualOp` for dot-repeat, unless this call is
 /// itself a replay (`.` must not overwrite the entry it's replaying).
