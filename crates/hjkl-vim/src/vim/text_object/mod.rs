@@ -3,12 +3,14 @@
 //! Split out of the monolithic `vim.rs` (#267 follow-up).
 
 mod bracket;
+mod ops;
 mod paragraph;
 mod quote;
 mod sentence;
 mod tag;
 
 pub use bracket::*;
+pub use ops::*;
 pub use paragraph::*;
 pub use quote::*;
 pub use sentence::*;

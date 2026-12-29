@@ -491,3 +491,17 @@ pub fn move_to_insert_start<H: hjkl_engine::types::Host>(ed: &mut Editor<hjkl_bu
         buf_set_cursor_rc(ed.buffer_mut(), row, line.chars().count());
     }
 }
+/// Clamp the buffer cursor to normal-mode valid position: col may not
+/// exceed `line.chars().count().saturating_sub(1)` (or 0 on an empty
+/// line). Vim applies this clamp on every return to Normal mode after an
+/// operator or Esc-from-insert.
+pub fn clamp_cursor_to_normal_mode<H: hjkl_engine::types::Host>(
+    ed: &mut Editor<hjkl_buffer::View, H>,
+) {
+    let (row, col) = ed.cursor();
+    let line_chars = buf_line_chars(ed.buffer(), row);
+    let max_col = line_chars.saturating_sub(1);
+    if col > max_col {
+        buf_set_cursor_rc(ed.buffer_mut(), row, max_col);
+    }
+}

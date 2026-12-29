@@ -263,7 +263,7 @@ pub struct Editor<
     ///
     /// Deliberately per-window, NOT shared via `Arc` (#279 slice 4
     /// investigation): it is transient scratch state saved/restored around a
-    /// single operator (see `visual_ops.rs`, `text_object_ops.rs`), not the
+    /// single operator (see `visual_ops.rs`, `case.rs`), not the
     /// source of truth for paste. The actual paste decision (`do_paste` in
     /// hjkl-vim/src/vim/paste.rs) reads `linewise` off the *selected
     /// register slot* — which already lives in the shared `registers` Arc

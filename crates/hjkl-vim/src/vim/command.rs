@@ -112,7 +112,7 @@ pub fn cut_vim_range<H: hjkl_engine::types::Host>(
 /// `g~`/`g?` and the visual `U`/`u`/`~`) transform text without recording
 /// anything (`:h gU`). The delete itself is load-bearing: the case-op
 /// re-insertion in
-/// [`apply_case_op_to_selection`](crate::vim::text_object_ops::apply_case_op_to_selection)
+/// [`apply_case_op_to_selection`](crate::vim::case::apply_case_op_to_selection)
 /// consumes the delete's inverse edit.
 pub(super) fn cut_vim_range_inner<H: hjkl_engine::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
@@ -494,6 +494,9 @@ pub fn build_indent(width: usize, expandtab: bool, tabstop: usize) -> String {
     let tabs = width / ts;
     let spaces = width % ts;
     format!("{}{}", "\t".repeat(tabs), " ".repeat(spaces))
+}
+pub fn order(a: (usize, usize), b: (usize, usize)) -> ((usize, usize), (usize, usize)) {
+    if a <= b { (a, b) } else { (b, a) }
 }
 #[cfg(test)]
 mod replace_char_tests {
