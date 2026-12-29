@@ -50,6 +50,7 @@ pub mod geom;
 pub mod listchars;
 mod motion;
 mod position;
+mod rope;
 pub mod search;
 mod selection;
 mod span;
