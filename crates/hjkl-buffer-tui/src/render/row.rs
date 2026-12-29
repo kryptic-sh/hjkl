@@ -32,6 +32,30 @@ pub(super) fn sanitize_control(ch: char) -> char {
     }
 }
 
+struct RowBlockBg {
+    block: Option<ratatui::style::Color>,
+    drop: Option<ratatui::style::Color>,
+}
+
+struct RowPaintContext<'a> {
+    area: Rect,
+    y: u16,
+    row_end_x: u16,
+    line: &'a str,
+    row_spans: &'a [hjkl_buffer::Span],
+    sel_range: hjkl_buffer::RowSpan,
+    search_ranges: &'a [(usize, usize)],
+    is_cursor_row: bool,
+    cursor_col: usize,
+    seg_start: usize,
+    seg_end: usize,
+    is_last_segment: bool,
+    conceals: &'a [&'a Conceal],
+    tab_width: usize,
+    trail_byte_start: usize,
+    block_bg: RowBlockBg,
+}
+
 impl<R: StyleResolver> BufferView<'_, R> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_row(
@@ -51,12 +75,11 @@ impl<R: StyleResolver> BufferView<'_, R> {
         conceals: &[&Conceal],
     ) {
         let y = area.y + screen_row;
-        let mut screen_x = area.x;
         let row_end_x = area.x + area.width;
 
         // Paint cursor-line bg across the whole row first so empty
         // trailing cells inherit the highlight (matches vim's
-        // cursorline). Selection / cursor cells overwrite below.
+        // cursorline). Selection / cursor cells overwrite during cell painting.
         if is_cursor_row && self.cursor_line_bg != Style::default() {
             for x in area.x..row_end_x {
                 if let Some(cell) = term_buf.cell_mut((x, y)) {
@@ -79,19 +102,48 @@ impl<R: StyleResolver> BufferView<'_, R> {
             line.len()
         };
 
-        let mut byte_offset: usize = 0;
-        let mut line_col: usize = 0;
         // Reused across every cell in this row so `resolve_span_style` refills
         // and sorts the SAME allocation instead of allocating a Vec per cell.
         let mut span_scratch: Vec<&hjkl_buffer::Span> = Vec::new();
+        let block_bg =
+            self.resolve_row_block_bg(row_spans, line.len(), is_cursor_row, &mut span_scratch);
 
+        let ctx = RowPaintContext {
+            area,
+            y,
+            row_end_x,
+            line,
+            row_spans,
+            sel_range,
+            search_ranges,
+            is_cursor_row,
+            cursor_col,
+            seg_start,
+            seg_end,
+            is_last_segment,
+            conceals,
+            tab_width,
+            trail_byte_start,
+            block_bg,
+        };
+        let screen_x = self.paint_row_cells(term_buf, &ctx, &mut span_scratch);
+        self.fill_row_rest(term_buf, &ctx, screen_x);
+    }
+
+    fn resolve_row_block_bg<'s>(
+        &self,
+        row_spans: &'s [hjkl_buffer::Span],
+        line_len: usize,
+        is_cursor_row: bool,
+        span_scratch: &mut Vec<&'s hjkl_buffer::Span>,
+    ) -> RowBlockBg {
         // The bg a block span paints across this row: a MULTI-ROW span
         // covering the row's end (a markdown fenced code block, a multi-line
         // string), which the span table marks by ending one byte past the
         // row's content — so resolving at `line.len()` finds exactly those.
         // `None` when this row is not inside one.
-        let block_bg = self
-            .resolve_span_style(row_spans, line.len(), &mut span_scratch, None)
+        let block = self
+            .resolve_span_style(row_spans, line_len, span_scratch, None)
             .and_then(|s| s.bg);
         // On the cursor row the cursorline owns the row, so that colour is
         // dropped from every span carrying it — including NARROW ones. A
@@ -100,39 +152,93 @@ impl<R: StyleResolver> BufferView<'_, R> {
         // three characters, so without this they keep painting the block tint
         // over the cursorline. A bg span in any OTHER colour — a hex-colour
         // swatch, a TODO marker — is untouched and still paints.
-        let drop_bg = if is_cursor_row && self.cursor_line_bg.bg.is_some() {
-            block_bg
+        let drop = if is_cursor_row && self.cursor_line_bg.bg.is_some() {
+            block
         } else {
             None
         };
-        let mut chars_iter = line.chars().enumerate();
+        RowBlockBg { block, drop }
+    }
+
+    fn resolve_base_cell_style<'s>(
+        &self,
+        ctx: &RowPaintContext<'s>,
+        byte_offset: usize,
+        span_scratch: &mut Vec<&'s hjkl_buffer::Span>,
+    ) -> Style {
+        let mut style = if ctx.is_cursor_row {
+            self.cursor_line_bg
+        } else {
+            self.background
+        };
+        if let Some(span_style) =
+            self.resolve_span_style(ctx.row_spans, byte_offset, span_scratch, ctx.block_bg.drop)
+        {
+            style = style.patch(span_style);
+        }
+        style
+    }
+
+    /// Resolve final style for this cell.
+    fn resolve_cell_style<'s>(
+        &self,
+        ctx: &RowPaintContext<'s>,
+        byte_offset: usize,
+        col_idx: usize,
+        span_scratch: &mut Vec<&'s hjkl_buffer::Span>,
+    ) -> Style {
+        let mut style = self.resolve_base_cell_style(ctx, byte_offset, span_scratch);
+        // Search bg first, then selection bg — so when a visual
+        // selection covers a search match, the selection wins
+        // (last patch overwrites the bg field).
+        if self.search_bg != Style::default()
+            && ctx
+                .search_ranges
+                .iter()
+                .any(|&(s, e)| col_idx >= s && col_idx < e)
+        {
+            style = style.patch(self.search_bg);
+        }
+        if let Some((lo, hi)) = ctx.sel_range
+            && col_idx >= lo
+            && col_idx <= hi
+        {
+            style = style.patch(self.selection_bg);
+        }
+        if ctx.is_cursor_row && col_idx == ctx.cursor_col {
+            style = style.patch(self.cursor_style);
+        }
+        style
+    }
+
+    fn paint_row_cells<'s>(
+        &self,
+        term_buf: &mut TermBuffer,
+        ctx: &RowPaintContext<'s>,
+        span_scratch: &mut Vec<&'s hjkl_buffer::Span>,
+    ) -> u16 {
+        let mut screen_x = ctx.area.x;
+        let mut byte_offset: usize = 0;
+        let mut line_col: usize = 0;
+        let mut chars_iter = ctx.line.chars().enumerate();
         while let Some((col_idx, ch)) = chars_iter.next() {
             let ch_byte_len = ch.len_utf8();
-            if col_idx >= seg_end {
+            if col_idx >= ctx.seg_end {
                 break;
             }
             // If a conceal starts at this byte, paint the replacement
             // text (using this cell's style) and skip the rest of the
             // concealed range. Cursor / selection / search highlights
             // still attribute to the original char positions.
-            if let Some(conc) = conceals.iter().find(|c| c.start_byte == byte_offset) {
-                if col_idx >= seg_start {
-                    let mut style = if is_cursor_row {
-                        self.cursor_line_bg
-                    } else {
-                        self.background
-                    };
-                    if let Some(span_style) =
-                        self.resolve_span_style(row_spans, byte_offset, &mut span_scratch, drop_bg)
-                    {
-                        style = style.patch(span_style);
-                    }
+            if let Some(conc) = ctx.conceals.iter().find(|c| c.start_byte == byte_offset) {
+                if col_idx >= ctx.seg_start {
+                    let style = self.resolve_base_cell_style(ctx, byte_offset, span_scratch);
                     for rch in conc.replacement.chars() {
                         let rwidth = rch.width().unwrap_or(1) as u16;
-                        if screen_x + rwidth > row_end_x {
+                        if screen_x + rwidth > ctx.row_end_x {
                             break;
                         }
-                        if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
+                        if let Some(cell) = term_buf.cell_mut((screen_x, ctx.y)) {
                             cell.set_char(rch);
                             cell.set_style(style);
                         }
@@ -158,110 +264,107 @@ impl<R: StyleResolver> BufferView<'_, R> {
             // segment), so a tab at line column 0 paints tab_width cells
             // and a tab at line column 3 paints 1 cell.
             let visible_width = if ch == '\t' {
-                tab_width - (line_col % tab_width)
+                ctx.tab_width - (line_col % ctx.tab_width)
             } else {
                 ch.width().unwrap_or(1)
             };
             // Skip chars to the left of the segment start (horizontal
             // scroll for `Wrap::None`, segment offset for wrap modes).
-            if col_idx < seg_start {
+            if col_idx < ctx.seg_start {
                 line_col += visible_width;
                 byte_offset += ch_byte_len;
                 continue;
             }
             // Stop when we run out of horizontal room.
             let width = visible_width as u16;
-            if screen_x + width > row_end_x {
+            if screen_x + width > ctx.row_end_x {
                 break;
             }
 
-            // Resolve final style for this cell.
-            let mut style = if is_cursor_row {
-                self.cursor_line_bg
-            } else {
-                self.background
-            };
-            if let Some(span_style) =
-                self.resolve_span_style(row_spans, byte_offset, &mut span_scratch, drop_bg)
-            {
-                style = style.patch(span_style);
-            }
-            // Search bg first, then selection bg — so when a visual
-            // selection covers a search match, the selection wins
-            // (last patch overwrites the bg field).
-            if self.search_bg != Style::default()
-                && search_ranges
-                    .iter()
-                    .any(|&(s, e)| col_idx >= s && col_idx < e)
-            {
-                style = style.patch(self.search_bg);
-            }
-            if let Some((lo, hi)) = sel_range
-                && col_idx >= lo
-                && col_idx <= hi
-            {
-                style = style.patch(self.selection_bg);
-            }
-            if is_cursor_row && col_idx == cursor_col {
-                style = style.patch(self.cursor_style);
-            }
-
-            if ch == '\t' {
-                // Paint tab expansion. When `:set list` is on, substitute
-                // the leading cell with `tab_lead` and fill cells with
-                // `tab_fill` (or spaces when tab_fill is None).
-                if let Some(lc) = self.listchars {
-                    // tab_lead occupies the first cell
-                    if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
-                        cell.set_char(lc.tab_lead);
-                        cell.set_style(style);
-                    }
-                    let fill_ch = lc.tab_fill.unwrap_or(' ');
-                    for k in 1..width {
-                        if let Some(cell) = term_buf.cell_mut((screen_x + k, y)) {
-                            cell.set_char(fill_ch);
-                            cell.set_style(style);
-                        }
-                    }
-                } else {
-                    // Default: paint tab as `visible_width` space cells carrying
-                    // the resolved style — tab/text bg/cursor-line bg all paint
-                    // through the expansion.
-                    for k in 0..width {
-                        if let Some(cell) = term_buf.cell_mut((screen_x + k, y)) {
-                            cell.set_char(' ');
-                            cell.set_style(style);
-                        }
-                    }
-                }
-            } else if let Some(lc) = self.listchars {
-                // Listchars substitutions for non-tab characters.
-                let display_ch = if ch == '\u{00a0}' {
-                    // Non-breaking space
-                    lc.nbsp.unwrap_or(ch)
-                } else if ch == ' ' {
-                    let is_trailing = byte_offset >= trail_byte_start;
-                    if is_trailing {
-                        lc.trail.or(lc.space).unwrap_or(ch)
-                    } else {
-                        lc.space.unwrap_or(ch)
-                    }
-                } else {
-                    ch
-                };
-                if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
-                    cell.set_char(sanitize_control(display_ch));
-                    cell.set_style(style);
-                }
-            } else if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
-                cell.set_char(sanitize_control(ch));
-                cell.set_style(style);
-            }
+            let style = self.resolve_cell_style(ctx, byte_offset, col_idx, span_scratch);
+            self.paint_cell(
+                term_buf,
+                (screen_x, ctx.y),
+                ch,
+                width,
+                style,
+                byte_offset >= ctx.trail_byte_start,
+            );
             screen_x += width;
             line_col += visible_width;
             byte_offset += ch_byte_len;
         }
+        screen_x
+    }
 
+    fn paint_cell(
+        &self,
+        term_buf: &mut TermBuffer,
+        pos: (u16, u16),
+        ch: char,
+        width: u16,
+        style: Style,
+        is_trailing: bool,
+    ) {
+        let (screen_x, y) = pos;
+        if ch == '\t' {
+            // Paint tab expansion. When `:set list` is on, substitute
+            // the leading cell with `tab_lead` and fill cells with
+            // `tab_fill` (or spaces when tab_fill is None).
+            if let Some(lc) = self.listchars {
+                // tab_lead occupies the first cell
+                if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
+                    cell.set_char(lc.tab_lead);
+                    cell.set_style(style);
+                }
+                let fill_ch = lc.tab_fill.unwrap_or(' ');
+                for k in 1..width {
+                    if let Some(cell) = term_buf.cell_mut((screen_x + k, y)) {
+                        cell.set_char(fill_ch);
+                        cell.set_style(style);
+                    }
+                }
+            } else {
+                // Default: paint tab as `visible_width` space cells carrying
+                // the resolved style — tab/text bg/cursor-line bg all paint
+                // through the expansion.
+                for k in 0..width {
+                    if let Some(cell) = term_buf.cell_mut((screen_x + k, y)) {
+                        cell.set_char(' ');
+                        cell.set_style(style);
+                    }
+                }
+            }
+        } else if let Some(lc) = self.listchars {
+            // Listchars substitutions for non-tab characters.
+            let display_ch = if ch == '\u{00a0}' {
+                // Non-breaking space
+                lc.nbsp.unwrap_or(ch)
+            } else if ch == ' ' {
+                if is_trailing {
+                    lc.trail.or(lc.space).unwrap_or(ch)
+                } else {
+                    lc.space.unwrap_or(ch)
+                }
+            } else {
+                ch
+            };
+            if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
+                cell.set_char(sanitize_control(display_ch));
+                cell.set_style(style);
+            }
+        } else if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
+            cell.set_char(sanitize_control(ch));
+            cell.set_style(style);
+        }
+    }
+
+    fn fill_row_rest(
+        &self,
+        term_buf: &mut TermBuffer,
+        ctx: &RowPaintContext<'_>,
+        mut screen_x: u16,
+    ) {
         // Block-bg fill: a block span tints the REST of the row, not just
         // its text. Span tables mark a MULTI-ROW span covering this row's end
         // by recording one byte past the row's content (see
@@ -270,14 +373,15 @@ impl<R: StyleResolver> BufferView<'_, R> {
         // contain that byte and does not fill. Without this a markdown code
         // block's tint stops at each line's last char (and skips blank lines
         // inside the block entirely) instead of reading as one block. Skipped
-        // on the cursor row, where the cursorline bg painted above owns it.
-        if drop_bg.is_none()
-            && screen_x < row_end_x
-            && let Some(bg) = block_bg
+        // on the cursor row, where the cursorline bg painted at the start of
+        // the row owns it.
+        if ctx.block_bg.drop.is_none()
+            && screen_x < ctx.row_end_x
+            && let Some(bg) = ctx.block_bg.block
         {
             let fill = Style::default().bg(bg);
-            for x in screen_x..row_end_x {
-                if let Some(cell) = term_buf.cell_mut((x, y)) {
+            for x in screen_x..ctx.row_end_x {
+                if let Some(cell) = term_buf.cell_mut((x, ctx.y)) {
                     cell.set_style(cell.style().patch(fill));
                 }
             }
@@ -285,11 +389,11 @@ impl<R: StyleResolver> BufferView<'_, R> {
 
         // When `:set list` is on and `eol` is configured, paint the EOL marker
         // immediately after the last character on the last segment.
-        if is_last_segment
+        if ctx.is_last_segment
             && let Some(lc) = self.listchars
             && let Some(eol_ch) = lc.eol
-            && screen_x < row_end_x
-            && let Some(cell) = term_buf.cell_mut((screen_x, y))
+            && screen_x < ctx.row_end_x
+            && let Some(cell) = term_buf.cell_mut((screen_x, ctx.y))
         {
             cell.set_char(eol_ch);
             cell.set_style(Style::default());
@@ -312,20 +416,20 @@ impl<R: StyleResolver> BufferView<'_, R> {
         //
         // Layered before the cursor-EOL placeholder so the terminal
         // cursor still wins visually.
-        if let Some((lo, hi)) = sel_range
-            && is_last_segment
-            && line.chars().count() <= seg_start
+        if let Some((lo, hi)) = ctx.sel_range
+            && ctx.is_last_segment
+            && ctx.line.chars().count() <= ctx.seg_start
         {
             let (start_col, end_col) = if hi == usize::MAX { (0, 0) } else { (lo, hi) };
             for col in start_col..=end_col {
                 // Compare in usize before casting: `col as u16` truncates for
                 // block selections on >64K-char columns, which would wrap
                 // `pad_x` back inside the row and defeat the bounds check.
-                if col >= area.width as usize {
+                if col >= ctx.area.width as usize {
                     break;
                 }
-                let pad_x = area.x + col as u16;
-                if let Some(cell) = term_buf.cell_mut((pad_x, y)) {
+                let pad_x = ctx.area.x + col as u16;
+                if let Some(cell) = term_buf.cell_mut((pad_x, ctx.y)) {
                     let prev = cell.style();
                     cell.set_char(' ');
                     cell.set_style(prev.patch(self.selection_bg));
@@ -337,10 +441,10 @@ impl<R: StyleResolver> BufferView<'_, R> {
         // paint a single REVERSED placeholder cell so it stays visible.
         // Only on the last segment of a wrapped row — earlier segments
         // can't host the past-end cursor.
-        if is_cursor_row
-            && is_last_segment
-            && cursor_col >= line.chars().count()
-            && cursor_col >= seg_start
+        if ctx.is_cursor_row
+            && ctx.is_last_segment
+            && ctx.cursor_col >= ctx.line.chars().count()
+            && ctx.cursor_col >= ctx.seg_start
         {
             // Compare in usize before casting: on a >64K-char line the u16
             // cast truncates, painting a phantom cursor cell mid-row (and
@@ -352,11 +456,10 @@ impl<R: StyleResolver> BufferView<'_, R> {
             // placeholder lands one cell past the painted text even when the
             // segment holds a wide char (a raw `cursor_col - seg_start`
             // counts the wide char once and paints over its second cell).
-            let tab_width = self.viewport.effective_tab_width();
-            let dx = hjkl_buffer::char_col_to_visual_col(line, cursor_col, tab_width)
-                - hjkl_buffer::char_col_to_visual_col(line, seg_start, tab_width);
-            if dx < area.width as usize
-                && let Some(cell) = term_buf.cell_mut((area.x + dx as u16, y))
+            let dx = hjkl_buffer::char_col_to_visual_col(ctx.line, ctx.cursor_col, ctx.tab_width)
+                - hjkl_buffer::char_col_to_visual_col(ctx.line, ctx.seg_start, ctx.tab_width);
+            if dx < ctx.area.width as usize
+                && let Some(cell) = term_buf.cell_mut((ctx.area.x + dx as u16, ctx.y))
             {
                 cell.set_char(' ');
                 cell.set_style(self.cursor_line_bg.patch(self.cursor_style));
