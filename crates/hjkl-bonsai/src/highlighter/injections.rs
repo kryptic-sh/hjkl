@@ -1,5 +1,6 @@
 //! Language injection query execution and child highlighter caching.
 
+use std::borrow::Cow;
 use std::collections::{
     HashMap,
     HashSet,
@@ -24,6 +25,7 @@ use super::spans::{
     HighlightSpan,
     sort_by_start_then_depth,
 };
+use crate::predicate::Source;
 use crate::runtime::Grammar;
 
 /// Index for `@injection.language` capture.
@@ -157,6 +159,172 @@ fn push_injection(injections: &mut Vec<(String, Range<usize>)>, name: String, ra
     }
 }
 
+/// Resolve the `(lang_idx, content_idx)` capture indices from `inj_query`.
+///
+/// `@injection.content` is required (the injection has to know WHICH bytes to
+/// recurse into). `@injection.language` is optional — many grammars (HTML's
+/// style/script, Markdown's html_block, etc.) use a pattern-level
+/// `(#set! injection.language "foo")` directive instead of a capture, in which
+/// case the language name is read from `Query::property_settings` per match.
+fn injection_capture_indices(inj_query: &Query) -> Option<(Option<u32>, u32)> {
+    let lang_idx = inj_query
+        .capture_names()
+        .iter()
+        .position(|n| *n == INJ_LANG_CAPTURE)
+        .map(|i| i as u32);
+    let content_idx = inj_query
+        .capture_names()
+        .iter()
+        .position(|n| *n == INJ_CONTENT_CAPTURE)? as u32;
+    Some((lang_idx, content_idx))
+}
+
+/// Extract `(language_name, content_range)` from a single injection query
+/// match, checking `@injection.language` capture first and falling back to a
+/// pattern-level `(#set! injection.language "foo")` directive.
+fn extract_injection_match(
+    inj_query: &Query,
+    m: &tree_sitter::QueryMatch<'_, '_>,
+    lang_idx: Option<u32>,
+    content_idx: u32,
+    src: &Source<'_>,
+) -> Option<(String, Range<usize>)> {
+    let source_len = src.len_bytes();
+    // Each match may have @injection.content + optional @injection.language
+    // captures, in any order. Alternatively (and commonly), the pattern uses a
+    // `(#set! injection.language "foo")` directive — picked up by the
+    // property_settings fallback below.
+    let mut lang_name: Option<String> = None;
+    let mut content_range: Option<Range<usize>> = None;
+
+    for cap in m.captures() {
+        if Some(cap.index) == lang_idx {
+            let s = cap.node.start_byte();
+            let e = cap.node.end_byte();
+            if s < e
+                && e <= source_len
+                && let Some(t) = src.text_slice(s, e)
+            {
+                // Language name is always short (≤ 64 bytes per spec); for
+                // ropes `text_slice` snaps in case a stale tree split a
+                // multi-byte char.
+                lang_name = Some(t.trim().to_string());
+            }
+        } else if cap.index == content_idx {
+            let s = cap.node.start_byte();
+            let e = cap.node.end_byte();
+            if s < e && e <= source_len {
+                content_range = Some(match src {
+                    Source::Bytes(_) => s..e,
+                    // Snap to char boundaries so the later `byte_slice`
+                    // of this range can't split a multi-byte char.
+                    Source::Rope(rope) => crate::rope_slice::safe_char_range(rope, s, e),
+                });
+            }
+        }
+    }
+
+    // Fallback: pattern-level `(#set! injection.language "foo")` directive.
+    // Tree-sitter exposes these via property_settings().
+    if lang_name.is_none() {
+        for prop in inj_query.property_settings(m.pattern_index) {
+            if prop.key.as_ref() == INJ_LANG_CAPTURE
+                && let Some(v) = prop.value.as_deref()
+            {
+                lang_name = Some(v.trim().to_string());
+                break;
+            }
+        }
+    }
+
+    Some((lang_name?, content_range?))
+}
+
+/// Walk `matches`, collecting validated `(language_name, byte_range)` pairs
+/// (optionally filtered to those intersecting `viewport`).
+fn collect_injection_matches<T, I>(
+    inj_query: &Query,
+    mut matches: tree_sitter::QueryMatches<'_, '_, '_, T, I>,
+    lang_idx: Option<u32>,
+    content_idx: u32,
+    src: &Source<'_>,
+    viewport: Option<&Range<usize>>,
+) -> Vec<(String, Range<usize>)>
+where
+    T: tree_sitter::TextProvider<I>,
+    I: AsRef<[u8]>,
+{
+    let mut injections: Vec<(String, Range<usize>)> = Vec::new();
+    while let Some(m) = matches.next() {
+        let Some((name, range)) = extract_injection_match(inj_query, m, lang_idx, content_idx, src)
+        else {
+            continue;
+        };
+        if let Some(vp) = viewport
+            && (range.start >= vp.end || range.end <= vp.start)
+        {
+            continue;
+        }
+        push_injection(&mut injections, name, range);
+    }
+    injections
+}
+
+/// Translate `spans` by `+offset`, optionally clipping to `clip_range`
+/// (dropping empty clipped spans), and append to `out`.
+fn push_child_spans(
+    out: &mut Vec<HighlightSpan>,
+    spans: &[HighlightSpan],
+    offset: usize,
+    clip_range: Option<&Range<usize>>,
+) {
+    for span in spans {
+        let abs_start = span.byte_range.start + offset;
+        let abs_end = span.byte_range.end + offset;
+        let range = match clip_range {
+            Some(clip) => {
+                // Clip to viewport.
+                let clipped_start = abs_start.max(clip.start);
+                let clipped_end = abs_end.min(clip.end);
+                if clipped_start >= clipped_end {
+                    continue;
+                }
+                clipped_start..clipped_end
+            }
+            None => abs_start..abs_end,
+        };
+        out.push(HighlightSpan {
+            byte_range: range,
+            capture: span.capture.clone(),
+            metadata: span.metadata.clone(),
+        });
+    }
+}
+
+/// Merge parent and child spans: keep parent spans that do NOT fall entirely
+/// within an injected range, append child spans, and sort by `(start, depth
+/// desc)`.
+fn merge_injection_spans(
+    parent_spans: Vec<HighlightSpan>,
+    child_spans: Vec<HighlightSpan>,
+    injected_ranges: &[Range<usize>],
+) -> Vec<HighlightSpan> {
+    // Merge: keep parent spans that do NOT fall entirely within an injected range.
+    // Spans that partially overlap are kept (rare edge case — see doc comment).
+    let mut merged: Vec<HighlightSpan> = parent_spans
+        .into_iter()
+        .filter(|span| {
+            !injected_ranges
+                .iter()
+                .any(|ir| span.byte_range.start >= ir.start && span.byte_range.end <= ir.end)
+        })
+        .collect();
+
+    merged.extend(child_spans);
+    sort_by_start_then_depth(&mut merged);
+    merged
+}
+
 impl Highlighter {
     /// Read accessor for this grammar's compiled `injections.scm` query, or
     /// `None` when the grammar ships none / it failed to compile.
@@ -206,169 +374,15 @@ impl Highlighter {
         }
 
         let parent_spans = self.highlight_range(source, 0..source.len());
-
-        let Some(inj_query) = self.compiled.injection_query.as_ref() else {
-            return parent_spans;
-        };
-
-        // Find the capture indices. `@injection.content` is required (the
-        // injection has to know WHICH bytes to recurse into). `@injection.language`
-        // is optional — many grammars (HTML's style/script, Markdown's html_block,
-        // etc.) use a pattern-level `(#set! injection.language "foo")` directive
-        // instead of a capture, in which case the language name is read from
-        // `Query::property_settings` per match below.
-        let lang_idx = inj_query
-            .capture_names()
-            .iter()
-            .position(|n| *n == INJ_LANG_CAPTURE)
-            .map(|i| i as u32);
-        let Some(content_idx) = inj_query
-            .capture_names()
-            .iter()
-            .position(|n| *n == INJ_CONTENT_CAPTURE)
-        else {
-            // No content capture at all — nothing to inject.
-            return parent_spans;
-        };
-        let content_idx = content_idx as u32;
-
-        let Some(tree) = self.tree.as_ref() else {
-            return parent_spans;
-        };
-
-        // Walk injection query matches, collecting (language_name, byte_range) pairs.
-        let mut injections: Vec<(String, Range<usize>)> = Vec::new();
-        {
-            let mut cursor = QueryCursor::new();
-            let mut matches = cursor.matches(inj_query, tree.root_node(), source);
-
-            while let Some(m) = matches.next() {
-                // Each match may have @injection.content + optional
-                // @injection.language captures, in any order. Alternatively
-                // (and commonly), the pattern uses a
-                // `(#set! injection.language "foo")` directive — picked up
-                // by the property_settings fallback below.
-                let mut lang_name: Option<String> = None;
-                let mut content_range: Option<Range<usize>> = None;
-
-                for cap in m.captures() {
-                    if Some(cap.index) == lang_idx {
-                        let s = cap.node.start_byte();
-                        let e = cap.node.end_byte();
-                        if s < e
-                            && e <= source.len()
-                            && let Ok(t) = std::str::from_utf8(&source[s..e])
-                        {
-                            lang_name = Some(t.trim().to_string());
-                        }
-                    } else if cap.index == content_idx {
-                        let s = cap.node.start_byte();
-                        let e = cap.node.end_byte();
-                        if s < e && e <= source.len() {
-                            content_range = Some(s..e);
-                        }
-                    }
-                }
-
-                // Fallback: pattern-level `(#set! injection.language "foo")`
-                // directive. Tree-sitter exposes these via property_settings().
-                if lang_name.is_none() {
-                    for prop in inj_query.property_settings(m.pattern_index) {
-                        if prop.key.as_ref() == INJ_LANG_CAPTURE
-                            && let Some(v) = prop.value.as_deref()
-                        {
-                            lang_name = Some(v.trim().to_string());
-                            break;
-                        }
-                    }
-                }
-
-                if let (Some(name), Some(range)) = (lang_name, content_range) {
-                    push_injection(&mut injections, name, range);
-                }
-            }
-        }
-
+        let src = Source::Bytes(source);
+        let injections = self.collect_injections(&src, None);
         if injections.is_empty() {
             return parent_spans;
         }
 
-        // Per-lang highlighter cache + per-content-hash span cache (one HTML
-        // doc with many `<style>` blocks shares the css Highlighter but each
-        // block has its own spans entry — no re-parse on scroll).
-        let cache_langs: HashSet<String> =
-            injections.iter().map(|(lang, _)| lang.clone()).collect();
-        let mut cache_hashes: HashSet<u64> = HashSet::with_capacity(injections.len());
-
-        let mut child_spans: Vec<HighlightSpan> = Vec::new();
-        let mut injected_ranges: Vec<Range<usize>> = Vec::new();
-
-        for (lang_name, content_range) in &injections {
-            let slice = &source[content_range.clone()];
-            let content_hash = hash_bytes(slice);
-            let offset = content_range.start;
-            cache_hashes.insert(content_hash);
-
-            // Span cache hit — skip parse + highlight entirely.
-            if let Some(cached) = self.child_cache.get_spans(lang_name, content_hash) {
-                for span in cached {
-                    child_spans.push(HighlightSpan {
-                        byte_range: (span.byte_range.start + offset)
-                            ..(span.byte_range.end + offset),
-                        capture: span.capture.clone(),
-                        metadata: span.metadata.clone(),
-                    });
-                }
-                injected_ranges.push(content_range.clone());
-                continue;
-            }
-
-            let spans = if let Some(cached) = self.child_cache.get_highlighter(lang_name) {
-                cached.highlighter.parse_initial(slice);
-                cached.source_hash = content_hash;
-                cached.highlighter.highlight_range(slice, 0..slice.len())
-            } else {
-                let Some(child_grammar) = resolve(lang_name) else {
-                    continue;
-                };
-                let Ok(mut new_hl) = Self::new(child_grammar) else {
-                    continue;
-                };
-                new_hl.parse_initial(slice);
-                let spans = new_hl.highlight_range(slice, 0..slice.len());
-                self.child_cache
-                    .insert_highlighter(lang_name.clone(), new_hl, content_hash);
-                spans
-            };
-
-            for span in &spans {
-                child_spans.push(HighlightSpan {
-                    byte_range: (span.byte_range.start + offset)..(span.byte_range.end + offset),
-                    capture: span.capture.clone(),
-                    metadata: span.metadata.clone(),
-                });
-            }
-            self.child_cache
-                .insert_spans(lang_name, content_hash, spans);
-            injected_ranges.push(content_range.clone());
-        }
-
-        self.child_cache.evict_stale(&cache_langs, &cache_hashes);
-
-        // Merge: keep parent spans that do NOT fall entirely within an injected range.
-        // Spans that partially overlap are kept (rare edge case — see doc comment).
-        let mut merged: Vec<HighlightSpan> = parent_spans
-            .into_iter()
-            .filter(|span| {
-                !injected_ranges
-                    .iter()
-                    .any(|ir| span.byte_range.start >= ir.start && span.byte_range.end <= ir.end)
-            })
-            .collect();
-
-        merged.extend(child_spans);
-        sort_by_start_then_depth(&mut merged);
-        merged
+        let (child_spans, injected_ranges) =
+            self.run_child_injections(&src, &injections, None, &mut resolve);
+        merge_injection_spans(parent_spans, child_spans, &injected_ranges)
     }
 
     /// Run the highlights query and injection-query walk scoped to
@@ -408,166 +422,16 @@ impl Highlighter {
         let parent_count = parent_spans.len();
         let t_inj = std::time::Instant::now();
 
-        let Some(inj_query) = self.compiled.injection_query.as_ref() else {
-            return parent_spans;
-        };
-
-        // `@injection.content` required; `@injection.language` optional
-        // (often supplied by `(#set! injection.language "foo")` directive).
-        // See the matching block in `highlight_with_injections` for full
-        // resolution policy notes.
-        let lang_idx = inj_query
-            .capture_names()
-            .iter()
-            .position(|n| *n == INJ_LANG_CAPTURE)
-            .map(|i| i as u32);
-        let Some(content_idx) = inj_query
-            .capture_names()
-            .iter()
-            .position(|n| *n == INJ_CONTENT_CAPTURE)
-        else {
-            return parent_spans;
-        };
-        let content_idx = content_idx as u32;
-
-        let Some(tree) = self.tree.as_ref() else {
-            return parent_spans;
-        };
-
-        // Walk injection matches restricted to the viewport byte range.
-        let mut injections: Vec<(String, Range<usize>)> = Vec::new();
-        {
-            let mut cursor = QueryCursor::new();
-            cursor.set_byte_range(byte_range.clone());
-            let mut matches = cursor.matches(inj_query, tree.root_node(), source);
-
-            while let Some(m) = matches.next() {
-                // Mirrors the full-buffer walker; see comments there for the
-                // injection.language resolution policy (capture form first,
-                // then `(#set! injection.language "foo")` pattern directive).
-                let mut lang_name: Option<String> = None;
-                let mut content_range: Option<Range<usize>> = None;
-
-                for cap in m.captures() {
-                    if Some(cap.index) == lang_idx {
-                        let s = cap.node.start_byte();
-                        let e = cap.node.end_byte();
-                        if s < e
-                            && e <= source.len()
-                            && let Ok(t) = std::str::from_utf8(&source[s..e])
-                        {
-                            lang_name = Some(t.trim().to_string());
-                        }
-                    } else if cap.index == content_idx {
-                        let s = cap.node.start_byte();
-                        let e = cap.node.end_byte();
-                        if s < e && e <= source.len() {
-                            content_range = Some(s..e);
-                        }
-                    }
-                }
-
-                if lang_name.is_none() {
-                    for prop in inj_query.property_settings(m.pattern_index) {
-                        if prop.key.as_ref() == INJ_LANG_CAPTURE
-                            && let Some(v) = prop.value.as_deref()
-                        {
-                            lang_name = Some(v.trim().to_string());
-                            break;
-                        }
-                    }
-                }
-
-                if let (Some(name), Some(range)) = (lang_name, content_range) {
-                    // Only include injections that intersect the viewport.
-                    if range.start >= byte_range.end || range.end <= byte_range.start {
-                        continue;
-                    }
-                    push_injection(&mut injections, name, range);
-                }
-            }
-        }
-
+        let src = Source::Bytes(source);
+        let injections = self.collect_injections(&src, Some(&byte_range));
         if injections.is_empty() {
             return parent_spans;
         }
 
-        // Per-lang highlighter cache + per-content-hash span cache.
-        let cache_langs: HashSet<String> =
-            injections.iter().map(|(lang, _)| lang.clone()).collect();
-        let mut cache_hashes: HashSet<u64> = HashSet::with_capacity(injections.len());
-
-        let mut child_spans: Vec<HighlightSpan> = Vec::new();
-        let mut injected_ranges: Vec<Range<usize>> = Vec::new();
-
-        for (lang_name, content_range) in &injections {
-            let slice = &source[content_range.clone()];
-            let content_hash = hash_bytes(slice);
-            let offset = content_range.start;
-            cache_hashes.insert(content_hash);
-
-            let cached_spans_opt: Option<Vec<HighlightSpan>> = self
-                .child_cache
-                .get_spans(lang_name, content_hash)
-                .map(<[HighlightSpan]>::to_vec);
-            let spans = if let Some(s) = cached_spans_opt {
-                s
-            } else if let Some(cached) = self.child_cache.get_highlighter(lang_name) {
-                cached.highlighter.parse_initial(slice);
-                cached.source_hash = content_hash;
-                let s = cached.highlighter.highlight_range(slice, 0..slice.len());
-                self.child_cache
-                    .insert_spans(lang_name, content_hash, s.clone());
-                s
-            } else {
-                let Some(child_grammar) = resolve(lang_name) else {
-                    continue;
-                };
-                let Ok(mut new_hl) = Self::new(child_grammar) else {
-                    continue;
-                };
-                new_hl.parse_initial(slice);
-                let s = new_hl.highlight_range(slice, 0..slice.len());
-                self.child_cache
-                    .insert_highlighter(lang_name.clone(), new_hl, content_hash);
-                self.child_cache
-                    .insert_spans(lang_name, content_hash, s.clone());
-                s
-            };
-
-            for span in spans {
-                let abs_start = span.byte_range.start + offset;
-                let abs_end = span.byte_range.end + offset;
-                // Clip to viewport.
-                let clipped_start = abs_start.max(byte_range.start);
-                let clipped_end = abs_end.min(byte_range.end);
-                if clipped_start >= clipped_end {
-                    continue;
-                }
-                child_spans.push(HighlightSpan {
-                    byte_range: clipped_start..clipped_end,
-                    capture: span.capture,
-                    metadata: span.metadata,
-                });
-            }
-            injected_ranges.push(content_range.clone());
-        }
-
-        self.child_cache.evict_stale(&cache_langs, &cache_hashes);
-
-        // Merge: keep parent spans not entirely inside an injected range.
-        let mut merged: Vec<HighlightSpan> = parent_spans
-            .into_iter()
-            .filter(|span| {
-                !injected_ranges
-                    .iter()
-                    .any(|ir| span.byte_range.start >= ir.start && span.byte_range.end <= ir.end)
-            })
-            .collect();
-
+        let (child_spans, injected_ranges) =
+            self.run_child_injections(&src, &injections, Some(&byte_range), &mut resolve);
         let child_count = child_spans.len();
-        merged.extend(child_spans);
-        sort_by_start_then_depth(&mut merged);
+        let merged = merge_injection_spans(parent_spans, child_spans, &injected_ranges);
         let inj_us = t_inj.elapsed().as_micros();
         tracing::debug!(
             target: "hjkl::profile",
@@ -603,182 +467,16 @@ impl Highlighter {
         let parent_count = parent_spans.len();
         let t_inj = std::time::Instant::now();
 
-        let Some(inj_query) = self.compiled.injection_query.as_ref() else {
-            return parent_spans;
-        };
-
-        let lang_idx = inj_query
-            .capture_names()
-            .iter()
-            .position(|n| *n == INJ_LANG_CAPTURE)
-            .map(|i| i as u32);
-        let Some(content_idx) = inj_query
-            .capture_names()
-            .iter()
-            .position(|n| *n == INJ_CONTENT_CAPTURE)
-        else {
-            return parent_spans;
-        };
-        let content_idx = content_idx as u32;
-
-        let Some(tree) = self.tree.as_ref() else {
-            return parent_spans;
-        };
-
-        let source_len = rope.len_bytes();
-
-        // Walk injection matches restricted to the viewport byte range.
-        // Tree-sitter needs source text to evaluate injection predicates;
-        // materialise the full rope as bytes only when injections exist and
-        // only once per call. For most files (no injections in viewport) we
-        // return parent_spans early without allocating.
-        let mut injections: Vec<(String, Range<usize>)> = Vec::new();
-        {
-            let mut cursor = QueryCursor::new();
-            cursor.set_byte_range(byte_range.clone());
-            let total_bytes = source_len;
-            let mut matches =
-                cursor.matches(inj_query, tree.root_node(), |node: tree_sitter::Node| {
-                    let s = node.start_byte();
-                    let e = node.end_byte().min(total_bytes);
-                    if s >= e {
-                        rope_node_chunks(rope, 0, 0)
-                    } else {
-                        rope_node_chunks(rope, s, e)
-                    }
-                });
-
-            while let Some(m) = matches.next() {
-                let mut lang_name: Option<String> = None;
-                let mut content_range: Option<Range<usize>> = None;
-
-                for cap in m.captures() {
-                    if Some(cap.index) == lang_idx {
-                        let s = cap.node.start_byte();
-                        let e = cap.node.end_byte();
-                        if s < e && e <= source_len {
-                            // Language name is always short (≤ 64 bytes per spec).
-                            // Snap in case a stale tree split a multi-byte char.
-                            let name = rope
-                                .byte_slice(crate::rope_slice::safe_char_range(rope, s, e))
-                                .to_string();
-                            let name = name.trim().to_string();
-                            lang_name = Some(name);
-                        }
-                    } else if cap.index == content_idx {
-                        let s = cap.node.start_byte();
-                        let e = cap.node.end_byte();
-                        if s < e && e <= source_len {
-                            // Snap to char boundaries so the later `byte_slice`
-                            // of this range can't split a multi-byte char.
-                            content_range = Some(crate::rope_slice::safe_char_range(rope, s, e));
-                        }
-                    }
-                }
-
-                if lang_name.is_none() {
-                    for prop in inj_query.property_settings(m.pattern_index) {
-                        if prop.key.as_ref() == INJ_LANG_CAPTURE
-                            && let Some(v) = prop.value.as_deref()
-                        {
-                            lang_name = Some(v.trim().to_string());
-                            break;
-                        }
-                    }
-                }
-
-                if let (Some(name), Some(range)) = (lang_name, content_range) {
-                    if range.start >= byte_range.end || range.end <= byte_range.start {
-                        continue;
-                    }
-                    push_injection(&mut injections, name, range);
-                }
-            }
-        }
-
+        let src = Source::Rope(rope);
+        let injections = self.collect_injections(&src, Some(&byte_range));
         if injections.is_empty() {
             return parent_spans;
         }
 
-        let cache_langs: HashSet<String> =
-            injections.iter().map(|(lang, _)| lang.clone()).collect();
-        let mut cache_hashes: HashSet<u64> = HashSet::with_capacity(injections.len());
-
-        let mut child_spans: Vec<HighlightSpan> = Vec::new();
-        let mut injected_ranges: Vec<Range<usize>> = Vec::new();
-
-        for (lang_name, content_range) in &injections {
-            // Materialise the injection slice. Injections are small (≤ one
-            // function body), so per-injection Vec<u8> is cheap.
-            let slice: Vec<u8> = rope
-                .byte_slice(content_range.clone())
-                .chunks()
-                .flat_map(|c| c.as_bytes().iter().copied())
-                .collect();
-            let content_hash = hash_bytes(&slice);
-            let offset = content_range.start;
-            cache_hashes.insert(content_hash);
-
-            let cached_spans_opt: Option<Vec<HighlightSpan>> = self
-                .child_cache
-                .get_spans(lang_name, content_hash)
-                .map(<[HighlightSpan]>::to_vec);
-            let spans = if let Some(s) = cached_spans_opt {
-                s
-            } else if let Some(cached) = self.child_cache.get_highlighter(lang_name) {
-                cached.highlighter.parse_initial(&slice);
-                cached.source_hash = content_hash;
-                let s = cached.highlighter.highlight_range(&slice, 0..slice.len());
-                self.child_cache
-                    .insert_spans(lang_name, content_hash, s.clone());
-                s
-            } else {
-                let Some(child_grammar) = resolve(lang_name) else {
-                    continue;
-                };
-                let Ok(mut new_hl) = Self::new(child_grammar) else {
-                    continue;
-                };
-                new_hl.parse_initial(&slice);
-                let s = new_hl.highlight_range(&slice, 0..slice.len());
-                self.child_cache
-                    .insert_highlighter(lang_name.clone(), new_hl, content_hash);
-                self.child_cache
-                    .insert_spans(lang_name, content_hash, s.clone());
-                s
-            };
-
-            for span in spans {
-                let abs_start = span.byte_range.start + offset;
-                let abs_end = span.byte_range.end + offset;
-                let clipped_start = abs_start.max(byte_range.start);
-                let clipped_end = abs_end.min(byte_range.end);
-                if clipped_start >= clipped_end {
-                    continue;
-                }
-                child_spans.push(HighlightSpan {
-                    byte_range: clipped_start..clipped_end,
-                    capture: span.capture,
-                    metadata: span.metadata,
-                });
-            }
-            injected_ranges.push(content_range.clone());
-        }
-
-        self.child_cache.evict_stale(&cache_langs, &cache_hashes);
-
-        let mut merged: Vec<HighlightSpan> = parent_spans
-            .into_iter()
-            .filter(|span| {
-                !injected_ranges
-                    .iter()
-                    .any(|ir| span.byte_range.start >= ir.start && span.byte_range.end <= ir.end)
-            })
-            .collect();
-
+        let (child_spans, injected_ranges) =
+            self.run_child_injections(&src, &injections, Some(&byte_range), &mut resolve);
         let child_count = child_spans.len();
-        merged.extend(child_spans);
-        sort_by_start_then_depth(&mut merged);
+        let merged = merge_injection_spans(parent_spans, child_spans, &injected_ranges);
         let inj_us = t_inj.elapsed().as_micros();
         tracing::debug!(
             target: "hjkl::profile",
@@ -790,6 +488,141 @@ impl Highlighter {
             "highlight_range_with_injections_rope"
         );
         merged
+    }
+
+    /// Walk `injections.scm` over `src` (optionally scoped to `viewport`)
+    /// and return validated `(language_name, byte_range)` pairs.
+    fn collect_injections(
+        &self,
+        src: &Source<'_>,
+        viewport: Option<&Range<usize>>,
+    ) -> Vec<(String, Range<usize>)> {
+        let Some(inj_query) = self.compiled.injection_query.as_ref() else {
+            return Vec::new();
+        };
+        let Some((lang_idx, content_idx)) = injection_capture_indices(inj_query) else {
+            // No content capture at all — nothing to inject.
+            return Vec::new();
+        };
+        let Some(tree) = self.tree.as_ref() else {
+            return Vec::new();
+        };
+
+        let mut cursor = QueryCursor::new();
+        if let Some(vp) = viewport {
+            cursor.set_byte_range(vp.clone());
+        }
+
+        match src {
+            Source::Bytes(source) => {
+                let matches = cursor.matches(inj_query, tree.root_node(), *source);
+                collect_injection_matches(inj_query, matches, lang_idx, content_idx, src, viewport)
+            }
+            Source::Rope(rope) => {
+                // Tree-sitter needs source text to evaluate injection
+                // predicates; for files with no injections in viewport the
+                // caller returns parent_spans without materialising full
+                // slices.
+                let total_bytes = rope.len_bytes();
+                let matches =
+                    cursor.matches(inj_query, tree.root_node(), |node: tree_sitter::Node| {
+                        let s = node.start_byte();
+                        let e = node.end_byte().min(total_bytes);
+                        if s >= e {
+                            rope_node_chunks(rope, 0, 0)
+                        } else {
+                            rope_node_chunks(rope, s, e)
+                        }
+                    });
+                collect_injection_matches(inj_query, matches, lang_idx, content_idx, src, viewport)
+            }
+        }
+    }
+
+    /// Highlight each collected injection, updating `child_cache` and pruning
+    /// stale entries afterwards. Returns `(child_spans, injected_ranges)`.
+    fn run_child_injections<F>(
+        &mut self,
+        src: &Source<'_>,
+        injections: &[(String, Range<usize>)],
+        clip_range: Option<&Range<usize>>,
+        resolve: &mut F,
+    ) -> (Vec<HighlightSpan>, Vec<Range<usize>>)
+    where
+        F: FnMut(&str) -> Option<Arc<Grammar>>,
+    {
+        // Per-lang highlighter cache + per-content-hash span cache (one HTML
+        // doc with many `<style>` blocks shares the css Highlighter but each
+        // block has its own spans entry — no re-parse on scroll).
+        let cache_langs: HashSet<String> =
+            injections.iter().map(|(lang, _)| lang.clone()).collect();
+        let mut cache_hashes: HashSet<u64> = HashSet::with_capacity(injections.len());
+
+        let mut child_spans: Vec<HighlightSpan> = Vec::new();
+        let mut injected_ranges: Vec<Range<usize>> = Vec::new();
+
+        for (lang_name, content_range) in injections {
+            let slice: Cow<'_, [u8]> = match src {
+                Source::Bytes(source) => Cow::Borrowed(&source[content_range.clone()]),
+                // Materialise the injection slice. Injections are small (≤ one
+                // function body), so per-injection Vec<u8> is cheap.
+                Source::Rope(rope) => Cow::Owned(
+                    rope.byte_slice(content_range.clone())
+                        .chunks()
+                        .flat_map(|c| c.as_bytes().iter().copied())
+                        .collect(),
+                ),
+            };
+            let content_hash = hash_bytes(&slice);
+            cache_hashes.insert(content_hash);
+
+            if let Some(spans) =
+                self.resolve_injection_spans(lang_name, &slice, content_hash, resolve)
+            {
+                push_child_spans(&mut child_spans, spans, content_range.start, clip_range);
+                injected_ranges.push(content_range.clone());
+            }
+        }
+
+        self.child_cache.evict_stale(&cache_langs, &cache_hashes);
+        (child_spans, injected_ranges)
+    }
+
+    /// Return cached spans for `(lang_name, content_hash)` or compute, cache,
+    /// and return them via a cached/newly-resolved child highlighter. Returns
+    /// `None` if no grammar could be resolved or constructed.
+    fn resolve_injection_spans<F>(
+        &mut self,
+        lang_name: &str,
+        slice: &[u8],
+        content_hash: u64,
+        resolve: &mut F,
+    ) -> Option<&[HighlightSpan]>
+    where
+        F: FnMut(&str) -> Option<Arc<Grammar>>,
+    {
+        if self
+            .child_cache
+            .get_spans(lang_name, content_hash)
+            .is_none()
+        {
+            let spans = if let Some(cached) = self.child_cache.get_highlighter(lang_name) {
+                cached.highlighter.parse_initial(slice);
+                cached.source_hash = content_hash;
+                cached.highlighter.highlight_range(slice, 0..slice.len())
+            } else {
+                let child_grammar = resolve(lang_name)?;
+                let mut new_hl = Self::new(child_grammar).ok()?;
+                new_hl.parse_initial(slice);
+                let spans = new_hl.highlight_range(slice, 0..slice.len());
+                self.child_cache
+                    .insert_highlighter(lang_name.to_string(), new_hl, content_hash);
+                spans
+            };
+            self.child_cache
+                .insert_spans(lang_name, content_hash, spans);
+        }
+        self.child_cache.get_spans(lang_name, content_hash)
     }
 }
 

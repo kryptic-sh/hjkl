@@ -39,6 +39,15 @@ fn warn_unknown_predicate_once(name: &str) {
     }
 }
 
+fn predicate_args<'a>(raw: &'a [QueryPredicateArg]) -> Vec<PredicateArg<'a>> {
+    raw.iter()
+        .map(|a| match a {
+            QueryPredicateArg::Capture(idx) => PredicateArg::Capture(*idx),
+            QueryPredicateArg::String(s) => PredicateArg::Str(s.as_ref()),
+        })
+        .collect()
+}
+
 impl Highlighter {
     /// Run the highlights query against the retained tree, scoped to
     /// `byte_range`. Returns spans whose byte range overlaps `byte_range`,
@@ -59,177 +68,8 @@ impl Highlighter {
 
         let mut cursor = QueryCursor::new();
         cursor.set_byte_range(byte_range);
-        let mut matches = cursor.matches(&self.compiled.query, tree.root_node(), source);
-
-        let registry = &self.registry;
-        let capture_names = &self.compiled.capture_names;
-        let pre_extracted = &self.compiled.pre_extracted;
-
-        let mut spans: Vec<HighlightSpan> = Vec::new();
-        let pattern_info = &self.compiled.pattern_info;
-        while let Some(m) = matches.next() {
-            let pattern_idx = m.pattern_index;
-            let info = pattern_info.get(pattern_idx).copied().unwrap_or_default();
-
-            // Build the (capture_idx, node) pairs used by MatchContext —
-            // only when the pattern actually invokes predicates or
-            // directives that need them. For most highlight-only patterns
-            // (Rust ~95% of matches) this branch is skipped entirely.
-            let cap_pairs: Vec<(u32, tree_sitter::Node<'_>)> = if info.needs_cap_pairs() {
-                m.captures().iter().map(|c| (c.index, c.node)).collect()
-            } else {
-                Vec::new()
-            };
-
-            if info.has_predicate {
-                let mut skip_match = false;
-                for pred in self.compiled.query.general_predicates(pattern_idx) {
-                    let op = pred.operator.as_ref();
-                    if !op.ends_with('?') {
-                        continue;
-                    }
-                    let args: Vec<PredicateArg<'_>> = pred
-                        .args
-                        .iter()
-                        .map(|a| match a {
-                            QueryPredicateArg::Capture(idx) => PredicateArg::Capture(*idx),
-                            QueryPredicateArg::String(s) => PredicateArg::Str(s.as_ref()),
-                        })
-                        .collect();
-                    let ctx = MatchContext {
-                        pattern_index: pattern_idx,
-                        captures: &cap_pairs,
-                        source,
-                        src: None,
-                        args: &args,
-                        capture_names,
-                    };
-                    match registry.get_predicate(op) {
-                        Some(p) => {
-                            if !p.eval(&ctx) {
-                                skip_match = true;
-                                break;
-                            }
-                        }
-                        None => warn_unknown_predicate_once(op),
-                    }
-                }
-                if skip_match {
-                    continue;
-                }
-            }
-
-            // Build MatchMetadata only if any source actually contributes.
-            let meta = if info.needs_meta() {
-                let mut meta = MatchMetadata::default();
-                if info.has_property_setting {
-                    for prop in self.compiled.query.property_settings(pattern_idx) {
-                        let key = prop.key.as_ref();
-                        let val = prop.value.as_deref();
-                        let value = match val {
-                            Some(v) => MetaValue::Str(v.to_string()),
-                            None => MetaValue::Bool(true),
-                        };
-                        if let Some(cap_id) = prop.capture_id {
-                            meta.capture_mut(cap_id as u32)
-                                .insert(key.to_string(), value);
-                        } else {
-                            meta.pattern.insert(key.to_string(), value);
-                        }
-                    }
-                }
-                if info.has_directive {
-                    for pred in self.compiled.query.general_predicates(pattern_idx) {
-                        let op = pred.operator.as_ref();
-                        if !op.ends_with('!') {
-                            continue;
-                        }
-                        let args: Vec<PredicateArg<'_>> = pred
-                            .args
-                            .iter()
-                            .map(|a| match a {
-                                QueryPredicateArg::Capture(idx) => PredicateArg::Capture(*idx),
-                                QueryPredicateArg::String(s) => PredicateArg::Str(s.as_ref()),
-                            })
-                            .collect();
-                        let ctx = MatchContext {
-                            pattern_index: pattern_idx,
-                            captures: &cap_pairs,
-                            source,
-                            src: None,
-                            args: &args,
-                            capture_names,
-                        };
-                        if let Some(d) = registry.get_directive(op) {
-                            d.apply(&ctx, &mut meta);
-                        } else {
-                            warn_unknown_predicate_once(op);
-                        }
-                    }
-                }
-                if info.has_pre_extracted {
-                    for pe in pre_extracted
-                        .iter()
-                        .filter(|d| d.pattern_index == pattern_idx)
-                    {
-                        let cap_idx = self.compiled.capture_index.get(&pe.capture_name).copied();
-                        if let Some(cap_idx) = cap_idx {
-                            let value = match &pe.value {
-                                Some(v) => MetaValue::Str(v.clone()),
-                                None => MetaValue::Bool(true),
-                            };
-                            meta.capture_mut(cap_idx).insert(pe.key.clone(), value);
-                        }
-                    }
-                }
-                Some(meta)
-            } else {
-                None
-            };
-
-            // Emit spans for each capture in the match.
-            for capture in m.captures() {
-                let node = capture.node;
-                let start = node.start_byte();
-                let end = node.end_byte();
-                if start >= end || end > source.len() {
-                    continue;
-                }
-                let capture_name = capture_names[capture.index as usize].clone();
-
-                // Skip the HashMap clone for the common no-meta path
-                // (HashMap::new() is alloc-free at zero capacity, so the
-                // resulting empty map stays cheap).
-                let span_meta: HashMap<String, MetaValue> = match meta.as_ref() {
-                    Some(meta)
-                        if !meta.pattern.is_empty()
-                            || meta.per_capture.contains_key(&capture.index) =>
-                    {
-                        let mut m = meta.pattern.clone();
-                        if let Some(cap_meta) = meta.per_capture.get(&capture.index) {
-                            for (k, v) in cap_meta {
-                                m.insert(k.clone(), v.clone());
-                            }
-                        }
-                        m
-                    }
-                    _ => HashMap::new(),
-                };
-
-                spans.push(HighlightSpan {
-                    byte_range: start..end,
-                    capture: capture_name,
-                    metadata: if span_meta.is_empty() {
-                        None
-                    } else {
-                        Some(Box::new(span_meta))
-                    },
-                });
-            }
-        }
-
-        sort_by_start_then_depth(&mut spans);
-        spans
+        let matches = cursor.matches(&self.compiled.query, tree.root_node(), source);
+        self.collect_query_spans(matches, source, None, source.len())
     }
 
     /// Parse `source` and run the highlights query, returning all
@@ -265,7 +105,6 @@ impl Highlighter {
         };
 
         let source_len = rope.len_bytes();
-        let total_bytes = source_len;
         let mut cursor = QueryCursor::new();
         cursor.set_byte_range(byte_range);
 
@@ -274,12 +113,12 @@ impl Highlighter {
         // `rope_node_chunks` materialises only the node's byte range — no
         // full-document copy.
         let src = Source::Rope(rope);
-        let mut matches = cursor.matches(
+        let matches = cursor.matches(
             &self.compiled.query,
             tree.root_node(),
             |node: tree_sitter::Node| {
                 let s = node.start_byte();
-                let e = node.end_byte().min(total_bytes);
+                let e = node.end_byte().min(source_len);
                 if s >= e {
                     rope_node_chunks(rope, 0, 0)
                 } else {
@@ -287,168 +126,206 @@ impl Highlighter {
                 }
             },
         );
+        self.collect_query_spans(matches, b"", Some(&src), source_len)
+    }
 
-        let registry = &self.registry;
-        let capture_names = &self.compiled.capture_names;
-        let pre_extracted = &self.compiled.pre_extracted;
+    /// Walk `matches`, evaluate predicates, collect directive metadata, emit
+    /// spans, and sort them by `(start, depth desc)`.
+    fn collect_query_spans<T, I>(
+        &self,
+        mut matches: tree_sitter::QueryMatches<'_, '_, '_, T, I>,
+        source: &[u8],
+        src: Option<&Source<'_>>,
+        source_len: usize,
+    ) -> Vec<HighlightSpan>
+    where
+        T: tree_sitter::TextProvider<I>,
+        I: AsRef<[u8]>,
+    {
         let pattern_info = &self.compiled.pattern_info;
-
         let mut spans: Vec<HighlightSpan> = Vec::new();
 
         while let Some(m) = matches.next() {
             let pattern_idx = m.pattern_index;
             let info = pattern_info.get(pattern_idx).copied().unwrap_or_default();
 
+            // Build the (capture_idx, node) pairs used by MatchContext —
+            // only when the pattern actually invokes predicates or
+            // directives that need them. For most highlight-only patterns
+            // (Rust ~95% of matches) this branch is skipped entirely.
             let cap_pairs: Vec<(u32, tree_sitter::Node<'_>)> = if info.needs_cap_pairs() {
                 m.captures().iter().map(|c| (c.index, c.node)).collect()
             } else {
                 Vec::new()
             };
 
-            if info.has_predicate {
-                let mut skip_match = false;
-                for pred in self.compiled.query.general_predicates(pattern_idx) {
-                    let op = pred.operator.as_ref();
-                    if !op.ends_with('?') {
-                        continue;
-                    }
-                    let args: Vec<PredicateArg<'_>> = pred
-                        .args
-                        .iter()
-                        .map(|a| match a {
-                            QueryPredicateArg::Capture(idx) => PredicateArg::Capture(*idx),
-                            QueryPredicateArg::String(s) => PredicateArg::Str(s.as_ref()),
-                        })
-                        .collect();
-                    let ctx = MatchContext {
-                        pattern_index: pattern_idx,
-                        captures: &cap_pairs,
-                        source: b"",
-                        src: Some(&src),
-                        args: &args,
-                        capture_names,
-                    };
-                    match registry.get_predicate(op) {
-                        Some(p) => {
-                            if !p.eval(&ctx) {
-                                skip_match = true;
-                                break;
-                            }
-                        }
-                        None => warn_unknown_predicate_once(op),
-                    }
-                }
-                if skip_match {
-                    continue;
-                }
+            if info.has_predicate
+                && !self.eval_match_predicates(pattern_idx, &cap_pairs, source, src)
+            {
+                continue;
             }
 
-            let meta = if info.needs_meta() {
-                let mut meta = MatchMetadata::default();
-                if info.has_property_setting {
-                    for prop in self.compiled.query.property_settings(pattern_idx) {
-                        let key = prop.key.as_ref();
-                        let val = prop.value.as_deref();
-                        let value = match val {
-                            Some(v) => MetaValue::Str(v.to_string()),
-                            None => MetaValue::Bool(true),
-                        };
-                        if let Some(cap_id) = prop.capture_id {
-                            meta.capture_mut(cap_id as u32)
-                                .insert(key.to_string(), value);
-                        } else {
-                            meta.pattern.insert(key.to_string(), value);
-                        }
-                    }
-                }
-                if info.has_directive {
-                    for pred in self.compiled.query.general_predicates(pattern_idx) {
-                        let op = pred.operator.as_ref();
-                        if !op.ends_with('!') {
-                            continue;
-                        }
-                        let args: Vec<PredicateArg<'_>> = pred
-                            .args
-                            .iter()
-                            .map(|a| match a {
-                                QueryPredicateArg::Capture(idx) => PredicateArg::Capture(*idx),
-                                QueryPredicateArg::String(s) => PredicateArg::Str(s.as_ref()),
-                            })
-                            .collect();
-                        let ctx = MatchContext {
-                            pattern_index: pattern_idx,
-                            captures: &cap_pairs,
-                            source: b"",
-                            src: Some(&src),
-                            args: &args,
-                            capture_names,
-                        };
-                        if let Some(d) = registry.get_directive(op) {
-                            d.apply(&ctx, &mut meta);
-                        } else {
-                            warn_unknown_predicate_once(op);
-                        }
-                    }
-                }
-                if info.has_pre_extracted {
-                    for pe in pre_extracted
-                        .iter()
-                        .filter(|d| d.pattern_index == pattern_idx)
-                    {
-                        let cap_idx = self.compiled.capture_index.get(&pe.capture_name).copied();
-                        if let Some(cap_idx) = cap_idx {
-                            let value = match &pe.value {
-                                Some(v) => MetaValue::Str(v.clone()),
-                                None => MetaValue::Bool(true),
-                            };
-                            meta.capture_mut(cap_idx).insert(pe.key.clone(), value);
-                        }
-                    }
-                }
-                Some(meta)
-            } else {
-                None
-            };
-
-            for capture in m.captures() {
-                let node = capture.node;
-                let start = node.start_byte();
-                let end = node.end_byte();
-                if start >= end || end > source_len {
-                    continue;
-                }
-                let capture_name = capture_names[capture.index as usize].clone();
-
-                let span_meta: HashMap<String, MetaValue> = match meta.as_ref() {
-                    Some(meta)
-                        if !meta.pattern.is_empty()
-                            || meta.per_capture.contains_key(&capture.index) =>
-                    {
-                        let mut m = meta.pattern.clone();
-                        if let Some(cap_meta) = meta.per_capture.get(&capture.index) {
-                            for (k, v) in cap_meta {
-                                m.insert(k.clone(), v.clone());
-                            }
-                        }
-                        m
-                    }
-                    _ => HashMap::new(),
-                };
-
-                spans.push(HighlightSpan {
-                    byte_range: start..end,
-                    capture: capture_name,
-                    metadata: if span_meta.is_empty() {
-                        None
-                    } else {
-                        Some(Box::new(span_meta))
-                    },
-                });
-            }
+            let meta = self.collect_match_metadata(pattern_idx, info, &cap_pairs, source, src);
+            self.push_match_spans(m, meta.as_ref(), source_len, &mut spans);
         }
 
         sort_by_start_then_depth(&mut spans);
         spans
+    }
+
+    /// Evaluate all `?`-suffixed predicates on `pattern_idx`. Returns `false`
+    /// if any registered predicate vetoes the match.
+    fn eval_match_predicates(
+        &self,
+        pattern_idx: usize,
+        cap_pairs: &[(u32, tree_sitter::Node<'_>)],
+        source: &[u8],
+        src: Option<&Source<'_>>,
+    ) -> bool {
+        let capture_names = &self.compiled.capture_names;
+        for pred in self.compiled.query.general_predicates(pattern_idx) {
+            let op = pred.operator.as_ref();
+            if !op.ends_with('?') {
+                continue;
+            }
+            let args = predicate_args(&pred.args);
+            let ctx = MatchContext {
+                pattern_index: pattern_idx,
+                captures: cap_pairs,
+                source,
+                src,
+                args: &args,
+                capture_names,
+            };
+            match self.registry.get_predicate(op) {
+                Some(p) => {
+                    if !p.eval(&ctx) {
+                        return false;
+                    }
+                }
+                None => warn_unknown_predicate_once(op),
+            }
+        }
+        true
+    }
+
+    /// Build `MatchMetadata` only if any metadata source contributes.
+    fn collect_match_metadata(
+        &self,
+        pattern_idx: usize,
+        info: super::compile::PatternInfo,
+        cap_pairs: &[(u32, tree_sitter::Node<'_>)],
+        source: &[u8],
+        src: Option<&Source<'_>>,
+    ) -> Option<MatchMetadata> {
+        if !info.needs_meta() {
+            return None;
+        }
+        let capture_names = &self.compiled.capture_names;
+        let mut meta = MatchMetadata::default();
+        if info.has_property_setting {
+            for prop in self.compiled.query.property_settings(pattern_idx) {
+                let key = prop.key.as_ref();
+                let value = match prop.value.as_deref() {
+                    Some(v) => MetaValue::Str(v.to_string()),
+                    None => MetaValue::Bool(true),
+                };
+                if let Some(cap_id) = prop.capture_id {
+                    meta.capture_mut(cap_id as u32)
+                        .insert(key.to_string(), value);
+                } else {
+                    meta.pattern.insert(key.to_string(), value);
+                }
+            }
+        }
+        if info.has_directive {
+            for pred in self.compiled.query.general_predicates(pattern_idx) {
+                let op = pred.operator.as_ref();
+                if !op.ends_with('!') {
+                    continue;
+                }
+                let args = predicate_args(&pred.args);
+                let ctx = MatchContext {
+                    pattern_index: pattern_idx,
+                    captures: cap_pairs,
+                    source,
+                    src,
+                    args: &args,
+                    capture_names,
+                };
+                if let Some(d) = self.registry.get_directive(op) {
+                    d.apply(&ctx, &mut meta);
+                } else {
+                    warn_unknown_predicate_once(op);
+                }
+            }
+        }
+        if info.has_pre_extracted {
+            for pe in self
+                .compiled
+                .pre_extracted
+                .iter()
+                .filter(|d| d.pattern_index == pattern_idx)
+            {
+                if let Some(cap_idx) = self.compiled.capture_index.get(&pe.capture_name).copied() {
+                    let value = match &pe.value {
+                        Some(v) => MetaValue::Str(v.clone()),
+                        None => MetaValue::Bool(true),
+                    };
+                    meta.capture_mut(cap_idx).insert(pe.key.clone(), value);
+                }
+            }
+        }
+        Some(meta)
+    }
+
+    /// Emit [`HighlightSpan`]s for each valid capture in `m`.
+    fn push_match_spans(
+        &self,
+        m: &tree_sitter::QueryMatch<'_, '_>,
+        meta: Option<&MatchMetadata>,
+        source_len: usize,
+        spans: &mut Vec<HighlightSpan>,
+    ) {
+        let capture_names = &self.compiled.capture_names;
+        for capture in m.captures() {
+            let node = capture.node;
+            let start = node.start_byte();
+            let end = node.end_byte();
+            if start >= end || end > source_len {
+                continue;
+            }
+            let capture_name = capture_names[capture.index as usize].clone();
+
+            // Skip the HashMap clone for the common no-meta path
+            // (HashMap::new() is alloc-free at zero capacity, so the
+            // resulting empty map stays cheap).
+            let span_meta: HashMap<String, MetaValue> = match meta {
+                Some(meta)
+                    if !meta.pattern.is_empty()
+                        || meta.per_capture.contains_key(&capture.index) =>
+                {
+                    let mut m = meta.pattern.clone();
+                    if let Some(cap_meta) = meta.per_capture.get(&capture.index) {
+                        for (k, v) in cap_meta {
+                            m.insert(k.clone(), v.clone());
+                        }
+                    }
+                    m
+                }
+                Some(_) | None => HashMap::new(),
+            };
+
+            spans.push(HighlightSpan {
+                byte_range: start..end,
+                capture: capture_name,
+                metadata: if span_meta.is_empty() {
+                    None
+                } else {
+                    Some(Box::new(span_meta))
+                },
+            });
+        }
     }
 }
 
