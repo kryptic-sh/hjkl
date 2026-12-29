@@ -49,6 +49,7 @@ pub(crate) mod text_object;
 pub(crate) mod vim_buf;
 pub(crate) mod visual;
 pub(crate) mod visual_ops;
+pub(crate) mod visual_text_object;
 pub(crate) mod word_object;
 
 pub use hjkl_engine::abbrev::{
@@ -119,6 +120,7 @@ pub(crate) use state::*;
 pub(crate) use text_object::*;
 pub(crate) use visual::*;
 pub(crate) use visual_ops::*;
+pub(crate) use visual_text_object::*;
 pub(crate) use word_object::*;
 
 // The vim discipline's actual public API.
