@@ -10,6 +10,7 @@
 //! permissive default to the restrictive state — never back — so a plain
 //! `Relaxed` atomic is sufficient.
 
+use std::cell::Cell;
 use std::sync::atomic::{
     AtomicBool,
     Ordering,
@@ -19,15 +20,43 @@ use std::sync::atomic::{
 /// engine range filter) are refused. Default `false` (allowed, as in vim).
 static SHELL_DISABLED: AtomicBool = AtomicBool::new(false);
 
+thread_local! {
+    /// Per-thread override of [`SHELL_DISABLED`] for
+    /// [`with_shell_disabled_for_test`]. `None` reads the process-global flag.
+    static SHELL_DISABLED_THREAD: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
 /// Refuse shell-out for the rest of the process. Call once at RPC/headless
 /// startup, before building any editor.
 pub fn disable_shell() {
     SHELL_DISABLED.store(true, Ordering::Relaxed);
 }
 
-/// True if shell-out has been disabled for this process.
+/// True if shell-out has been disabled for this process, or for the calling
+/// thread by [`with_shell_disabled_for_test`].
 pub fn shell_disabled() -> bool {
-    SHELL_DISABLED.load(Ordering::Relaxed)
+    let local = SHELL_DISABLED_THREAD.with(Cell::get);
+    local.unwrap_or_else(|| SHELL_DISABLED.load(Ordering::Relaxed))
+}
+
+/// Run `f` with shell-out refused on the calling thread only, restoring the
+/// previous thread-local state on return.
+///
+/// [`disable_shell`] is one-way and process-global, so a test that shares a
+/// process with other tests cannot call it. This overlay exists for such
+/// tests: the process-global flag stays as it was and other threads do not
+/// see the refusal.
+#[doc(hidden)]
+pub fn with_shell_disabled_for_test<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHELL_DISABLED_THREAD.set(self.0);
+        }
+    }
+    let prev = SHELL_DISABLED_THREAD.with(|c| c.replace(Some(true)));
+    let _restore = Restore(prev);
+    f()
 }
 
 /// Build the platform shell invocation for a user-typed shell-out command —

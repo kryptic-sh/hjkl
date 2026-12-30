@@ -200,6 +200,23 @@ impl crate::set_tokens::SetHost for App {
     }
 }
 
+/// The text an `ExEffect::Error` reaches the bus with: the message as it is
+/// when it already carries an `E: ` prefix or a vim error code (`E21: …`),
+/// which the engine, the app and the `hjkl-ex` needs gate emit as the user
+/// reads it; otherwise it gains the `E: ` prefix.
+fn ex_error_text(msg: &str) -> String {
+    let coded = msg.starts_with("E: ")
+        || msg
+            .strip_prefix('E')
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(|c| c.is_ascii_digit());
+    if coded {
+        msg.to_string()
+    } else {
+        format!("E: {msg}")
+    }
+}
+
 impl App {
     /// Execute an ex command string (without the leading `:`) as a typed
     /// command, and settle.
@@ -541,7 +558,7 @@ impl App {
                 }
             }
             ExEffect::Error(msg) => {
-                self.bus.error(format!("E: {msg}"));
+                self.bus.error(ex_error_text(&msg));
             }
             ExEffect::Unknown(c) => {
                 self.bus.error(format!("E492: Not an editor command: :{c}"));
@@ -679,11 +696,11 @@ impl App {
         // introduce a blank line at the end.
         let text = slot_text.trim_end_matches('\n').to_string();
         let pasted_lines = text.matches('\n').count() + 1;
-        // Mirror the engine's edit refusal (`Editor::refuse_edit`):
-        // `nomodifiable` and the read-only blame view refuse every mutation.
-        // Bail before taking the editor or pushing undo so a refused paste
-        // reports, leaves no undo entry, and never sizes the cursor on the
-        // unchanged buffer (which panics past EOF).
+        // Defense in depth: the `:put` needs gate already refuses a
+        // `nomodifiable` buffer and the blame view before this effect runs,
+        // and `do_put_register` has no other caller. The check stays so a
+        // future caller still bails before taking the editor or pushing
+        // undo.
         if self.refuse_unmodifiable() {
             return;
         }
@@ -1607,19 +1624,13 @@ impl App {
     /// Returns `true`, having reported E21 before any mutation, when the active
     /// buffer cannot be edited: `'modifiable'` is off, or the read-only blame
     /// view is active. Mirrors the engine's edit refusal
-    /// (`Editor::refuse_edit`).
+    /// (`Editor::unmodifiable_reason`), which carries the same texts.
     pub(crate) fn refuse_unmodifiable(&mut self) -> bool {
-        if !self.active_editor().is_modifiable() {
-            self.bus
-                .error("E21: Cannot make changes, 'modifiable' is off");
-            return true;
-        }
-        if self.active_editor().view_mode() == hjkl_engine::ViewMode::Blame {
-            self.bus
-                .error("E21: Cannot make changes in the read-only blame view");
-            return true;
-        }
-        false
+        let Some(msg) = self.active_editor().unmodifiable_reason() else {
+            return false;
+        };
+        self.bus.error(msg);
+        true
     }
 
     /// Reload the active slot from disk (`:e` no-arg / `:e %`).

@@ -6,6 +6,7 @@ mod files;
 mod history;
 mod info;
 mod lines;
+mod needs;
 mod normal;
 mod quickfix;
 mod read;
@@ -27,6 +28,13 @@ pub use lines::{
     delete_handler,
     join_handler,
     yank_handler,
+};
+pub use needs::{
+    Needs,
+    SHELL_COMMANDS_DISABLED,
+    needs_of,
+    read_needs,
+    shell_filter_needs,
 };
 pub use normal::normal_handler;
 pub use read::read_handler_at_zero;

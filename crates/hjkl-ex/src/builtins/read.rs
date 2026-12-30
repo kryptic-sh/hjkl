@@ -60,11 +60,6 @@ fn read_handler_impl<H: Host>(
         if cmd.is_empty() {
             return Some(ExEffect::Error(":r ! needs a shell command".into()));
         }
-        if hjkl_engine::policy::shell_disabled() {
-            return Some(ExEffect::Error(
-                "shell commands are disabled in this mode (pass --allow-shell to enable)".into(),
-            ));
-        }
         match hjkl_engine::policy::shell_command(cmd).output() {
             Ok(out) if out.status.success() => match String::from_utf8(out.stdout) {
                 Ok(s) => s,

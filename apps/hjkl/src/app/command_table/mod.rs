@@ -185,9 +185,10 @@ impl Needs {
 pub(super) const SHELL_OUT_DISABLED: &str =
     "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)";
 
-/// The shell-policy refusal `:Anvil` prints (on the bus as `E: …`).
-pub(super) const SHELL_COMMANDS_DISABLED: &str =
-    "shell commands are disabled in this mode (pass --allow-shell to enable)";
+/// The shell-policy refusal `:Anvil` prints (on the bus as `E: …`). One copy:
+/// the `hjkl-ex` needs gate publishes the same text and returns it for the
+/// shell-needing builtins (`:!`, `:r !cmd`, `:grep`, `:make`, …).
+pub(super) const SHELL_COMMANDS_DISABLED: &str = hjkl_ex::SHELL_COMMANDS_DISABLED;
 
 /// What a command does when shell-outs are disabled
 /// ([`hjkl_engine::policy::shell_disabled`]).

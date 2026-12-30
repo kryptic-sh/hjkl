@@ -11,6 +11,7 @@ mod eol;
 mod expansion;
 mod host_cmds;
 mod loclist;
+mod needs;
 mod quit;
 mod registers;
 mod settle;

@@ -14,16 +14,17 @@
 //! * In interactive TUI mode the user is the local operator typing their own
 //!   commands; `:!` is no more dangerous than the terminal they are already in.
 //! * In `--embed` / `--nvim-api` / `--headless` modes, shell-out is **disabled
-//!   by default** via `policy::disable_shell()` at startup. The
-//!   `shell_disabled()` gate below returns an error before `Command` is ever
-//!   built. Hosts must pass an explicit `--allow-shell` flag to opt back in.
+//!   by default** via `policy::disable_shell()` at startup. The needs gate in
+//!   `try_dispatch` (`builtins::needs`) returns an error before this handler
+//!   runs, so `Command` is never built. Hosts must pass an explicit
+//!   `--allow-shell` flag to opt back in.
 //! * No amount of metacharacter filtering would make a shell "safe" — a
 //!   user-restricted shell is a lower-privilege shell, not a sandbox — so the
 //!   defense is architectural (off-by-default in non-interactive modes) rather
 //!   than input-validation-based.
 //!
-//! Auditors: see also `policy.rs`, the `:make` / `:grep` guards in
-//! `quickfix.rs`, and the `:r !cmd` gate in `builtins/read.rs`.
+//! Auditors: see also `policy.rs` and the needs table in
+//! `builtins/needs.rs`.
 //!
 //! # Limitation: bare `:!cmd` gives the child no terminal
 //!
@@ -51,11 +52,6 @@ pub fn shell_filter_handler<H: Host>(
 ) -> ExEffect {
     if cmd.is_empty() {
         return ExEffect::Error(":! needs a shell command".into());
-    }
-    if hjkl_engine::policy::shell_disabled() {
-        return ExEffect::Error(
-            "shell commands are disabled in this mode (pass --allow-shell to enable)".into(),
-        );
     }
     use std::io::Write as IoWrite;
     use std::process::Stdio;

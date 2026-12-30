@@ -1037,9 +1037,12 @@ fn invalid_range_is_reported_and_runs_nothing() {
 // the `--nvim-api` tests); the other rules' dispatch coverage arrives as
 // their handlers' duplicate guards go (C5b/C5c).
 
-/// The modifiable need refuses with the exact E21 messages `:put` prints,
-/// one per reason, and passes a modifiable buffer. No table entry declares
-/// `modifiable` yet; `:put` still keeps this guard until C5b.
+/// The modifiable need refuses with the exact E21 messages the engine and the
+/// `hjkl-ex` gate use, one per reason, and passes a modifiable buffer. The app
+/// table carries no `modifiable` entry yet; `:put` declares the need on its
+/// `hjkl-ex` entry, and `do_put_register` keeps its guard only as defense in
+/// depth (the gate refuses `:put` first, and the effect handler is its only
+/// caller).
 #[test]
 fn modifiable_need_refuses_with_the_exact_e21_messages() {
     let (mut app, _td) = app_with_file("alpha");

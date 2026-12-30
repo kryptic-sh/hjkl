@@ -8,6 +8,13 @@
 //! no-range terminal commands (`:w`, `:wq`, `:x`, `:wa`, `:wqa`, `:noh`,
 //! `:undo`, `:redo`, `:qall`, `:qall!`, `:wqall`, `:wqall!`).
 
+pub use builtins::{
+    Needs,
+    SHELL_COMMANDS_DISABLED,
+    needs_of,
+    read_needs,
+    shell_filter_needs,
+};
 pub use complete::{
     ArgSources,
     CommandCandidate,
@@ -125,6 +132,10 @@ pub fn try_dispatch<H: hjkl_engine::Host>(
     {
         let (name, args) = parse::split_name_args(rest.trim_start());
         if matches!(name, "put" | "pu" | "put!" | "pu!") {
+            let canonical = if name.ends_with('!') { "put!" } else { "put" };
+            if let Some(err) = needs_of(canonical).refuse(editor) {
+                return Some(ExEffect::Error(err.to_string()));
+            }
             let reg = args.trim().chars().next().unwrap_or('"');
             return Some(ExEffect::PutRegister {
                 reg,
@@ -133,6 +144,9 @@ pub fn try_dispatch<H: hjkl_engine::Host>(
             });
         }
         if matches!(name, "read" | "r" | "re") {
+            if let Some(err) = read_needs(args).refuse(editor) {
+                return Some(ExEffect::Error(err.to_string()));
+            }
             return builtins::read_handler_at_zero(editor, args);
         }
     }
@@ -146,6 +160,9 @@ pub fn try_dispatch<H: hjkl_engine::Host>(
     // Phase 8a: `:[range]!cmd` shell filter — special-case before split_name_args
     // because `!` is not alphabetic and split_name_args would return ("", input).
     if let Some(rest) = cmd_str.strip_prefix('!') {
+        if let Some(err) = shell_filter_needs(range.is_some()).refuse(editor) {
+            return Some(ExEffect::Error(err.to_string()));
+        }
         let shell_cmd = rest.trim();
         return Some(shell::shell_filter_handler(editor, shell_cmd, range));
     }
@@ -155,15 +172,25 @@ pub fn try_dispatch<H: hjkl_engine::Host>(
     // `:&&` keeps the original flags; `:&` drops them (vim semantics).
     // Must check `&&` before `&` so the double-ampersand form is matched first.
     if cmd_str == "&&" || cmd_str.starts_with("&& ") {
+        if let Some(err) = needs_of("&").refuse(editor) {
+            return Some(ExEffect::Error(err.to_string()));
+        }
         return Some(builtins::repeat_substitute_handler(editor, true, range));
     }
     if cmd_str == "&" || cmd_str.starts_with("& ") {
+        if let Some(err) = needs_of("&").refuse(editor) {
+            return Some(ExEffect::Error(err.to_string()));
+        }
         return Some(builtins::repeat_substitute_handler(editor, false, range));
     }
 
     // `:[range]>` / `:[range]<` shift commands — special-cased because `>` / `<`
     // are not alphabetic and split_name_args cannot parse them as command names.
     if cmd_str.starts_with('>') || cmd_str.starts_with('<') {
+        let canonical = if cmd_str.starts_with('>') { ">" } else { "<" };
+        if let Some(err) = needs_of(canonical).refuse(editor) {
+            return Some(ExEffect::Error(err.to_string()));
+        }
         return Some(builtins::shift_handler(editor, cmd_str, range));
     }
 
@@ -173,6 +200,17 @@ pub fn try_dispatch<H: hjkl_engine::Host>(
         return handle_bare_line_number(editor, cmd_str, range);
     }
     let cmd = reg.resolve(name)?;
+    // The needs gate: one check before any handler runs. `:r !cmd` starts a
+    // shell only when its argument is a command, so `read` is read from its
+    // argument; every other command's needs are its table entry's.
+    let needs = if cmd.name == "read" {
+        read_needs(args)
+    } else {
+        needs_of(cmd.name)
+    };
+    if let Some(err) = needs.refuse(editor) {
+        return Some(ExEffect::Error(err.to_string()));
+    }
     // Handler may return None to defer this invocation to the legacy path.
     (cmd.run)(editor, args, range)
 }

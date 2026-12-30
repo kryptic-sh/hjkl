@@ -26,6 +26,10 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         use std::thread;
         use std::time::Instant;
 
+        // Same text as `hjkl_ex::SHELL_COMMANDS_DISABLED`. Kept as a literal
+        // here because `hjkl-engine` sits below `hjkl-ex` in the dependency
+        // graph and cannot import it; the app and the ex needs gate read the
+        // `hjkl-ex` constant.
         if crate::policy::shell_disabled() {
             return Err(
                 "shell commands are disabled in this mode (pass --allow-shell to enable)".into(),
