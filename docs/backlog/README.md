@@ -41,6 +41,7 @@ deletes its file and its line.
 - [Ex commands that scroll may pull the cursor back](ex-scroll-cursor-pullback.md)
 - [Fold memo goes stale for `foldmarker` and `foldlevelstart`](fold-memo-stale-settings.md)
 - [`foldopen` lacks `quickfix` and `tag`](foldopen-classes.md)
+- [Formatter and save hooks bypass `modifiable`](formatter-modifiable-bypass.md)
 - [`:GitBlame`'s unreadable-name guard is not a table need](gitblame-needs-guard.md)
 - [Columns and rendering work per char, not per grapheme](grapheme-columns.md)
 - [Without ripgrep, `:grep` searches ignored files](grep-fallback-ignores.md)
