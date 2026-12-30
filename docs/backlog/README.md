@@ -41,6 +41,7 @@ deletes its file and its line.
 - [Migrate cursor writes to `Editor::move_cursor`](cursor-move-migration.md)
 - [Dispatch canonicalises through `hjkl-ex` twice](dispatch-resolves-twice.md)
 - [`.` differs from nvim in a few shapes](dot-repeat-gaps.md)
+- [Ragged edges in the command expand rules](expand-rule-edges.md)
 - [Ex commands that scroll may pull the cursor back](ex-scroll-cursor-pullback.md)
 - [Fold memo goes stale for `foldmarker` and `foldlevelstart`](fold-memo-stale-settings.md)
 - [`foldopen` lacks `quickfix` and `tag`](foldopen-classes.md)
