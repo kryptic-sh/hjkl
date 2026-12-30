@@ -55,6 +55,10 @@ patch bumps.
   origin of the keys that typed it, and the command-line window (`q:`, `<C-f>`)
   commits its line as the origin that opened it, so `nnoremap Q :` followed by
   `<C-f><CR>` no longer enters the ex history.
+- The `/` and `?` search prompt compiles patterns like the engine: `\c`/`\C`,
+  `\v`/`\V`/`\m`/`\M`, `\<`/`\>`, `ignorecase` and `smartcase` apply to the
+  committed search, the live preview and the `Esc` restore, so typed `/` and
+  RPC/mapping input agree.
 - Editing commands on a `nomodifiable` buffer or in the blame view now report
   `E21` instead of silently doing nothing or applying the change: `:s`, `:sort`,
   `:m`, `:d`, `:j`, `:>`, `:<`, `:retab`, `:comment`, `:uncomment`, `:put`,
