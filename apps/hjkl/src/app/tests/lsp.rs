@@ -967,7 +967,7 @@ fn lnext_severity_skips_lower_severity() {
 }
 
 #[test]
-fn lopen_shows_no_diags_message_when_empty() {
+fn open_diag_picker_shows_no_diags_message_when_empty() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.open_diag_picker();
     // No diagnostics — picker must not open; status message set.
@@ -980,9 +980,9 @@ fn lopen_shows_no_diags_message_when_empty() {
 }
 
 #[test]
-fn lopen_lists_diags_in_picker() {
+fn open_diag_picker_lists_diags_in_picker() {
     let mut app = App::new(None, false, None, None).unwrap();
-    let path = tmp_path("hjkl_lopen.rs");
+    let path = tmp_path("hjkl_lsp_diag_picker.rs");
     app.active_mut().filename = Some(path.clone());
     seed_buffer(&mut app, "a\nb");
 

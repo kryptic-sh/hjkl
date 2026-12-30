@@ -14,7 +14,10 @@
 //! `set`) and the host commands that used to live in the separate host
 //! registry (`split`, `tabnext`, `colorscheme`, … in the `host` child module).
 //! The app entry wins by lookup; names the table does not carry still go to
-//! `hjkl_ex::try_dispatch`.
+//! `hjkl_ex::try_dispatch`. The vim location-list commands (`:lopen`, `:lnext`,
+//! `:lprev`, `:lfirst`, `:llast`, `:lgrep`, …) are deliberately not table
+//! entries: they fall through to `hjkl-ex` and drive the location list.
+//! Diagnostics use the hjkl-only `:LspDiagnostics` entry here.
 //!
 //! A handler gets the whole expanded command line (trimmed) and returns
 //! [`Handled::FallThrough`] when the invocation is not the shape the app used
@@ -452,6 +455,18 @@ static TABLE: &[CommandSpec] = &[
         needs: Needs::NONE,
         handler: debug,
     },
+    CommandSpec {
+        name: "LspDiagnostics",
+        aliases: &[],
+        min_prefix: 4,
+        arg: ArgKind::None,
+        arg_choices: &[],
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: lsp_diagnostics,
+    },
     // The `:map` family — parsed by `keymap::parse_runtime_map_command`, which
     // accepts these exact verbs only (no abbreviations). `min_prefix` equals
     // the name length so the shared lookup never prefix-matches one.
@@ -695,6 +710,19 @@ fn debug(
         }
         _ => return Handled::FallThrough,
     }
+    Handled::Done
+}
+
+/// `:LspDiagnostics` — open the LSP diagnostics picker (the old `:lopen`
+/// action; vim's `:lopen` belongs to the location list).
+fn lsp_diagnostics(
+    app: &mut App,
+    _line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
+    app.open_diag_picker();
+    app.sync_viewport_from_editor();
     Handled::Done
 }
 

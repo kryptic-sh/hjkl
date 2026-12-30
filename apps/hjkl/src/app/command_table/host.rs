@@ -592,61 +592,6 @@ fn lsp_code_action(
     done(app, ExEffect::Ok)
 }
 
-/// `:lopen` — open the diagnostics picker.
-fn lopen(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
-    app.open_diag_picker();
-    done(app, ExEffect::Ok)
-}
-
-/// `:lnext` — jump to the next diagnostic.
-fn lnext(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
-    app.lnext_severity(None);
-    done(app, ExEffect::Ok)
-}
-
-/// `:lprev` — jump to the previous diagnostic.
-fn lprev(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
-    app.lprev_severity(None);
-    done(app, ExEffect::Ok)
-}
-
-/// `:lfirst` — jump to the first diagnostic.
-fn lfirst(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
-    app.ldiag_first();
-    done(app, ExEffect::Ok)
-}
-
-/// `:llast` — jump to the last diagnostic.
-fn llast(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
-    app.ldiag_last();
-    done(app, ExEffect::Ok)
-}
-
 /// `:LspInfo` — display LSP server status.
 fn lsp_info(
     app: &mut App,
@@ -953,11 +898,6 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
         &[],
         lsp_code_action,
     ),
-    spec("lopen", &[], 5, ArgKind::None, &[], lopen),
-    spec("lnext", &[], 5, ArgKind::None, &[], lnext),
-    spec("lprev", &[], 5, ArgKind::None, &[], lprev),
-    spec("lfirst", &[], 6, ArgKind::None, &[], lfirst),
-    spec("llast", &[], 5, ArgKind::None, &[], llast),
     spec("LspInfo", &[], 7, ArgKind::None, &[], lsp_info),
     spec(
         "Anvil",

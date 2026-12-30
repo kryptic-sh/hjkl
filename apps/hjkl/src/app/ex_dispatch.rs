@@ -2135,7 +2135,7 @@ impl App {
 
     // ── LSP diagnostic navigation ─────────────────────────────────────────────
 
-    /// `:lopen` — open a picker listing all LSP diagnostics for the active buffer.
+    /// `:LspDiagnostics` — open a picker listing all LSP diagnostics for the active buffer.
     pub(crate) fn open_diag_picker(&mut self) {
         let diags = self.active().lsp_diags.clone();
         if diags.is_empty() {
@@ -2240,44 +2240,6 @@ impl App {
             let msg = d.message.lines().next().unwrap_or("").to_string();
             self.bus
                 .info(format!("[{}] {}", sev_label(d.severity), msg));
-        }
-    }
-
-    /// `:lfirst` — jump to the first diagnostic.
-    pub(crate) fn ldiag_first(&mut self) {
-        let target = self.active().lsp_diags.first().cloned();
-        match target {
-            None => {
-                self.bus.warn("no diagnostics");
-            }
-            Some(d) => {
-                self.active_editor_mut()
-                    .jump_cursor(d.start_row, d.start_col);
-                self.active_editor_mut().ensure_cursor_in_scrolloff();
-                self.sync_viewport_from_editor();
-                let msg = d.message.lines().next().unwrap_or("").to_string();
-                self.bus
-                    .info(format!("[{}] {}", sev_label(d.severity), msg));
-            }
-        }
-    }
-
-    /// `:llast` — jump to the last diagnostic.
-    pub(crate) fn ldiag_last(&mut self) {
-        let target = self.active().lsp_diags.last().cloned();
-        match target {
-            None => {
-                self.bus.warn("no diagnostics");
-            }
-            Some(d) => {
-                self.active_editor_mut()
-                    .jump_cursor(d.start_row, d.start_col);
-                self.active_editor_mut().ensure_cursor_in_scrolloff();
-                self.sync_viewport_from_editor();
-                let msg = d.message.lines().next().unwrap_or("").to_string();
-                self.bus
-                    .info(format!("[{}] {}", sev_label(d.severity), msg));
-            }
         }
     }
 

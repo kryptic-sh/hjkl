@@ -115,6 +115,12 @@ fn table_abbreviations_resolve_to_the_expected_names() {
         ("syn", "syntax"),
         ("notif", "notifications"),
         ("vert", "vertical"),
+        ("LspDiagnostics", "LspDiagnostics"),
+        ("LspDiag", "LspDiagnostics"),
+        ("LspD", "LspDiagnostics"),
+        ("LspFormat", "LspFormat"),
+        ("LspInfo", "LspInfo"),
+        ("LspCodeAction", "LspCodeAction"),
         ("map", "map"),
         ("nmap", "nmap"),
         ("nnoremap", "nnoremap"),
@@ -133,6 +139,12 @@ fn table_abbreviations_resolve_to_the_expected_names() {
         "setx",
         "substitute",
         "global",
+        "Lsp",
+        "lopen",
+        "lnext",
+        "lprev",
+        "lfirst",
+        "llast",
     ] {
         assert!(
             table::lookup(word).is_none(),
@@ -189,11 +201,6 @@ fn the_table_keeps_the_ex_registry_spelling_for_shared_names() {
     let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
     let mut shared = 0usize;
     for spec in table::entries() {
-        if matches!(spec.name, "lopen" | "lnext" | "lprev" | "lfirst" | "llast") {
-            // Host shadows of the location-list commands; the `:l*` fix
-            // removes them so vim's location list owns the names.
-            continue;
-        }
         let Some(ex) = reg.resolve(spec.name) else {
             continue;
         };
@@ -298,10 +305,22 @@ fn completion_names_are_the_table_and_ex_union() {
             "`{name}` resolved to a different source than its owner"
         );
     }
-    for name in ["split", "tabnext", "colorscheme", "syntax", "lopen"] {
+    for name in [
+        "split",
+        "tabnext",
+        "colorscheme",
+        "syntax",
+        "LspDiagnostics",
+    ] {
         assert!(
             table::lookup(name).is_some(),
             "host command `{name}` must be a table entry"
+        );
+    }
+    for name in ["lopen", "lnext", "lprev", "lfirst", "llast"] {
+        assert!(
+            table::lookup(name).is_none(),
+            "`:l*` location-list command `{name}` must not be a table entry"
         );
     }
 }
@@ -375,6 +394,11 @@ fn completion_resolution_agrees_with_the_table_lookup() {
         ("e", "edit", hjkl_ex::ArgKind::Path),
         ("q", "quit", hjkl_ex::ArgKind::None),
         ("g", "global", hjkl_ex::ArgKind::ExCommand),
+        ("lopen", "lopen", hjkl_ex::ArgKind::None),
+        ("lnext", "lnext", hjkl_ex::ArgKind::None),
+        ("lprev", "lprevious", hjkl_ex::ArgKind::None),
+        ("lfirst", "lfirst", hjkl_ex::ArgKind::None),
+        ("llast", "llast", hjkl_ex::ArgKind::None),
     ] {
         let ex = editor_reg
             .resolve(word)

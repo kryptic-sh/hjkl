@@ -10,6 +10,7 @@ mod disk_changes;
 mod eol;
 mod expansion;
 mod host_cmds;
+mod loclist;
 mod quit;
 mod registers;
 mod settle;

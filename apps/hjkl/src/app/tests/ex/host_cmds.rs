@@ -463,23 +463,17 @@ fn colon_tabs() {
 }
 
 #[test]
-fn colon_lnext_via_host_registry() {
-    // No live LSP server — lnext_severity(None) must not panic on empty diag list.
-    let mut app = App::new(None, false, None, None).unwrap();
-    app.dispatch_ex("lnext");
-    // no assertion beyond no-panic
-}
-
-#[test]
-fn colon_lopen_via_host_registry() {
-    // open_diag_picker with no diagnostics: routes through host registry and
-    // pushes "no diagnostics" toast (empty-state path, no server needed).
+fn colon_lopen_uses_the_location_list() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("lopen");
+    assert!(
+        app.picker.is_none(),
+        ":lopen must not open the diagnostics picker"
+    );
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(
-        msg.contains("no diagnostics"),
-        ":lopen with empty diag list must set status 'no diagnostics', got: {msg}"
+        msg.contains("location list is empty"),
+        ":lopen with an empty location list must report it, got: {msg}"
     );
 }
 

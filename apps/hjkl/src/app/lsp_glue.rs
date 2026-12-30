@@ -468,7 +468,7 @@ impl App {
     /// server's wire units to hjkl's internal char-index columns before
     /// being stored on `LspDiag` (audit R2, UTF-16 fix) — every downstream
     /// consumer (cursor-jump navigation, gutter/underline overlays,
-    /// `:lopen` entries) already expects char-index columns per
+    /// `:LspDiagnostics` entries) already expects char-index columns per
     /// `LspDiag`'s doc comment; only the population site was wrong.
     pub(crate) fn handle_publish_diagnostics(
         &mut self,
