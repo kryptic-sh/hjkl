@@ -144,6 +144,58 @@ fn diff_scroll_binds_partner_top_row() {
     let _ = std::fs::remove_file(&b);
 }
 
+/// A production scroll key in a diff pair must scroll-bind the partner
+/// window: `sync_diff_scroll` follows the focused window's top_row, which
+/// moves without any content generation bump.
+#[test]
+fn diff_scroll_binds_partner_on_a_production_scroll_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.txt");
+    let b = dir.path().join("b.txt");
+    let a_text: String = (0..200).map(|i| format!("line {i}\n")).collect();
+    // One inserted line at the top offsets b's lines by one.
+    let mut b_text = String::from("ins\n");
+    b_text.push_str(&a_text);
+    std::fs::write(&a, &a_text).unwrap();
+    std::fs::write(&b, &b_text).unwrap();
+    let mut app = App::new(Some(a), false, None, None).unwrap();
+    app.dispatch_ex(&format!("diffsplit {}", b.display()));
+
+    let (a_win, b_win) = app.diff_pair().expect("diffsplit must form a pair");
+    assert_eq!(app.focused_window(), b_win);
+    assert_eq!(app.window_scroll(a_win).0, 0, "precondition: a at top");
+
+    // A counted `j` moves the cursor down 80 lines through the production key
+    // path; the viewport scrolls to keep it in view without editing anything.
+    quit::keys(&mut app, "80j");
+
+    let b_top = app.window_scroll(b_win).0;
+    assert!(
+        b_top > 0,
+        "precondition: 80j must scroll the focused window"
+    );
+    let cache = app.diff_cache.as_ref().expect("diff cache must exist");
+    let aligned = {
+        let g = cache
+            .diff
+            .rows
+            .iter()
+            .position(|r| r.b == Some(b_top))
+            .expect("b_top must be an aligned row");
+        cache.diff.rows[..=g]
+            .iter()
+            .rev()
+            .find_map(|r| r.a)
+            .unwrap_or(0)
+    };
+    assert!(aligned > 0, "precondition: the aligned partner top moved");
+    assert_eq!(
+        app.window_scroll(a_win).0,
+        aligned,
+        "the partner window must follow a pure scroll of the focused window"
+    );
+}
+
 /// Regression for the `dispatch_fallthrough_key` drift bug (audit R2 fix 1):
 /// a fall-through key edit — here repeated Insert-mode `<Delete>`, which (like
 /// Backspace/Enter/Ctrl-w/etc.) is NOT intercepted by any of `handle_keypress`'s

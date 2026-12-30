@@ -1,0 +1,113 @@
+//! Settle: the one cleanup after an edit.
+
+use super::*;
+
+#[test]
+fn settle_catches_an_edit_no_handler_reported() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.lsp = Some(hjkl_lsp::LspManager::spawn(hjkl_lsp::LspConfig::default()));
+    app.active_mut().filename = Some(tmp_path("hjkl_settle_unreported.rs"));
+
+    // A raw view edit: bumps `dirty_gen` and nothing else.
+    BufferEdit::replace_all(app.active_editor_mut().buffer_mut(), "raw edit");
+    assert!(
+        !app.active_mut().take_dirty(),
+        "precondition: a raw buffer edit raises no dirty flag"
+    );
+    assert!(
+        app.active_mut().take_content_edits().is_empty(),
+        "precondition: a raw buffer edit queues no ContentEdits"
+    );
+    assert!(
+        !app.active_mut().take_content_reset(),
+        "precondition: a raw buffer edit sets no content reset"
+    );
+
+    app.settle();
+
+    let dg = app.active_editor().buffer().dirty_gen();
+    assert_eq!(
+        app.slots[0].settled_gen, dg,
+        "settle must mark the slot settled from the buffer generation alone"
+    );
+    assert_eq!(
+        app.active().last_lsp_dirty_gen,
+        Some(dg),
+        "settle must notify the language server for an unreported content edit"
+    );
+
+    if let Some(mgr) = app.lsp.take() {
+        mgr.shutdown();
+    }
+}
+
+#[test]
+fn settling_twice_changes_nothing() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.lsp = Some(hjkl_lsp::LspManager::spawn(hjkl_lsp::LspConfig::default()));
+    app.active_mut().filename = Some(tmp_path("hjkl_settle_twice.rs"));
+    app.active_editor_mut()
+        .mutate_edit(hjkl_buffer::Edit::InsertStr {
+            at: hjkl_buffer::Position::new(0, 0),
+            text: "hello".to_string(),
+        });
+
+    app.settle();
+
+    let text = app.active_editor().buffer().as_string();
+    let dg = app.active_editor().buffer().dirty_gen();
+    let settled = app.slots[0].settled_gen;
+    let lsp = app.active().last_lsp_dirty_gen;
+    let synced = app.last_synced_syntax_view;
+    let dirty = app.is_dirty(0);
+    assert_eq!(settled, dg);
+    assert_eq!(lsp, Some(dg), "first settle notifies the server");
+    assert!(dirty);
+    assert!(synced.is_some(), "first settle records the synced view");
+
+    app.settle();
+
+    assert_eq!(app.active_editor().buffer().as_string(), text);
+    assert_eq!(app.active_editor().buffer().dirty_gen(), dg);
+    assert_eq!(app.slots[0].settled_gen, settled);
+    assert_eq!(app.active().last_lsp_dirty_gen, lsp);
+    assert_eq!(app.last_synced_syntax_view, synced);
+    assert_eq!(app.is_dirty(0), dirty);
+    assert!(!app.pending_recompute, "second settle queues no recompute");
+
+    if let Some(mgr) = app.lsp.take() {
+        mgr.shutdown();
+    }
+}
+
+/// A deferred settle records the view it deferred for, so a later deferred
+/// settle with nothing new does not queue another recompute.
+#[test]
+fn settle_deferred_records_the_view_and_settles_after_one_deferral() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "alpha\nbeta");
+
+    app.settle_deferred();
+
+    let dg = app.active_editor().buffer().dirty_gen();
+    let vp = app.active_editor().host().viewport();
+    let view = (app.active().buffer_id, vp.top_row, vp.height, dg);
+    assert!(
+        app.pending_recompute,
+        "first deferred settle must queue a recompute"
+    );
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(view),
+        "deferred settle must record the view it deferred for"
+    );
+
+    // Nothing new: the second deferred settle must not queue another recompute.
+    app.pending_recompute = false;
+    app.settle_deferred();
+    assert!(
+        !app.pending_recompute,
+        "a deferred settle with an unchanged view must not queue a recompute"
+    );
+    assert_eq!(app.last_synced_syntax_view, Some(view));
+}

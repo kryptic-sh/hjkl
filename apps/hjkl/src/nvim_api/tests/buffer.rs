@@ -656,6 +656,60 @@ fn test_nvim_buf_set_lines_syncs_lsp_and_drains_content_reset() {
     }
 }
 
+/// `nvim_set_current_line` must run the full settle pipeline, not just the
+/// local reconcile helper: the server gets a didChange and the content reset
+/// is drained.
+#[test]
+fn nvim_set_current_line_syncs_lsp_and_drains_content_reset() {
+    let mut app = build_app(None).unwrap();
+    app.lsp = Some(hjkl_lsp::LspManager::spawn(hjkl_lsp::LspConfig::default()));
+
+    let buf = {
+        let resp = call(&mut app, "nvim_get_current_buf", vec![]);
+        assert_ok(resp)
+    };
+    {
+        let resp = call(
+            &mut app,
+            "nvim_buf_set_lines",
+            vec![
+                buf,
+                Value::from(0i64),
+                Value::from(-1i64),
+                Value::Boolean(false),
+                Value::Array(vec![Value::from("hello world")]),
+            ],
+        );
+        assert_ok(resp);
+    }
+    // Prove THIS call notifies, not the seeding call above.
+    app.active_mut().last_lsp_dirty_gen = None;
+    // Seeding already ran its own settle, so nothing is pending.
+    assert!(!app.active_editor_mut().take_content_reset());
+
+    let resp = call(
+        &mut app,
+        "nvim_set_current_line",
+        vec![Value::from("REPLACED")],
+    );
+    assert_ok(resp);
+
+    let dg = app.active_editor().buffer().dirty_gen();
+    assert_eq!(
+        app.active().last_lsp_dirty_gen,
+        Some(dg),
+        "nvim_set_current_line must notify the LSP (didChange)"
+    );
+    assert!(
+        !app.active_editor_mut().take_content_reset(),
+        "nvim_set_current_line must drain the content-reset flag"
+    );
+
+    if let Some(mgr) = app.lsp.take() {
+        mgr.shutdown();
+    }
+}
+
 /// Same regression as above, but for `nvim_buf_set_text`.
 #[test]
 fn test_nvim_buf_set_text_syncs_lsp_and_drains_content_reset() {

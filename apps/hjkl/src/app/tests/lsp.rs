@@ -1029,10 +1029,10 @@ fn notify_change_skipped_when_dirty_gen_unchanged() {
 }
 
 /// Regression: `:s/foo/bar/` on an LSP-attached buffer must notify the
-/// server via `textDocument/didChange` (through `lsp_notify_change_active`),
+/// server via `textDocument/didChange` (through settle's per-slot notify),
 /// same as every other engine-mutation path. Before the fix, the
 /// `ExEffect::Substituted` handler drained the ContentEdit batch into the
-/// syntax layer but never called `lsp_notify_change_active`, so the edits
+/// syntax layer but never called the LSP notify, so the edits
 /// were lost from the log without ever reaching the server — the server's
 /// document silently desynced and stayed that way (a later full-sync
 /// wouldn't help, but the *next* incremental edit would apply against a
@@ -1052,8 +1052,42 @@ fn substitute_notifies_lsp() {
     assert_eq!(
         app.active().last_lsp_dirty_gen,
         Some(dg),
-        ":s must drive lsp_notify_change_active so the server's document \
-        stays in sync with the buffer"
+        ":s must settle so the server's document stays in sync with the buffer"
+    );
+
+    if let Some(mgr) = app.lsp.take() {
+        mgr.shutdown();
+    }
+}
+
+/// `:s/pat/rep/c` applied through the confirm prompt must notify the server
+/// too, not just the non-confirming `:s`.
+#[test]
+fn confirm_substitute_notifies_lsp() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.lsp = Some(hjkl_lsp::LspManager::spawn(hjkl_lsp::LspConfig::default()));
+    app.active_mut().filename = Some(tmp_path("hjkl_confirm_substitute_lsp.rs"));
+    seed_buffer(&mut app, "foo\nfoo");
+
+    app.dispatch_ex("%s/foo/baz/c");
+    assert!(
+        app.confirming_substitute.is_some(),
+        "precondition: :s/foo/baz/c opens the confirm prompt"
+    );
+    // Accept the first match, then accept the rest.
+    app.handle_keypress(key(KeyCode::Char('y')));
+    app.handle_keypress(key(KeyCode::Char('a')));
+
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        "baz\nbaz",
+        "confirmed substitutions must be applied"
+    );
+    let dg = app.active_editor().buffer().dirty_gen();
+    assert_eq!(
+        app.active().last_lsp_dirty_gen,
+        Some(dg),
+        ":s///c must tell the language server, like :s/// does"
     );
 
     if let Some(mgr) = app.lsp.take() {
@@ -1686,6 +1720,63 @@ fn apply_workspace_edit_single_file() {
 }
 
 #[test]
+fn workspace_edit_early_error_still_settles_earlier_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("partial.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    let uri = file_url(&path)
+        .parse::<lsp_types::Uri>()
+        .expect("valid file URI");
+    let bad_uri = "untitled:Untitled-1"
+        .parse::<lsp_types::Uri>()
+        .expect("valid non-file URI");
+
+    let text_document_edit = |uri: lsp_types::Uri| lsp_types::TextDocumentEdit {
+        text_document: lsp_types::OptionalVersionedTextDocumentIdentifier { uri, version: None },
+        edits: vec![lsp_types::OneOf::Left(lsp_types::TextEdit {
+            range: lsp_types::Range {
+                start: lsp_types::Position {
+                    line: 0,
+                    character: 0,
+                },
+                end: lsp_types::Position {
+                    line: 0,
+                    character: 3,
+                },
+            },
+            new_text: "new".to_string(),
+        })],
+    };
+    let edit = lsp_types::WorkspaceEdit {
+        changes: None,
+        document_changes: Some(lsp_types::DocumentChanges::Operations(vec![
+            lsp_types::DocumentChangeOperation::Edit(text_document_edit(uri)),
+            lsp_types::DocumentChangeOperation::Edit(text_document_edit(bad_uri)),
+        ])),
+        change_annotations: None,
+    };
+
+    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+
+    assert!(result.is_err(), "the non-file URI must fail the edit");
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["new".to_string()],
+        "the first file's edit must still be applied"
+    );
+    let dg = app.active_editor().buffer().dirty_gen();
+    assert_eq!(
+        app.slots[0].settled_gen, dg,
+        "a workspace edit that errors later must still settle slots it edited"
+    );
+    assert!(
+        !app.slots[0].take_content_reset(),
+        "the first slot's content reset must be drained on the error path"
+    );
+}
+
+#[test]
 #[allow(clippy::mutable_key_type)]
 fn apply_workspace_edit_sorts_edits_descending() {
     // Two edits on the same line: first edit at col 0-3, second at col 6-11.
@@ -2140,6 +2231,71 @@ fn format_response_applies_text_edits() {
     // "fn foo(){}" with space inserted at pos 9 → "fn foo(){ }"
     assert_eq!(lines[0], "fn foo(){ }");
     let _ = std::fs::remove_file(&path);
+}
+
+/// An LSP format response must tell the language server, drain its changes
+/// through settle, and leave exactly one undo step.
+#[test]
+fn format_response_notifies_lsp_and_is_one_undo_step() {
+    let path = std::env::temp_dir().join("hjkl_format_lsp_undo.txt");
+    std::fs::write(&path, "fn foo(){}\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    app.lsp = Some(hjkl_lsp::LspManager::spawn(hjkl_lsp::LspConfig::default()));
+    let buf_id = app.active().buffer_id as hjkl_lsp::BufferId;
+
+    let edits: Vec<lsp_types::TextEdit> = vec![lsp_types::TextEdit {
+        range: lsp_types::Range {
+            start: lsp_types::Position {
+                line: 0,
+                character: 9,
+            },
+            end: lsp_types::Position {
+                line: 0,
+                character: 9,
+            },
+        },
+        new_text: " ".to_string(),
+    }];
+    let val = serde_json::to_value(&edits).unwrap();
+    let pending = LspPendingRequest::Format {
+        buffer_id: buf_id,
+        range: None,
+        encoding: hjkl_lsp::PositionEncoding::Utf8,
+    };
+    app.handle_lsp_response(pending, Ok(val));
+
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["fn foo(){ }".to_string()],
+        "format edits must be applied"
+    );
+    let dg = app.active_editor().buffer().dirty_gen();
+    assert_eq!(
+        app.active().last_lsp_dirty_gen,
+        Some(dg),
+        "an LSP format must tell the language server"
+    );
+    assert!(
+        app.slots[0].take_content_edits().is_empty(),
+        "settle must drain the format's ContentEdits"
+    );
+    assert!(
+        !app.slots[0].take_content_reset(),
+        "settle must drain the format's content reset"
+    );
+
+    // One undo restores the pre-format text.
+    hjkl_vim_tui::handle_key(app.active_editor_mut(), &key(KeyCode::Char('u')));
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["fn foo(){}".to_string()],
+        "one undo must restore the pre-format buffer"
+    );
+
+    let _ = std::fs::remove_file(&path);
+    if let Some(mgr) = app.lsp.take() {
+        mgr.shutdown();
+    }
 }
 
 #[test]

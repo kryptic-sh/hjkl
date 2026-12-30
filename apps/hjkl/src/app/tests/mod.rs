@@ -623,6 +623,7 @@ pub mod quit;
 pub mod record_buffers;
 pub mod render_recording;
 pub mod scroll_anim;
+pub mod settle;
 pub mod slot_view_handle;
 pub mod splits_windows;
 pub mod swap_names;

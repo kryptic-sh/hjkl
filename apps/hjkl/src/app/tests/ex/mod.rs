@@ -11,6 +11,7 @@ mod expansion;
 mod host_cmds;
 mod quit;
 mod registers;
+mod settle;
 mod substitute;
 mod swap_recovery;
 mod write_edit;
