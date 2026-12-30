@@ -1195,9 +1195,10 @@ fn a_command_without_needs_still_runs_its_handler() {
     assert!(app.debug_mode, "`:debug on` must still reach its handler");
 }
 
-/// Under the confined filesystem policy `:checktime` refuses an escaping
-/// active buffer name at the dispatch gate with the `resolve_read_path`
-/// message, before its handler runs.
+/// Under the confined filesystem policy `:checktime` refuses an escaping active
+/// buffer name with the `resolve_read_path` message. (The message is the same
+/// whether the dispatch gate or `checktime_slot` produces it; the need itself
+/// is pinned by `needs_walk.rs`.)
 #[test]
 fn checktime_refuses_an_escaping_buffer_name_under_the_confined_policy() {
     let outside = tempfile::tempdir().unwrap();

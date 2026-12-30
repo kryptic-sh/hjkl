@@ -12,6 +12,7 @@ mod expansion;
 mod host_cmds;
 mod loclist;
 mod needs;
+mod needs_walk;
 mod quit;
 mod registers;
 mod settle;
