@@ -6,6 +6,7 @@
 
 use super::App;
 use super::Origin;
+use super::event_loop::KeyOutcome;
 use super::keymap_build::engine_input_to_key_event;
 use hjkl_vim::VimEditorExt;
 
@@ -127,10 +128,10 @@ impl App {
     /// Top-level `@{reg}` replay: drain the work queue iteratively.
     ///
     /// `count` repetitions are replayed by re-splicing `keys` once per round
-    /// (memory O(keys.len())), NOT by materializing `keys × count`. Replayed
-    /// inputs are re-fed through `route_chord_key`, falling through to the
-    /// engine for keys the chord layer does not consume — the same pattern
-    /// as the live event-loop key path. During replay
+    /// (memory O(keys.len())), NOT by materializing `keys × count`. Each
+    /// replayed input goes through the one key route as [`Origin::Macro`],
+    /// falling through to the engine for keys the chord layer does not consume
+    /// — the same pattern as mapping replay. During replay
     /// `is_replaying_macro() == true` so the recorder hook skips the
     /// replayed inputs; `end_macro_replay` runs exactly once at the end, as
     /// does `sync_after_engine_mutation` (including on abort — vim
@@ -194,12 +195,12 @@ impl App {
                 if ct_key.key == KeyCode::Null {
                     continue;
                 }
-                // A replayed `/`, `:` or `!` opened the app's prompt: the
-                // keys after it are typed there, as live ones are.
-                if self.prompt_is_open() {
-                    self.feed_open_prompt(ct_key);
-                } else if !self.route_chord_key(ct_key.clone()) {
-                    hjkl_vim_tui::handle_key(self.active_editor_mut(), &ct_key);
+                // Feed through the one key route: an open prompt (a replayed
+                // `:`, `/` or `!`, or a `:s///c` confirm) takes the following
+                // replayed keys, and an unconsumed key falls through to the
+                // editor.
+                if let KeyOutcome::FallThrough = self.feed_key(ct_key.clone(), Origin::Macro) {
+                    self.dispatch_fallthrough_key(ct_key);
                 }
                 // A nested `@{reg}` splice may have tripped a cap — abort the
                 // entire replay chain (vim stops the whole replay on error).
@@ -351,8 +352,8 @@ impl App {
 
     /// Route a key on behalf of `origin` without the typed-key recorder hook.
     ///
-    /// Used by [`App::feed_key`] for non-typed origins (mapping replay today,
-    /// RPC input later); typed keys keep [`Self::route_chord_key`] and its
+    /// Used by [`App::feed_key`] for non-typed origins (mapping and macro
+    /// replay, RPC input); typed keys keep [`Self::route_chord_key`] and its
     /// macro recorder.
     pub(crate) fn route_chord_key_from(
         &mut self,

@@ -1725,3 +1725,160 @@ fn g_shift_i_through_the_app_chord_path_inserts_at_column_zero() {
     assert_eq!(app.active_editor().cursor(), (0, 0));
     assert_eq!(app.active_editor().vim_mode(), hjkl_engine::VimMode::Insert);
 }
+
+// ── Macro replay through the key route ──────────────────────────────────────
+
+/// A macro holding `:s/a/b/c<CR>y` answers the substitute confirm with its
+/// own `y`: the matching `a` becomes `b` and the confirm prompt closes.
+#[test]
+fn macro_replay_answers_the_substitute_confirm_prompt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a\nb");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    macro_key_seq(
+        &mut app,
+        &[
+            ck('q'),
+            ck('a'),
+            ck(':'),
+            ck('s'),
+            ck('/'),
+            ck('a'),
+            ck('/'),
+            ck('b'),
+            ck('/'),
+            ck('c'),
+            key(KeyCode::Enter),
+            ck('y'),
+            ck('q'),
+        ],
+    );
+    assert!(
+        app.confirming_substitute.is_none(),
+        "precondition: the typed `y` answered the confirm prompt"
+    );
+    let recorded = app
+        .active_editor()
+        .with_registers(|r| r.read('a').map(|s| s.text.clone()))
+        .expect("register a must hold the recording");
+    assert!(
+        recorded.ends_with('y'),
+        "the typed `y` must be recorded into the macro; got {recorded:?}"
+    );
+
+    // Reset the buffer so the replay's substitution is the only change.
+    seed_buffer(&mut app, "a\nb");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    macro_key_seq(&mut app, &[ck('@'), ck('a')]);
+
+    assert!(
+        app.confirming_substitute.is_none(),
+        "the replayed `y` must close the confirm prompt"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["b", "b"],
+        "the replayed macro must substitute a for b"
+    );
+}
+
+/// A macro holding `:w<CR>` writes the buffer through the command prompt;
+/// the replay runs as `Origin::Macro`, so it records no ex history.
+#[test]
+fn macro_replay_writes_the_file_through_the_command_prompt() {
+    let td = tempfile::tempdir().unwrap();
+    let path = td.path().join("macro_write.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    seed_buffer(&mut app, "alpha");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    macro_key_seq(
+        &mut app,
+        &[
+            ck('q'),
+            ck('a'),
+            ck(':'),
+            ck('w'),
+            key(KeyCode::Enter),
+            ck('q'),
+        ],
+    );
+    assert!(!app.active_editor().is_recording_macro());
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "alpha\n",
+        "precondition: the typed `:w` wrote the file"
+    );
+
+    seed_buffer(&mut app, "beta");
+    let last_ex_before = app.last_ex_command.clone();
+    let history_len_before = app.ex_history.len();
+
+    macro_key_seq(&mut app, &[ck('@'), ck('a')]);
+
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "beta\n",
+        "the replayed `:w<CR>` must write the buffer to disk"
+    );
+    assert!(
+        app.command_field.is_none(),
+        "the replayed <CR> must close the command field"
+    );
+    assert_eq!(
+        app.last_ex_command, last_ex_before,
+        "a macro's ex command must not become the @: target"
+    );
+    assert_eq!(
+        app.ex_history.len(),
+        history_len_before,
+        "a macro's ex command must not enter the ex history"
+    );
+}
+
+/// A macro replaying keys while another recording is active records only the
+/// `@` of the typed `@a` chord (the register-name key is dropped — see
+/// `docs/backlog/macro-recording-drops-register.md`), not the keys the macro
+/// plays.
+#[test]
+fn macro_replay_does_not_record_into_an_active_recording() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "abc\ndef");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    // Record register a as `x` (deletes the char under the cursor).
+    macro_key_seq(&mut app, &[ck('q'), ck('a'), ck('x'), ck('q')]);
+    seed_buffer(&mut app, "abc\ndef");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    // Record register b, play @a while recording, stop.
+    macro_key_seq(&mut app, &[ck('q'), ck('b')]);
+    assert!(app.active_editor().is_recording_macro());
+    macro_key_seq(&mut app, &[ck('@'), ck('a')]);
+    macro_key_seq(&mut app, &[ck('q')]);
+    assert!(!app.active_editor().is_recording_macro());
+
+    let recorded = app
+        .active_editor()
+        .with_registers(|r| r.read('b').map(|s| s.text.clone()))
+        .expect("register b must hold the recording");
+    assert_eq!(
+        recorded, "@",
+        "the recording holds only the typed `@` chord — the register-name key \
+         is skipped by the existing recorder hook and the played `x` must not \
+         be recorded"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["bc", "def"],
+        "the played macro's `x` must still run"
+    );
+}

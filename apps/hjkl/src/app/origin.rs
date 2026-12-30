@@ -2,8 +2,9 @@
 //!
 //! Vim remembers only the commands the user typed: the `":` register and `@:`
 //! replay follow the same rule (`:help cmdline`). A command run from startup
-//! flags, an RPC call, a mapping replay or an internal caller (a picker, the
-//! explorer, the menu, a key action) runs, but is not remembered.
+//! flags, an RPC call, a mapping replay, a macro replay or an internal caller
+//! (a picker, the explorer, the menu, a key action) runs, but is not
+//! remembered.
 
 /// Who asked for a command; decides what is remembered and whether a prompt
 /// can be shown.
@@ -19,6 +20,8 @@ pub enum Origin {
     Internal,
     /// A key mapping replaying its keys (`:map` or `:noremap`).
     Mapping,
+    /// A key replayed from a register by `@a`/`@@`.
+    Macro,
     /// An `nvim_*` RPC method.
     Rpc,
 }
@@ -33,12 +36,12 @@ impl Origin {
 
     /// Whether a command run with this origin may open a prompt.
     ///
-    /// A typed command may, and so may a mapping: a mapping's remaining rhs
+    /// A typed command may, and so may a mapping or a macro: their remaining
     /// keys are fed through the same key route as typed keys, so they answer
     /// the prompt it opened. `Script`, `Internal` and `Rpc` cannot answer a
     /// prompt, so a command that needs one refuses with an error and leaves
     /// the buffer unchanged.
     pub fn can_prompt(self) -> bool {
-        matches!(self, Self::Typed | Self::Mapping)
+        matches!(self, Self::Typed | Self::Mapping | Self::Macro)
     }
 }

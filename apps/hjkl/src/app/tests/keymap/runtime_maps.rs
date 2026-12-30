@@ -739,3 +739,28 @@ fn a_mapping_origin_key_cannot_quit_or_dismiss_an_overlay() {
     assert!(!app.exit_requested, "a mapping-origin Ctrl-C must not quit");
     assert!(app.info_popup.is_some());
 }
+
+/// A macro holding a mapped key replays it through the key route, so the
+/// mapping still expands.
+#[test]
+fn macro_replay_expands_a_mapping() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "one\ntwo\nthree");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.dispatch_ex_from("nnoremap x dd", Origin::Internal);
+
+    // `qa x q` — the recording holds the typed `x`, not its rhs.
+    macro_key_seq(&mut app, &[ck('q'), ck('a'), ck('x'), ck('q')]);
+    seed_buffer(&mut app, "one\ntwo\nthree");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    macro_key_seq(&mut app, &[ck('@'), ck('a')]);
+
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["two", "three"],
+        "the replayed mapped key must expand to its rhs"
+    );
+}

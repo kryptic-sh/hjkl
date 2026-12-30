@@ -1,8 +1,9 @@
 //! The key route: one path for a key into the app and the editor.
 //!
 //! Owns [`App::feed_key`] (the one route every origin feeds), the typed-key
-//! [`App::handle_keypress`] wrapper and [`App::feed_rpc_keys`] (RPC key
-//! notation fed through the route as [`Origin::Rpc`]).
+//! [`App::handle_keypress`] wrapper, [`App::feed_rpc_keys`] (RPC key notation
+//! fed through the route as [`Origin::Rpc`]) and macro replay
+//! ([`Origin::Macro`]).
 
 use hjkl_engine::VimMode;
 use hjkl_keymap::Chord as KmChord;
@@ -40,8 +41,9 @@ impl App {
     /// Feed one key through the app key route on behalf of `origin`.
     ///
     /// This is the one way a key reaches the app and the editor: typed keys
-    /// ([`Origin::Typed`]), mapping replay ([`Origin::Mapping`]) and RPC
-    /// input ([`Origin::Rpc`]) all come through here.
+    /// ([`Origin::Typed`]), mapping replay ([`Origin::Mapping`]), macro replay
+    /// ([`Origin::Macro`]) and RPC input ([`Origin::Rpc`]) all come through
+    /// here.
     ///
     /// Every origin answers a prompt that is open — the `:` / `!` / `/` / `?`
     /// fields, the `:s///c` confirm, the crash-recovery and disk-change
@@ -53,9 +55,9 @@ impl App {
     /// count-prefix buffering, which-key navigation and the macro recorder
     /// hooks. Any other origin
     /// goes from the prompts straight to the chord route (keymap trie, app
-    /// actions and engine fall-through), so a mapping or RPC key can open the
-    /// command line, search, move, edit or insert, but cannot quit via Ctrl-C
-    /// or dismiss an overlay.
+    /// actions and engine fall-through), so a mapping, macro or RPC key can
+    /// open the command line, search, move, edit or insert, but cannot quit
+    /// via Ctrl-C or dismiss an overlay.
     pub(crate) fn feed_key(&mut self, key: KeyEvent, origin: Origin) -> KeyOutcome {
         let typed = matches!(origin, Origin::Typed);
         let prev_origin = std::mem::replace(&mut self.key_route_origin, origin);
@@ -207,6 +209,9 @@ impl App {
         // Intercept BEFORE normal engine routing so y/n/a/q/l reach
         // the confirm handler rather than the vim FSM.
         if self.confirming_substitute.is_some() {
+            if typed {
+                self.record_prompt_key(key.clone());
+            }
             self.handle_confirm_substitute_key(key);
             return KeyOutcome::Continue;
         }

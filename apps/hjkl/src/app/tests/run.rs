@@ -316,7 +316,8 @@ fn run_with_an_ex_command_matches_dispatch_ex_from() {
     );
 }
 
-/// Only a typed origin records history; `Mapping` joins the internal kinds.
+/// Only a typed origin records history; `Mapping` and `Macro` join the
+/// internal kinds.
 #[test]
 fn only_a_typed_origin_records_history() {
     assert!(Origin::Typed.records_history());
@@ -324,6 +325,7 @@ fn only_a_typed_origin_records_history() {
         Origin::Script,
         Origin::Internal,
         Origin::Mapping,
+        Origin::Macro,
         Origin::Rpc,
     ] {
         assert!(
@@ -333,13 +335,14 @@ fn only_a_typed_origin_records_history() {
     }
 }
 
-/// A typed command may show a prompt, and so may a mapping (its remaining
-/// rhs keys take the key route and answer the prompt it opened); the other
-/// origins refuse instead.
+/// A typed command may show a prompt, and so may a mapping or a macro (their
+/// remaining keys take the key route and answer the prompt it opened); the
+/// other origins refuse instead.
 #[test]
-fn typed_and_mapping_origins_can_prompt() {
+fn typed_mapping_and_macro_origins_can_prompt() {
     assert!(Origin::Typed.can_prompt());
     assert!(Origin::Mapping.can_prompt());
+    assert!(Origin::Macro.can_prompt());
     for origin in [Origin::Script, Origin::Internal, Origin::Rpc] {
         assert!(
             !origin.can_prompt(),

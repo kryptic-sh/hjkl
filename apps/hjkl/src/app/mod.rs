@@ -300,14 +300,15 @@ pub struct App {
     /// (h/l/w/b/dw/diw/...) work inside the prompt.
     pub command_field: Option<TextFieldEditor>,
     /// Who opened the active `:` command field: [`Origin::Typed`] for a typed
-    /// `:`, [`Origin::Mapping`] for one a mapping's rhs opened. The line runs
-    /// with this origin on Enter, and the field resets it to `Typed` when it
-    /// closes.
+    /// `:`, [`Origin::Mapping`] or [`Origin::Macro`] for one a mapping's rhs or
+    /// a macro replay opened. The line runs with this origin on Enter, and the
+    /// field resets it to `Typed` when it closes.
     pub(crate) command_prompt_origin: Origin,
     /// Origin of the key [`Self::feed_key`] is routing right now. Prompt-opening
     /// actions stamp it on the prompt they open, so the prompt runs its line as
     /// the origin whose keys answer it (typed keys stay typed, a mapping stays
-    /// a mapping) even though a typed key's keymap action runs as `Internal`.
+    /// a mapping, a macro stays a macro) even though a typed key's keymap
+    /// action runs as `Internal`.
     pub(crate) key_route_origin: Origin,
     /// Byte replace-range in the command field for the active `:` completion
     /// popup. Set whenever the popup is populated; cleared when the prompt
