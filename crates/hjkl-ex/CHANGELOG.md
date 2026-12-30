@@ -8,6 +8,8 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-30
+
 ### Added
 
 - `ResolvedCommand`, `complete_with_lookup` and
@@ -132,7 +134,8 @@ patch bumps.
   `:delm[arks]`, `:cd`, `:pwd`, `:fold*`, `:%`, `:#`, `:<cword>` expansion +
   filename modifiers.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.40.0...v0.45.0
 [0.40.0]: https://github.com/kryptic-sh/hjkl/compare/v0.5.1...v0.40.0

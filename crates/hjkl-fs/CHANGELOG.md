@@ -95,5 +95,5 @@ this project adheres to
 - `dirs` — XDG paths threaded through `hjkl-xdg`, plus `ensure_private_dir` and
   the `private_cache_subdir` / `private_state_subdir` helpers.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0

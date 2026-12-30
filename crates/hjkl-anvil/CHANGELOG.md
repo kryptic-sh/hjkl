@@ -245,7 +245,7 @@ warnings under `-D warnings` after the test-gating; superseded by 0.2.3._
 
   Gated behind the `sync` Cargo feature; not compiled for downstream consumers.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
 [0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.40.0...v0.47.0
 [0.40.0]: https://github.com/kryptic-sh/hjkl/compare/v0.2.4...v0.40.0
 [0.2.4]: https://github.com/kryptic-sh/hjkl-anvil/releases/tag/v0.2.4

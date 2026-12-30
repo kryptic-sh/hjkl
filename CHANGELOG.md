@@ -8,6 +8,8 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-30
+
 ### Added
 
 - `hjkl-ex`: `ResolvedCommand`, `complete_with_lookup` and
@@ -17,6 +19,9 @@ patch bumps.
 - `:` completion reads the app's command table: `:debug` completes `on`/`off`,
   and the `:map` verbs show their argument placeholder and accept a trailing
   space.
+- `hjkl-engine`: `options_registry::copy_scope` copies every option in one scope
+  between `Settings`, and `changed_options` returns the `OptionDesc`s whose
+  value differs between two `Settings`.
 
 ### Changed (BREAKING)
 
@@ -45,9 +50,10 @@ patch bumps.
   exit.
 - Every edit path now ends in one `settle`, which asks each buffer what changed
   since it last settled: ex commands settle before the next key, `:s///c` and
-  LSP format tell the language server, and `:put` and LSP format make one undo
-  step. `:put` into a `nomodifiable` buffer or the blame view is refused with
-  E21 instead of panicking.
+  LSP format tell the language server, and `:put`, LSP format and the LSP
+  workspace edit (rename, code action) make one undo step. `:put` into a
+  `nomodifiable` buffer or the blame view is refused with E21 instead of
+  panicking.
 - A two-key `PendingState` chord such as `yy` or `dd` left the which-key prefix
   timer armed, so once `which_key_delay` elapsed `compute_poll_timeout` returned
   zero and the editor spun a core until the next keypress. Resolving a pending
@@ -71,6 +77,12 @@ patch bumps.
   `foldcolumn`) stay scoped per window and survive buffer switches in that
   window, while global options propagate across all open buffers/windows and
   newly opened buffers.
+
+### Internal
+
+- CI runs the sway Wayland clipboard test in its own job on `archlinux:latest`,
+  and the `cargo fmtv` alias (`imports_layout=Vertical`) enforces one import per
+  line, with its reformat commit listed in `.git-blame-ignore-revs`.
 
 ## [0.49.0] - 2026-12-27
 
@@ -7142,7 +7154,8 @@ the editor side.
   `hjkl-editor`, and `hjkl-ratatui` names on crates.io. No public API.
 - `MIGRATION.md` — extraction plan and design rationale.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/kryptic-sh/hjkl/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.46.0...v0.47.0

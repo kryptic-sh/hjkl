@@ -6,12 +6,19 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-30
+
 ### Changed (breaking)
 
 - `options_registry`: `OptScope` adds `WindowLocal`, `OptionDesc` adds
-  `persist: bool` (struct literals must set it), options in `OPTIONS` are
-  classified into `Global`, `BufferLocal`, and `WindowLocal`, and `copy_scope` /
-  `changed_options` are added.
+  `persist: bool` (struct literals must set it), and options in `OPTIONS` are
+  classified into `Global`, `BufferLocal`, and `WindowLocal`.
+
+### Added
+
+- `options_registry`: `copy_scope` copies every option in one scope from one
+  `Settings` to another, and `changed_options` returns the `OptionDesc`s whose
+  value differs between two `Settings`.
 
 ## [0.49.0] - 2026-12-27
 
@@ -1182,7 +1189,8 @@ re-entering the engine FSM.
 
 - Standalone `LICENSE`, `.gitignore`, and `ci.yml` workflow at the repo root.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.47.0
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.41.0...v0.45.0
