@@ -5,6 +5,7 @@
 //! [`App::route_chord_key`], [`App::route_chord_key_inner`].
 
 use super::App;
+use super::Origin;
 use super::keymap_build::engine_input_to_key_event;
 use hjkl_vim::VimEditorExt;
 
@@ -871,7 +872,8 @@ impl App {
             // `take_or`. Mirrors the Normal-mode dispatch in step (3) below.
             let count = self.pending_count.peek().max(1);
             let mut replay: Vec<hjkl_keymap::KeyEvent> = Vec::new();
-            let consumed = self.dispatch_keymap_in_mode(km_ev, count, &mut replay, km_mode);
+            let consumed =
+                self.dispatch_keymap_in_mode(km_ev, count, &mut replay, km_mode, Origin::Internal);
             if consumed {
                 self.sync_after_engine_mutation();
                 return true;

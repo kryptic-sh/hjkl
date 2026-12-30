@@ -24,6 +24,7 @@ use hjkl_vim::VimEditorExt;
 use super::{
     App,
     IndentFlash,
+    Origin,
 };
 
 use std::time::Instant;
@@ -631,7 +632,16 @@ impl App {
                             continue;
                         };
                         let mut sub_replay = Vec::new();
-                        let consumed = self.dispatch_keymap_in_mode(ev, 1, &mut sub_replay, mode);
+                        // This arm is a mapping replay (`replay_depth` was
+                        // incremented above), so every replayed key is a
+                        // Mapping.
+                        let consumed = self.dispatch_keymap_in_mode(
+                            ev,
+                            1,
+                            &mut sub_replay,
+                            mode,
+                            Origin::Mapping,
+                        );
                         if !consumed && sub_replay.len() <= 1 {
                             self.replay_km_events_to_engine(&sub_replay);
                         }

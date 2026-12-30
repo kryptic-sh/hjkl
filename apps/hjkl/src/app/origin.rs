@@ -2,8 +2,8 @@
 //!
 //! Vim remembers only the commands the user typed: the `":` register and `@:`
 //! replay follow the same rule (`:help cmdline`). A command run from startup
-//! flags, an RPC call or an internal caller (a picker, the explorer, the menu,
-//! a key action) runs, but is not remembered.
+//! flags, an RPC call, a mapping replay or an internal caller (a picker, the
+//! explorer, the menu, a key action) runs, but is not remembered.
 
 /// Who asked for an ex command; decides what is remembered.
 #[derive(Debug, Clone, Copy)]
@@ -16,6 +16,8 @@ pub enum Origin {
     /// A key action, menu, picker, explorer or `@:` replay running the action
     /// directly.
     Internal,
+    /// A key mapping replayed its keys through the recursive replay path.
+    Mapping,
     /// An `nvim_*` RPC method.
     Rpc,
 }

@@ -171,7 +171,13 @@ impl App {
         count: u32,
         out_replay: &mut Vec<hjkl_keymap::KeyEvent>,
     ) -> bool {
-        self.dispatch_keymap_in_mode(km_ev, count, out_replay, hjkl_vim::Mode::Normal)
+        self.dispatch_keymap_in_mode(
+            km_ev,
+            count,
+            out_replay,
+            hjkl_vim::Mode::Normal,
+            Origin::Internal,
+        )
     }
 
     /// Mode-generalized chord dispatch. Feed `km_ev` into the trie for `mode`
@@ -185,6 +191,7 @@ impl App {
         count: u32,
         out_replay: &mut Vec<hjkl_keymap::KeyEvent>,
         mode: hjkl_vim::Mode,
+        origin: Origin,
     ) -> bool {
         use hjkl_keymap::KeyResolve;
         let now = std::time::Instant::now();
@@ -204,7 +211,7 @@ impl App {
                         action: binding.action,
                         count: count.max(1) as usize,
                     },
-                    Origin::Internal,
+                    origin,
                 );
                 true
             }

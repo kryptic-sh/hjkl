@@ -24,7 +24,8 @@ fn runtime_nmap_registers_on_trie_and_fires() {
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('x'), KmMods::NONE);
     let mut replay = Vec::new();
-    let consumed = app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal);
+    let consumed =
+        app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal, Origin::Internal);
     assert!(consumed, "nmap x should match and be consumed by trie");
     // After recursive replay of 'y' to Normal-mode trie (unbound → engine):
     // no crash and replay is empty (consumed via engine path).
@@ -52,7 +53,8 @@ fn noremap_does_not_recurse_through_trie() {
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
-    let consumed = app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal);
+    let consumed =
+        app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal, Origin::Internal);
     assert!(consumed, "nnoremap a should match");
     // Non-recursive: b goes straight to engine, not back through trie.
     // 'b' binding (nmap b y) must NOT fire a second Replay; engine just
@@ -79,7 +81,8 @@ fn imap_jj_enters_normal_mode() {
     let mut replay = Vec::new();
 
     // First 'j' — should be Pending.
-    let consumed = app.dispatch_keymap_in_mode(j_ev, 1, &mut replay, Mode::Insert);
+    let consumed =
+        app.dispatch_keymap_in_mode(j_ev, 1, &mut replay, Mode::Insert, Origin::Internal);
     assert!(
         consumed,
         "first j should be pending (chord not yet complete)"
@@ -87,7 +90,8 @@ fn imap_jj_enters_normal_mode() {
     assert_eq!(app.active_editor().vim_mode(), VimMode::Insert);
 
     // Second 'j' — should match and produce Replay{<Esc>}.
-    let consumed = app.dispatch_keymap_in_mode(j_ev, 1, &mut replay, Mode::Insert);
+    let consumed =
+        app.dispatch_keymap_in_mode(j_ev, 1, &mut replay, Mode::Insert, Origin::Internal);
     assert!(consumed, "second j should match imap jj");
     assert_eq!(
         app.active_editor().vim_mode(),
@@ -142,7 +146,8 @@ fn cyclic_recursive_map_bails_without_stack_overflow() {
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
-    let consumed = app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal);
+    let consumed =
+        app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal, Origin::Internal);
     assert!(consumed, "nmap a should match and consume");
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(
@@ -170,7 +175,8 @@ fn unmap_removes_from_trie() {
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
-    let consumed = app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal);
+    let consumed =
+        app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal, Origin::Internal);
     assert!(!consumed, "unmapped `a` should be unbound");
     assert_eq!(replay.len(), 1, "unbound key should be in replay");
 }
@@ -199,13 +205,15 @@ fn colon_nmap_via_extracted_handler() {
     let x_ev = KmEvent::new(KmCode::Char('x'), KmMods::NONE);
     let mut replay = Vec::new();
     // First key (<leader>) should be Pending.
-    let pending = app.dispatch_keymap_in_mode(leader_ev, 1, &mut replay, Mode::Normal);
+    let pending =
+        app.dispatch_keymap_in_mode(leader_ev, 1, &mut replay, Mode::Normal, Origin::Internal);
     assert!(
         pending,
         "<leader> should be pending (chord not yet complete)"
     );
     // Second key (x) should complete and be consumed.
-    let consumed = app.dispatch_keymap_in_mode(x_ev, 1, &mut replay, Mode::Normal);
+    let consumed =
+        app.dispatch_keymap_in_mode(x_ev, 1, &mut replay, Mode::Normal, Origin::Internal);
     assert!(consumed, "<leader>x should be consumed by trie");
 }
 
@@ -224,7 +232,8 @@ fn colon_unmap_via_extracted_handler() {
     use hjkl_vim::Mode;
     let km_ev = KmEvent::new(KmCode::Char('a'), KmMods::NONE);
     let mut replay = Vec::new();
-    let consumed = app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal);
+    let consumed =
+        app.dispatch_keymap_in_mode(km_ev, 1, &mut replay, Mode::Normal, Origin::Internal);
     assert!(
         !consumed,
         "unmapped `a` should be unbound after unmap via extracted handler"
