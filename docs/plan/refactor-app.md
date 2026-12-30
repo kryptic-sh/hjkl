@@ -37,9 +37,9 @@ to `render.rs`, `HoverTimer` to `lsp_glue.rs` (A5 moves it to `hover`),
 and `CmdLineWindow` to `prompt.rs` (A11 moves them to `cmdline_window`), and the
 chord state to `chord_routing.rs`. `mod.rs` re-exports them.
 
-**`ex_host_cmds.rs` has no move slice.** I5 rewrites it as one table, here among
-the moves. It changes no behaviour, and the order of registration stays, because
-it decides prefix matches. Split the result only if it is still over the limit.
+**`ex_host_cmds.rs` has no move slice.** Its commands moved onto the command
+table by command-seam C4b (`app/command_table/host.rs`) before this plan ran, so
+there is nothing left to move.
 
 ## Cuts
 

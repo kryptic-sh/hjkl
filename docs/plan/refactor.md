@@ -87,7 +87,7 @@ large `.toml` and `.scm` files are data.
 | `crates/hjkl-vim/src/vim/text_object.rs`              | 1713 / 155   | `text_object/`: sentence, tag, quote, bracket, paragraph; abbreviation expansion to `vim/abbrev.rs` (E9)                                                                 |
 | `crates/hjkl-vim/src/normal.rs`                       | 1678 / 0     | `normal/`: visual, pending, brackets, sneak, macros (E8)                                                                                                                 |
 | `crates/hjkl-clipboard/src/backend/x11_thread.rs`     | 1676 / 1053  | `x11_thread/`: events, serve, get, set, mime (L6)                                                                                                                        |
-| `apps/hjkl/src/app/ex_host_cmds.rs`                   | 1631 / 0     | one data struct and a table first (I5); split only if still over                                                                                                         |
+| `apps/hjkl/src/app/ex_host_cmds.rs`                   | 1631 / 0     | moved onto the command table by command-seam C4b (`app/command_table/host.rs`); I5 superseded                                                                            |
 | `crates/hjkl-engine/src/types.rs`                     | 1622 / 837   | `types/`: options, host, buffer traits, selection, style, input, snapshot, errors (E2)                                                                                   |
 | `crates/hjkl-engine/src/motions.rs`                   | 1574 / 1306  | `motions/`: horizontal, vertical, word, paragraph, brackets, viewport (E3)                                                                                               |
 | `crates/hjkl-vim-tui/tests/vim_fsm.rs`                | 0 / 6429     | `tests/vim_fsm/` by feature (T3)                                                                                                                                         |
@@ -286,9 +286,9 @@ one in the editor that is matched by its text:
 The near copies among the `highlight_range*` methods are joined by their cut in
 the libraries plan, and `BufferId` by I12.
 
-**I5. `ex_host_cmds`** has 50 `impl HostCmd` blocks of the same shape
-(`grep -c 'impl HostCmd' apps/hjkl/src/app/ex_host_cmds.rs`). One data struct
-and a table. It is in the binary, so no public API changes.
+**I5. `ex_host_cmds`** is done by C4b of
+[the command seam plan](./command-seam.md): the host commands are entries in
+`app/command_table/host.rs`.
 
 **I6. `nvim_api` errors.** 109 arms
 (`grep -c 'Err(e) => return err(stdout, msgid, &e)' apps/hjkl/src/nvim_api.rs`).

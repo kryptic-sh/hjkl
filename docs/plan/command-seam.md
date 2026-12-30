@@ -1,9 +1,9 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C3, C4a and C4c done; C4b and C5–C9
-remain.** Asked by the owner after a review found bugs that had one cause: each
-place that runs a command does its own checks before it and its own cleanup
-after it, and some forget a step.
+**Status: in progress (2026-12-30): C1–C4 done; C5–C9 remain.** Asked by the
+owner after a review found bugs that had one cause: each place that runs a
+command does its own checks before it and its own cleanup after it, and some
+forget a step.
 
 ## Where it stands
 
@@ -77,7 +77,8 @@ beside the one it introduces.
   - **C4b.** Host commands onto the table with a range; the `:l*` location-list
     fix. Decided 2026-12-30: `:lopen`/`:lnext`/`:lprev`/`:lfirst`/`:llast` are
     vim's location-list commands, and the diagnostics picker moves to a
-    hjkl-only `:LspDiagnostics`.
+    hjkl-only `:LspDiagnostics` (app-table only until C7). Done 2026-12-30;
+    `:%x` on a clean buffer quits without writing, as `:x` does.
   - **C4c.** Completion reads the table (including `:debug`'s `on`/`off`
     choices, which have no field yet). Done 2026-12-30.
 - **C5. Needs.** Shell, file, modifiable, special-buffer and unsaved-changes
