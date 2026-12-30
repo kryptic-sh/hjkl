@@ -1,7 +1,7 @@
 # One seam for every command
 
-**Status: in progress (2026-12-31): C1–C5, C6a–C6c, C7, C8a–C8b and C9 done; C8c
-remains.** Asked by the owner after a review found bugs that had one cause: each
+**Status: done (2026-12-31): C1–C5, C6a–C6c, C7, C8 and C9 done; ready to
+retire.** Asked by the owner after a review found bugs that had one cause: each
 place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
 
@@ -33,8 +33,10 @@ Read on 2026-12-26; line-by-line facts go stale, so check before each slice.
 
 - **`Command`** is an ex line or a key action with its count. Both end in one
   table entry.
-- **`Origin`** says who asked: typed, script, mapping, internal, RPC. It alone
-  decides history and `@:`, whether a prompt can be shown, and the policy.
+- **`Origin`** says who asked: typed, script, mapping, macro, internal, RPC. It
+  alone decides history and `@:`, whether a command's own prompt can be shown
+  (`can_prompt`: typed, mapping, macro), whether a key-driven prompt opens
+  (`drives_key_prompts`: everything except script and internal), and the policy.
 - **One table.** An entry has the name, abbreviation, argument kind, range and
   bar rules, whether `%` expands in its argument, and what the command _needs_:
   a shell, file access, a modifiable buffer, an editor window. The lookup is one
@@ -130,11 +132,13 @@ beside the one it introduces.
   - **C6c.** Prompt policy: `Origin` decides whether a prompt can be shown,
     mouse gated during prompts, `:cdo` reports on a prompt. Decided by the owner
     2026-12-30: a command that needs a prompt its origin cannot show (`Script`,
-    `Internal`, `Rpc`; `Mapping` prompts since C8a) reports an error and leaves
-    the buffer unchanged; `pending_disk_change` in a non-interactive session
-    stays pending with a warning. Done 2026-12-30: `Origin::can_prompt`, the
-    substitute-confirm refusal, the mouse gate, and the non-interactive
-    disk-change warning (with the sibling `W:` disk warnings unified on Warn).
+    `Internal`, `Rpc`, each at the time of the decision; `Mapping` prompts since
+    C8a and `Macro` since C8c1, and `Rpc` keys drive key-driven prompts since
+    C8c2) reports an error and leaves the buffer unchanged;
+    `pending_disk_change` in a non-interactive session stays pending with a
+    warning. Done 2026-12-30: `Origin::can_prompt`, the substitute-confirm
+    refusal, the mouse gate, and the non-interactive disk-change warning (with
+    the sibling `W:` disk warnings unified on Warn).
 - **C7. Headless and embed on `App`.** Split in two:
   - **C7a.** `--headless` on a non-interactive script `App`:
     `App::new_script`/`AppSession`, `new_non_interactive_no_swap`, bank sharing
@@ -163,9 +167,10 @@ beside the one it introduces.
     `feed_builtin`, additive) so `:noremap` suppresses user mappings only. Done
     2026-12-31.
   - **C8b.** `nvim_input`, `nvim_feedkeys` and `hjkl_input` feed the same route
-    as `Origin::Rpc` (which stays non-prompting): `App::feed_rpc_keys` decodes
-    vim notation, normalises a raw CR/LF to Enter, falls through to the editor
-    on unbound keys and stops on exit. Done 2026-12-31; `:w\r` and `:w\n` run,
+    as `Origin::Rpc` (which cannot show a command's own prompt, but drives
+    key-driven prompts like typed keys): `App::feed_rpc_keys` decodes vim
+    notation, normalises a raw CR/LF to Enter, falls through to the editor on
+    unbound keys and stops on exit. Done 2026-12-31; `:w\r` and `:w\n` run,
     mappings expand, a direct prompt-needing command is refused while a
     mapping's rhs may prompt (see `docs/backlog/mapping-replay-edges.md`).
   - **C8c.** Macro replay takes the route with its own origin and answers
@@ -175,7 +180,15 @@ beside the one it introduces.
       `run_macro_replay` feeds each key through `feed_key` and falls through to
       `dispatch_fallthrough_key`; a typed confirm answer (`y` at `:s///c`) is
       recorded too. Done 2026-12-31.
-    - **C8c2.** Filter/search prompt policy; cmdline-window commit origin.
+    - **C8c2.** `Origin::drives_key_prompts` for the key-driven prompts; a
+      filter or search prompt opened by an origin that cannot drive one
+      (`Script`, `Internal`) reports the refusal and changes nothing;
+      `key_prompt_origin` reads the feed origin inside `feed_key` (typed key
+      actions run as `Internal`) and the action origin outside it; a timed-out
+      chord keeps the origin of the keys that left it pending
+      (`keymap_chord_origin`); the command-line window stores the origin that
+      opened it (`<C-f>` keeps the command prompt's origin) and commits its line
+      as that origin. Done 2026-12-31.
 - **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where
   the table says so. Split in two:
   - **C9a.** `|` splitting: `hjkl_ex::BarRule` (`Splits`, `InArgument`,

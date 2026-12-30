@@ -48,6 +48,13 @@ patch bumps.
   next key answers it (instead of the prompt being left open), a macro answers
   every open prompt the route knows, and recording keeps a typed confirm answer
   (`y` at `:s///c`) in the register.
+- The `!` filter and `/`/`?` search prompts open only for keys that can answer
+  them (typed keys, mappings, macros, RPC keys), so a script or internal action
+  reports `! needs a prompt…` / `search needs a prompt…` instead of leaving an
+  unanswerable prompt open; a chord that resolves after its timeout keeps the
+  origin of the keys that typed it, and the command-line window (`q:`, `<C-f>`)
+  commits its line as the origin that opened it, so `nnoremap Q :` followed by
+  `<C-f><CR>` no longer enters the ex history.
 - Editing commands on a `nomodifiable` buffer or in the blame view now report
   `E21` instead of silently doing nothing or applying the change: `:s`, `:sort`,
   `:m`, `:d`, `:j`, `:>`, `:<`, `:retab`, `:comment`, `:uncomment`, `:put`,
