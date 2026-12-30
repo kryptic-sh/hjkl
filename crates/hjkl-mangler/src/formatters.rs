@@ -3,9 +3,12 @@
 use std::io::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Child;
 use std::process::Command;
+use std::process::ExitStatus;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -518,6 +521,19 @@ fn run_formatter_with_timeout(
     project_root: &Path,
     timeout: Duration,
 ) -> Result<String, FormatError> {
+    let mut child = spawn_formatter(tool_name, static_args, extra_args, project_root)?;
+    let mut pipes = feed_and_read(&mut child, source, tool_name);
+    let status = wait_for_child(&mut child, timeout, pipes.stdin.take())?;
+    formatter_result(tool_name, status, pipes)
+}
+
+/// Spawn the formatter subprocess with its stdio piped.
+fn spawn_formatter(
+    tool_name: &str,
+    static_args: &[&str],
+    extra_args: &[&str],
+    project_root: &Path,
+) -> Result<Child, FormatError> {
     let (program, rest) = match static_args {
         [] => {
             return Err(FormatError::Io(std::io::Error::new(
@@ -543,7 +559,7 @@ fn run_formatter_with_timeout(
     let Ok(program) = resolve_tool(program) else {
         return Err(FormatError::NotInstalled(tool_name.to_owned()));
     };
-    let mut child = match Command::new(program)
+    match Command::new(program)
         .args(rest)
         .args(extra_args)
         .current_dir(cwd)
@@ -552,13 +568,24 @@ fn run_formatter_with_timeout(
         .stderr(Stdio::piped())
         .spawn()
     {
-        Ok(c) => c,
+        Ok(c) => Ok(c),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(FormatError::NotInstalled(tool_name.to_owned()));
+            Err(FormatError::NotInstalled(tool_name.to_owned()))
         }
-        Err(e) => return Err(FormatError::Io(e)),
-    };
+        Err(e) => Err(FormatError::Io(e)),
+    }
+}
 
+/// Pipes attached to a running formatter: the stdout/stderr reader threads and
+/// the stdin writer thread.
+struct FormatterPipes {
+    stdout: JoinHandle<std::io::Result<Vec<u8>>>,
+    stderr: JoinHandle<std::io::Result<Vec<u8>>>,
+    stdin: Option<JoinHandle<()>>,
+}
+
+/// Start the stdout/stderr reader threads and the stdin writer thread.
+fn feed_and_read(child: &mut Child, source: &str, tool_name: &str) -> FormatterPipes {
     // Drain stdout / stderr concurrently in background threads.
     //
     // CRITICAL: without this, a formatter whose output (or the partial
@@ -577,8 +604,8 @@ fn run_formatter_with_timeout(
     // CRITICAL: the write must not happen on this thread. A hung formatter
     // that never reads stdin leaves `write_all` blocked forever once `source`
     // exceeds the OS pipe buffer (typically 64 KiB on Linux) — and that block
-    // would happen *before* the timeout loop below ever starts, wedging the
-    // caller permanently.
+    // would happen *before* the timeout loop in `wait_for_child` starts,
+    // wedging the caller permanently.
     //
     // Tolerate `BrokenPipe` — the child may have already errored and closed
     // its end before we finished writing (e.g. rustfmt rejecting a bad flag,
@@ -605,6 +632,19 @@ fn run_formatter_with_timeout(
         })
     });
 
+    FormatterPipes {
+        stdout: stdout_handle,
+        stderr: stderr_handle,
+        stdin: stdin_handle,
+    }
+}
+
+/// Poll for child exit until `timeout`, killing and reaping it on timeout.
+fn wait_for_child(
+    child: &mut Child,
+    timeout: Duration,
+    stdin_handle: Option<JoinHandle<()>>,
+) -> Result<Option<ExitStatus>, FormatError> {
     // Poll for child exit with deadline. Reader threads drain pipes the
     // whole time so the child can never block on a full stdout buffer.
     let deadline = Instant::now() + timeout;
@@ -630,17 +670,28 @@ fn run_formatter_with_timeout(
         let _ = h.join();
     }
 
+    Ok(status)
+}
+
+/// Map the child's exit status and captured pipes to the formatter result.
+fn formatter_result(
+    tool_name: &str,
+    status: Option<ExitStatus>,
+    pipes: FormatterPipes,
+) -> Result<String, FormatError> {
     let Some(status) = status else {
         tracing::warn!(tool = tool_name, "formatter timed out");
         return Err(FormatError::Timeout);
     };
 
     // Child exited — join reader threads to get the bytes.
-    let stdout_bytes = stdout_handle
+    let stdout_bytes = pipes
+        .stdout
         .join()
         .expect("stdout reader thread panicked")
         .map_err(FormatError::Io)?;
-    let stderr_bytes = stderr_handle
+    let stderr_bytes = pipes
+        .stderr
         .join()
         .expect("stderr reader thread panicked")
         .map_err(FormatError::Io)?;
