@@ -441,3 +441,227 @@ fn run_with_a_picker_jump_to_row_col_moves_the_cursor_and_settles() {
         "a picker jump must settle the moved viewport"
     );
 }
+
+// ── Menu actions through the seam ───────────────────────────────────────────
+
+/// Tab-closing menu kinds close the right tabs through the `run` seam and
+/// record no ex history.
+#[test]
+fn menu_tab_close_kinds_close_their_tabs_through_the_seam() {
+    use crate::menu::MenuAction;
+
+    // TabCloseRight: from the first tab, closes the two to its right.
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("tabnew");
+    app.dispatch_ex("tabnew");
+    app.dispatch_ex("tabprevious");
+    app.dispatch_ex("tabprevious");
+    assert_eq!(app.tabs.len(), 3);
+    assert_eq!(app.active_tab, 0, "precondition: first tab is active");
+    let history_before = app.ex_history.clone();
+    app.invoke_menu_action(MenuAction::TabCloseRight);
+    assert_eq!(app.tabs.len(), 1, "TabCloseRight keeps only the active tab");
+    assert_eq!(
+        app.ex_history, history_before,
+        "a menu action records no ex"
+    );
+
+    // TabCloseLeft: from the last tab, closes the two to its left.
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("tabnew");
+    app.dispatch_ex("tabnew");
+    assert_eq!(app.tabs.len(), 3);
+    assert_eq!(app.active_tab, 2, "precondition: last tab is active");
+    app.invoke_menu_action(MenuAction::TabCloseLeft);
+    assert_eq!(app.tabs.len(), 1, "TabCloseLeft keeps only the active tab");
+    assert_eq!(app.active_tab, 0, "the surviving tab moves to index 0");
+
+    // TabCloseOthers: keeps the active tab and drops the rest.
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("tabnew");
+    app.dispatch_ex("tabnew");
+    app.dispatch_ex("tabprevious");
+    assert_eq!(app.tabs.len(), 3);
+    assert_eq!(app.active_tab, 1, "precondition: middle tab is active");
+    app.invoke_menu_action(MenuAction::TabCloseOthers);
+    assert_eq!(
+        app.tabs.len(),
+        1,
+        "TabCloseOthers keeps only the active tab"
+    );
+    assert_eq!(app.bus.last_body_or_empty(), "tabonly");
+}
+
+/// Each `menu_app_action` entry runs its app action: the file picker opens,
+/// the rename hint matches the key action, the LSP commands report the
+/// no-server error, diagnostics report none at the cursor, and window
+/// equalize/close act on the layout.
+#[test]
+fn menu_kinds_with_an_app_action_dispatch_it() {
+    use crate::menu::MenuAction;
+
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.invoke_menu_action(MenuAction::OpenFilePicker);
+    assert!(app.picker.is_some(), "OpenFilePicker must open the picker");
+    app.picker = None;
+
+    app.invoke_menu_action(MenuAction::LspRename);
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "use :Rename <newname> to rename",
+        "LspRename must keep the key action's hint"
+    );
+
+    for (action, label) in [
+        (MenuAction::LspGotoDefinition, "LspGotoDefinition"),
+        (MenuAction::LspGotoReferences, "LspGotoReferences"),
+        (MenuAction::LspHover, "LspHover"),
+        (MenuAction::LspCodeActions, "LspCodeActions"),
+    ] {
+        app.invoke_menu_action(action);
+        assert_eq!(
+            app.bus.last_body_or_empty(),
+            "LSP: not enabled (set [lsp] enabled = true in config)",
+            "{label} must reach the LSP action"
+        );
+    }
+
+    app.invoke_menu_action(MenuAction::DiagnosticDetail);
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "no diagnostics at cursor",
+        "DiagnosticDetail must reach the diagnostics popup handler"
+    );
+
+    app.dispatch_ex("split");
+    if let window::LayoutTree::Split { ratio, .. } = app.layout_mut() {
+        *ratio = 0.3;
+    }
+    app.invoke_menu_action(MenuAction::WindowEqualize);
+    let ratio = match app.layout() {
+        window::LayoutTree::Split { ratio, .. } => *ratio,
+        _ => panic!("precondition: a split layout"),
+    };
+    assert!(
+        (ratio - 0.5).abs() < 1e-5,
+        "WindowEqualize must equalize the split ratio, got {ratio}"
+    );
+
+    app.dispatch_ex("split");
+    let windows_before = app.windows.iter().filter(|w| w.is_some()).count();
+    app.invoke_menu_action(MenuAction::WindowClose);
+    assert_eq!(
+        app.windows.iter().filter(|w| w.is_some()).count(),
+        windows_before - 1,
+        "WindowClose must close the focused window"
+    );
+}
+
+/// Menu-only LSP kinds run through the seam's envelope: restart reports its
+/// message and a format with no server reports the LSP error.
+#[test]
+fn menu_only_lsp_kinds_run_through_the_seam() {
+    use crate::menu::MenuAction;
+
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.invoke_menu_action(MenuAction::LspRestart);
+    assert_eq!(app.bus.last_body_or_empty(), "LSP restarted");
+
+    app.invoke_menu_action(MenuAction::LspFormat);
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "LSP: not enabled (set [lsp] enabled = true in config)",
+        "LspFormat must reach the format handler"
+    );
+}
+
+// ── Action and menu needs ───────────────────────────────────────────────────
+
+/// `AppAction::OpenGrepPicker` declares the shell need: with shell-out
+/// disabled the action is refused with the same message `:rg` prints and the
+/// picker never opens. (The refusal is the same text the handler guard used
+/// before the guard moved to the gate, so this is a contract pin.)
+#[test]
+fn open_grep_picker_action_refuses_while_shell_out_is_disabled() {
+    use crate::keymap_actions::AppAction;
+
+    let mut app = App::new(None, false, None, None).unwrap();
+    let outcome = hjkl_engine::policy::with_shell_disabled_for_test(|| {
+        app.run_action(AppAction::OpenGrepPicker, 1, Origin::Internal)
+    });
+    assert_eq!(
+        outcome.error_text(),
+        Some(crate::app::command_table::SHELL_OUT_DISABLED),
+        "the action's shell need must refuse with the shell-out message"
+    );
+    assert!(
+        app.picker.is_none(),
+        "a refused grep-picker action must not open the picker"
+    );
+
+    // Positive control: with shell-out allowed the action opens the picker.
+    let mut allowed = App::new(None, false, None, None).unwrap();
+    let outcome = allowed.run_action(AppAction::OpenGrepPicker, 1, Origin::Internal);
+    assert_eq!(outcome.error, None);
+    assert!(
+        allowed.picker.is_some(),
+        "an allowed grep-picker action opens the picker"
+    );
+}
+
+/// The git hunk menu kinds declare the shell need: with shell-out disabled
+/// they refuse before the handler runs, so no hunk warning follows the
+/// refusal. (The old handler guard printed the same text; this pins the gate
+/// that replaced it.)
+#[test]
+fn menu_git_hunk_actions_refuse_while_shell_out_is_disabled() {
+    use crate::menu::MenuAction;
+
+    for action in [
+        MenuAction::GitStageHunk,
+        MenuAction::GitUnstageHunk,
+        MenuAction::GitRevertHunk,
+    ] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        hjkl_engine::policy::with_shell_disabled_for_test(|| {
+            app.invoke_menu_action(action.clone());
+        });
+        assert_eq!(
+            app.bus.last_body_or_empty(),
+            crate::app::command_table::SHELL_OUT_DISABLED,
+            "menu {action:?} must be refused by its shell need"
+        );
+    }
+}
+
+/// The git hunk menu kinds declare the file need: under the confined policy
+/// an escaping buffer name is refused with the `resolve_read_path` message
+/// and the handler never runs.
+#[test]
+fn menu_git_hunk_actions_refuse_an_escaping_buffer_name() {
+    use crate::menu::MenuAction;
+
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("escape.txt");
+    std::fs::write(&path, "a\nb\n").unwrap();
+    for action in [
+        MenuAction::GitStageHunk,
+        MenuAction::GitUnstageHunk,
+        MenuAction::GitRevertHunk,
+        MenuAction::GitShowHunk,
+    ] {
+        let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+        hjkl_engine::policy::with_fs_restricted_for_test(|| {
+            app.invoke_menu_action(action.clone());
+        });
+        assert_eq!(
+            app.bus.last_body_or_empty(),
+            format!(
+                "{}: path {} is outside the working directory (blocked in RPC mode)",
+                path.display(),
+                path.display()
+            ),
+            "menu {action:?} must refuse the escaping name"
+        );
+    }
+}
