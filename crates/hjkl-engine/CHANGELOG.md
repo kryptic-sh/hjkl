@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and `E21_BLAME_VIEW`, so
+  every edit funnel reports the same E21 texts.
+
+### Fixed
+
+- `Editor::restore`, `apply_substitute`, `undo`/`redo` (`u`/`<C-r>`/`:undo`/
+  `:redo`) and `U` refuse on a `nomodifiable` buffer and in the blame view, as
+  vim refuses them; `undo_by_steps`/`redo_by_steps` return `0` when refused.
+  `:earlier`/`:later` still travel on `nomodifiable` and refuse only in blame.
+
 ## [0.50.0] - 2026-12-30
 
 ### Changed (breaking)

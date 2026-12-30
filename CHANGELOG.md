@@ -8,6 +8,31 @@ patch bumps.
 
 ## [Unreleased]
 
+### Added
+
+- `hjkl-ex`: `Needs`, `needs_of`, `read_needs`, `shell_filter_needs` and
+  `SHELL_COMMANDS_DISABLED`. The builtins declare whether they need a shell or a
+  modifiable buffer, and `hjkl_ex::try_dispatch` refuses before running a
+  handler whose need is not met, returning the same error text the handler used
+  to produce.
+- `hjkl-engine`: `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and
+  `E21_BLAME_VIEW`, so every edit funnel reports the same E21 texts.
+
+### Fixed
+
+- Editing commands on a `nomodifiable` buffer or in the blame view now report
+  `E21` instead of silently doing nothing or applying the change: `:s`, `:sort`,
+  `:m`, `:d`, `:j`, `:>`, `:<`, `:retab`, `:comment`, `:uncomment`, `:put`,
+  `:normal`, `:g`/`:v`, `:&`, `:r`, `[range]!cmd`, `:undo`, `:redo` and `U`; LSP
+  workspace edits and formats are refused the same way and push no undo entry.
+  `Editor::restore` and `apply_substitute` also refuse for library callers.
+- Shell-disabled modes refuse `:grep`, `:lgrep`, `:make`, `:lmake` and the `=`
+  external formatter before they spawn, with the `shell commands are disabled`
+  message; `:!` and `:r !cmd` keep their text, and an empty command now reports
+  the refusal too. Restricted modes no longer spawn the formatter at all.
+- Status messages that already carry a vim error code no longer get a second
+  `E: ` prefix (`E: E21: …` became `E21: …`).
+
 ## [0.50.0] - 2026-12-30
 
 ### Added

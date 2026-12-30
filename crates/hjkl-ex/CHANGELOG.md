@@ -8,6 +8,19 @@ patch bumps.
 
 ## [Unreleased]
 
+### Added
+
+- `Needs`, `needs_of`, `read_needs`, `shell_filter_needs`,
+  `SHELL_COMMANDS_DISABLED`: the builtins declare whether they need a shell or a
+  modifiable buffer, and `try_dispatch` refuses before running a handler whose
+  need is not met (same error text as the old per-handler guards).
+
+### Fixed
+
+- `:undo` and `:redo` refuse on a `nomodifiable` buffer and in the blame view,
+  as vim refuses them (`:earlier`/`:later` still travel on `nomodifiable` and
+  refuse only in blame).
+
 ## [0.50.0] - 2026-12-30
 
 ### Added
