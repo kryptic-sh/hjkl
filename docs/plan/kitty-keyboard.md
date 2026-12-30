@@ -17,11 +17,11 @@ means:
 Read in the tree on 2026-11-11, after phase 3:
 
 - **Terminal I/O is ttyr's.** The app reads keys through one
-  `ttyr::reader::Reader` (`main.rs` opens it, `App::run` polls it), draws
-  through `ttyr::backend::TtyrBackend`, and turns every mode on through ttyr's
-  restore guard (`ttyr::terminal::enable`), which also installs the panic hook.
-  No hjkl crate depends on crossterm except `hjkl-kitty`, which hjkl no longer
-  uses (see Decisions).
+  `ttyr::reader::Reader` (`main.rs` opens it, `App::run_event_loop` polls it),
+  draws through `ttyr::backend::TtyrBackend`, and turns every mode on through
+  ttyr's restore guard (`ttyr::terminal::enable`), which also installs the panic
+  hook. No hjkl crate depends on crossterm except `hjkl-kitty`, which hjkl no
+  longer uses (see Decisions).
 - **Flags.** `DISAMBIGUATE_ESCAPE_CODES` (flag 1) only, pushed unconditionally
   and without a probe through the guard (`Mode::KeyboardFlags`), with
   `reader.set_kitty_keyboard(true)`; popped by `ttyr::terminal::restore` on exit

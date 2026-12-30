@@ -1,9 +1,9 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5 done; C6–C9 remain.** Asked by the
-owner after a review found bugs that had one cause: each place that runs a
-command does its own checks before it and its own cleanup after it, and some
-forget a step.
+**Status: in progress (2026-12-30): C1–C5 and C6a done; C6b–C6c and C7–C9
+remain.** Asked by the owner after a review found bugs that had one cause: each
+place that runs a command does its own checks before it and its own cleanup
+after it, and some forget a step.
 
 ## Where it stands
 
@@ -101,6 +101,19 @@ beside the one it introduces.
     in `docs/backlog/needs-walk-gaps.md`.
 - **C6. Actions.** Key actions, mouse, menu, pickers and timers go through
   `run`; the repeated count, visual-exit and external-format blocks go with it.
+  Split in three:
+  - **C6a.** `App::run`/`run_action` and `Origin::Mapping` (mapping replay
+    supplies it; typed keymap actions stay `Internal`), the shared count,
+    visual-exit and external-format helpers, the formatter's `modifiable`
+    refusal, and the chord-timeout repaint. Done 2026-12-30.
+  - **C6b.** Mouse, menu, picker, explorer and timer paths through `run`; the
+    remaining duplicated guards for those callers (`open_grep_picker`,
+    `qf_run_grep`/`qf_run_make`, `git_hunks`) drop once they do; tmux hand-off
+    stays ungated (not an editor shell-out).
+  - **C6c.** Prompt policy: `Origin` decides whether a prompt can be shown
+    (waits on
+    [the prompt-policy decision](../backlog/prompt-policy-decision.md)), mouse
+    gated during prompts, `:cdo` stops or reports on a prompt.
 - **C7. Headless and embed on `App`.**
 - **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
   the same route as typed keys, prompts included.
