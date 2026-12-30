@@ -102,12 +102,18 @@ impl App {
     /// Run the external formatter for `range`, or `fallback` when no
     /// formatter handled it. A fallback indent edit arms the indent flash.
     ///
+    /// Refuses with E21 on a buffer that cannot be edited (`'modifiable'` is
+    /// off or the read-only blame view shows it), leaving the buffer alone.
     /// Returns `true` when a formatter job was submitted.
     pub(crate) fn format_or_auto_indent(
         &mut self,
         range: Option<hjkl_mangler::RangeSpec>,
         fallback: impl FnOnce(&mut Self),
     ) -> bool {
+        if let Some(reason) = self.slot_unmodifiable_reason(self.focused_slot_idx()) {
+            self.bus.error(reason);
+            return false;
+        }
         if self.submit_external_format(range) {
             return true;
         }

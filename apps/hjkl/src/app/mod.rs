@@ -2077,12 +2077,6 @@ impl App {
 
     // ── External formatter dispatch (hjkl-mangler) ───────────────────────
 
-    /// Try to format the active buffer using an external formatter.
-    ///
-    /// **BLOCKS the calling thread for up to 2 seconds.**  This is a
-    /// synchronous subprocess invocation.  Async invocation is tracked in #118.
-    ///
-    /// Returns `true` if the formatter ran successfully and the buffer was
     /// Submit an async format job for the active buffer.
     ///
     /// Returns `true` when a formatter was found and the job was submitted
@@ -2090,7 +2084,11 @@ impl App {
     /// for `poll_format_results` to install the result).
     ///
     /// Returns `false` when no formatter is registered for the active
-    /// buffer's extension — caller should run the dumb fallback immediately.
+    /// buffer's extension (or its tool is not launchable) — caller should run
+    /// the dumb fallback immediately. It also returns `false` after reporting
+    /// a refusal: the shell policy refuses the external tool and the dumb
+    /// fallback still runs, while E21 on a buffer that cannot be edited
+    /// refuses the fallback too.
     pub(crate) fn submit_external_format(
         &mut self,
         range: Option<hjkl_mangler::RangeSpec>,
@@ -2099,6 +2097,14 @@ impl App {
             formatter_for_path,
             is_tool_installed,
         };
+
+        // A formatter rewrites the buffer, so it needs the buffer to be
+        // modifiable: a `nomodifiable` buffer or the read-only blame view
+        // refuses like every other edit.
+        if let Some(reason) = self.slot_unmodifiable_reason(self.focused_slot_idx()) {
+            self.bus.error(reason);
+            return false;
+        }
 
         let filename = self.active().filename.clone();
         let Some(ref path) = filename else {
@@ -2224,6 +2230,21 @@ impl App {
                 );
                 // Dismiss the "formatting…" toast if it's still active.
                 self.bus.clear_active();
+                continue;
+            }
+
+            // The buffer may have become `nomodifiable` (or entered the blame
+            // view) while the job ran; installing the result would bypass the
+            // edit refusal.
+            if let Some(reason) = self.slot_unmodifiable_reason(slot_idx) {
+                tracing::debug!(
+                    buffer_id = result.buffer_id,
+                    reason,
+                    "format result refused: buffer cannot be edited"
+                );
+                self.bus.clear_active();
+                self.bus.error(reason);
+                redraw = true;
                 continue;
             }
 

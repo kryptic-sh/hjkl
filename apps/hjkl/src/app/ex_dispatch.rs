@@ -1090,14 +1090,20 @@ impl App {
                 // level in v1 — both hooks always fire when their option is true.
                 {
                     let s = self.slots[idx].settings().clone();
-                    if s.trim_trailing_whitespace
+                    // Both hooks rewrite the buffer, so a buffer that cannot be
+                    // edited (`nomodifiable` or the blame view) skips them and
+                    // saves its text as it is.
+                    let editable = self.slot_unmodifiable_reason(idx).is_none();
+                    if editable
+                        && s.trim_trailing_whitespace
                         && let Some(new_content) = trimmed_trailing_whitespace(&self.slots[idx])
                     {
                         self.set_content_undoable_for_slot(idx, &new_content);
                     }
                     // A formatter is a process, and can run code from the
                     // project's config.
-                    if s.format_on_save
+                    if editable
+                        && s.format_on_save
                         && !hjkl_engine::policy::shell_disabled()
                         && let Some(formatter) = hjkl_mangler::formatter_for_path(&p)
                     {
