@@ -1,6 +1,6 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C2 done; C3–C9 remain.** Asked by the
+**Status: in progress (2026-12-30): C1–C3 done; C4–C9 remain.** Asked by the
 owner after a review found bugs that had one cause: each place that runs a
 command does its own checks before it and its own cleanup after it, and some
 forget a step.
@@ -67,7 +67,8 @@ beside the one it introduces.
   2026-12-30.
 - **C3. Origin.** Only typed commands enter history and `@:`. Internal callers
   (pickers, explorer, menu, `gt`) stop building command lines and call the
-  action.
+  action. Done 2026-12-30; the prompt policy (whether an origin may show one)
+  stays for C6.
 - **C4. One table.** The arms and both registries become one; host commands get
   a range; duplicates go. Decide per name what the location-list commands mean,
   as vim has them.
@@ -108,5 +109,5 @@ Read from the code unless marked; each gets a test in the slice named.
 - `:s///c` and an LSP format do not tell the language server; the format and
   `:put` make no undo step (C1).
 - A click during `:s///c` can apply it to another buffer; `:cdo s/a/b/c` keeps
-  only the last prompt; over RPC nothing can answer it (C3, C6).
+  only the last prompt; over RPC nothing can answer it (C6).
 - A chord that times out does not redraw (C6).
