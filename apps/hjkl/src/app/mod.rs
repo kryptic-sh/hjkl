@@ -59,7 +59,6 @@ pub mod dock;
 mod engine_actions;
 pub mod event_loop;
 mod ex_dispatch;
-pub mod ex_host_cmds;
 pub mod explorer;
 pub mod explorer_reconcile;
 mod fs_watch;

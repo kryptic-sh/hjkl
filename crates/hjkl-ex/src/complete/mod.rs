@@ -472,7 +472,8 @@ fn arg_token_start(line: &str, arg_start: usize, caret: usize, arg_kind: ArgKind
     // - `ArgKind::Path` / `ArgKind::Directory`: every file command consumes the
     //   ENTIRE trimmed argument as ONE verbatim path — `:e`/`:w`/`:r`/`:saveas`/`:file`
     //   (builtins/{files,read}.rs, all `args.trim()`), and the host `:split`/`:vsplit`/
-    //   `:tabnew`/`:diffsplit` (ex_host_cmds.rs, `args.trim()`), which reach
+    //   `:tabnew`/`:diffsplit` (apps/hjkl command-table host entries,
+    //   `args.trim()`), which reach
     //   the disk via `PathBuf::from(arg)` with NO `\`-unescaping or
     //   quote-stripping. So a space inside a filename is a literal path
     //   character, not a token boundary: the path token is the whole argument

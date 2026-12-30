@@ -11,14 +11,16 @@
 //! The table owns the names the app used to match by hand in
 //! `ex_dispatch.rs` — including the ones the [`hjkl_ex`] registry also carries
 //! for headless and embed use (`write`, `wall`, `qall`, `wqall`, `xall`, `x`,
-//! `set`). The app entry wins by lookup; names the table does not carry still
-//! go to the host registry and then `hjkl_ex::try_dispatch`.
+//! `set`) and the host commands that used to live in the separate host
+//! registry (`split`, `tabnext`, `colorscheme`, … in the `host` child module).
+//! The app entry wins by lookup; names the table does not carry still go to
+//! `hjkl_ex::try_dispatch`.
 //!
 //! A handler gets the whole expanded command line (trimmed) and returns
 //! [`Handled::FallThrough`] when the invocation is not the shape the app used
 //! to intercept (for example `:wall foo`, which never matched the old
-//! whole-line `match cmd` arm). Dispatch then continues with the host
-//! registry and the `hjkl-ex` registry, keeping the old precedence exactly.
+//! whole-line `match cmd` arm). Dispatch then continues with the `hjkl-ex`
+//! registry, keeping the old precedence exactly.
 
 use std::path::PathBuf;
 
@@ -30,6 +32,8 @@ use super::{
     App,
     Origin,
 };
+
+mod host;
 
 /// Whether a leading range is allowed on the command. Declared for the host
 /// commands moving onto the table; every app entry here is
@@ -111,7 +115,7 @@ pub enum Handled {
     /// The handler ran the command (any messages went to the bus).
     Done,
     /// The invocation is not the shape the app intercepts; dispatch continues
-    /// with the host registry and `hjkl-ex`.
+    /// with the `hjkl-ex` registry.
     FallThrough,
 }
 
@@ -183,49 +187,41 @@ pub fn lookup(word: &str) -> Option<&'static CommandSpec> {
     if word.is_empty() {
         return None;
     }
-    if let Some(spec) = entries().iter().find(|s| s.name == word) {
+    if let Some(spec) = entries().find(|s| s.name == word) {
         return Some(spec);
     }
-    if let Some(spec) = entries().iter().find(|s| s.aliases.contains(&word)) {
+    if let Some(spec) = entries().find(|s| s.aliases.contains(&word)) {
         return Some(spec);
     }
-    let mut candidates = entries()
-        .iter()
-        .filter(|s| s.name.starts_with(word) && word.len() >= s.min_prefix);
+    let mut candidates =
+        entries().filter(|s| s.name.starts_with(word) && word.len() >= s.min_prefix);
     let first = candidates.next()?;
     candidates.next().is_none().then_some(first)
 }
 
-/// Every entry of the table, in declaration order.
-pub fn entries() -> &'static [CommandSpec] {
-    TABLE
+/// Every entry of the table, in declaration order: the app arms first, then
+/// the host commands.
+pub fn entries() -> impl Iterator<Item = &'static CommandSpec> {
+    TABLE.iter().chain(host::ENTRIES.iter())
 }
 
 /// The `hjkl-ex` builtin registry — built once. The tail of [`resolve`] for the
-/// names the app table does not carry yet; see `docs/plan/command-seam.md`.
+/// names the app table does not carry; see `docs/plan/command-seam.md`.
 static EDITOR_REGISTRY: std::sync::LazyLock<hjkl_ex::Registry<crate::host::TuiHost>> =
     std::sync::LazyLock::new(hjkl_ex::default_registry::<crate::host::TuiHost>);
 
 /// Resolve `word` via the completion lookup: the app table first (exact name,
-/// alias, then unambiguous prefix via [`lookup`]), then the host registry, then
-/// the `hjkl-ex` builtins. Dispatch reaches the same entry: it canonicalises an
-/// abbreviation through `hjkl-ex` and then calls [`lookup`], falling through to
-/// the same two registries when the table does not claim the command. The tail
-/// lives here so moving the remaining commands onto the table changes one
-/// function.
+/// alias, then unambiguous prefix via [`lookup`]), then the `hjkl-ex`
+/// builtins. Dispatch reaches the same entry: it canonicalises an abbreviation
+/// through `hjkl-ex` and then calls [`lookup`], falling through to the same
+/// registry when the table does not claim the command. The tail lives here so
+/// moving the remaining commands onto the table changes one function.
 pub fn resolve(word: &str) -> Option<hjkl_ex::ResolvedCommand> {
     if let Some(spec) = lookup(word) {
         return Some(hjkl_ex::ResolvedCommand {
             name: spec.name,
             arg_kind: spec.arg,
             arg_choices: spec.arg_choices,
-        });
-    }
-    if let Some(cmd) = super::ex_host_cmds::host_registry().resolve(word) {
-        return Some(hjkl_ex::ResolvedCommand {
-            name: cmd.name(),
-            arg_kind: cmd.arg_kind(),
-            arg_choices: cmd.arg_choices(),
         });
     }
     let cmd = EDITOR_REGISTRY.resolve(word)?;
@@ -237,19 +233,19 @@ pub fn resolve(word: &str) -> Option<hjkl_ex::ResolvedCommand> {
 }
 
 /// Every command name and alias completion offers: the table's names and
-/// aliases merged with the host and `hjkl-ex` registries it does not yet own.
+/// aliases merged with the `hjkl-ex` registry names it does not own.
 pub fn completion_names() -> &'static [String] {
     static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        let mut table_names: Vec<String> = Vec::new();
-        for spec in entries() {
-            table_names.push(spec.name.to_string());
-            table_names.extend(spec.aliases.iter().map(|a| (*a).to_string()));
-        }
-        hjkl_ex::merged_command_names(
-            &EDITOR_REGISTRY,
-            super::ex_host_cmds::host_registry(),
-            &table_names,
-        )
+        let mut names: Vec<String> = entries()
+            .flat_map(|spec| {
+                std::iter::once(spec.name.to_string())
+                    .chain(spec.aliases.iter().map(|a| (*a).to_string()))
+            })
+            .collect();
+        names.extend(hjkl_ex::collect_registry_names(&EDITOR_REGISTRY));
+        names.sort();
+        names.dedup();
+        names
     });
     &NAMES
 }

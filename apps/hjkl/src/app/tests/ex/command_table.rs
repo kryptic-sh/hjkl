@@ -99,6 +99,22 @@ fn table_abbreviations_resolve_to_the_expected_names() {
         ("set", "set"),
         ("b#", "b#"),
         ("debug", "debug"),
+        ("b", "b"),
+        ("sp", "split"),
+        ("vsp", "vsplit"),
+        ("clo", "close"),
+        ("bn", "bnext"),
+        ("bp", "bprevious"),
+        ("bf", "bfirst"),
+        ("bl", "blast"),
+        ("ls", "buffers"),
+        ("tabn", "tabnext"),
+        ("tabN", "tabprevious"),
+        ("tabr", "tabfirst"),
+        ("colo", "colorscheme"),
+        ("syn", "syntax"),
+        ("notif", "notifications"),
+        ("vert", "vertical"),
         ("map", "map"),
         ("nmap", "nmap"),
         ("nnoremap", "nnoremap"),
@@ -114,7 +130,6 @@ fn table_abbreviations_resolve_to_the_expected_names() {
         "wal!",
         "deb",
         "mapc",
-        "b",
         "setx",
         "substitute",
         "global",
@@ -146,13 +161,20 @@ fn table_rule_fields_are_declared() {
             spec.min_prefix,
             spec.name.len()
         );
-        if reg.resolve(spec.name).is_none() {
-            assert_eq!(
-                spec.min_prefix,
-                spec.name.len(),
-                "app-only `{}` must not prefix-match in the shared lookup",
-                spec.name
-            );
+        for end in spec.min_prefix..spec.name.len() {
+            let prefix = &spec.name[..end];
+            if let Some(ex) = reg.resolve(prefix) {
+                // Reaching another entry's exact name or alias is the same
+                // exception `no_prefix_resolves_to_a_different_entry` allows.
+                let exact_table = table::lookup(prefix)
+                    .is_some_and(|found| found.name == prefix || found.aliases.contains(&prefix));
+                assert!(
+                    ex.name == spec.name || exact_table,
+                    "prefix `{prefix}` of `{}` would shadow hjkl-ex `{}`",
+                    spec.name,
+                    ex.name
+                );
+            }
         }
     }
 }
@@ -162,6 +184,11 @@ fn the_table_keeps_the_ex_registry_spelling_for_shared_names() {
     let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
     let mut shared = 0usize;
     for spec in table::entries() {
+        if matches!(spec.name, "lopen" | "lnext" | "lprev" | "lfirst" | "llast") {
+            // Host shadows of the location-list commands; the `:l*` fix
+            // removes them so vim's location list owns the names.
+            continue;
+        }
         let Some(ex) = reg.resolve(spec.name) else {
             continue;
         };
@@ -172,11 +199,13 @@ fn the_table_keeps_the_ex_registry_spelling_for_shared_names() {
             "`{}` must abbreviate like the registry entry",
             spec.name
         );
-        assert_eq!(
-            spec.arg, ex.arg_kind,
-            "`{}` must take the registry entry's argument kind",
-            spec.name
-        );
+        if spec.arg != ex.arg_kind {
+            assert!(
+                spec.arg == hjkl_ex::ArgKind::Enum && !spec.arg_choices.is_empty(),
+                "`{}` changed argument kind without offering enum choices",
+                spec.name
+            );
+        }
         for alias in spec.aliases {
             let resolved = reg
                 .resolve(alias)
@@ -219,21 +248,18 @@ fn the_table_keeps_the_ex_registry_spelling_for_shared_names() {
     }
 }
 
-/// Completion offers exactly the table's names and aliases plus the host and
-/// `hjkl-ex` registry names and aliases: nothing hand-listed, no duplicates,
-/// and every offered name resolves through the one lookup.
+/// Completion offers exactly the table's names and aliases plus the `hjkl-ex`
+/// registry names and aliases: nothing hand-listed, no duplicates, and every
+/// offered name resolves through the one lookup.
 #[test]
-fn completion_names_are_the_table_host_and_ex_union() {
-    let host_reg = crate::app::ex_host_cmds::host_registry();
+fn completion_names_are_the_table_and_ex_union() {
     let editor_reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
     let mut expected: Vec<String> = table::entries()
-        .iter()
         .flat_map(|spec| {
             std::iter::once(spec.name.to_string())
                 .chain(spec.aliases.iter().map(|a| (*a).to_string()))
         })
         .collect();
-    expected.extend(hjkl_ex::collect_host_registry_names(host_reg));
     expected.extend(hjkl_ex::collect_registry_names(&editor_reg));
     expected.sort();
     expected.dedup();
@@ -255,8 +281,6 @@ fn completion_names_are_the_table_host_and_ex_union() {
                 "`{name}` resolves through a table prefix, not an exact name or alias"
             );
             (spec.name, spec.arg)
-        } else if let Some(cmd) = host_reg.resolve(name) {
-            (cmd.name(), cmd.arg_kind())
         } else {
             let cmd = editor_reg
                 .resolve(name)
@@ -267,6 +291,12 @@ fn completion_names_are_the_table_host_and_ex_union() {
             (resolved.name, resolved.arg_kind),
             source,
             "`{name}` resolved to a different source than its owner"
+        );
+    }
+    for name in ["split", "tabnext", "colorscheme", "syntax", "lopen"] {
+        assert!(
+            table::lookup(name).is_some(),
+            "host command `{name}` must be a table entry"
         );
     }
 }
@@ -314,19 +344,26 @@ fn completion_resolution_agrees_with_the_table_lookup() {
     );
     assert_eq!(resolved.arg_choices, &["on", "off"]);
 
-    // The fallthrough tail: a host command takes the host registry's name and
-    // argument kind, and editor builtins keep their registry name and kind.
-    let host_reg = crate::app::ex_host_cmds::host_registry();
-    let syntax = host_reg.resolve("syntax").expect("host syntax command");
-    let resolved = table::resolve("syntax").expect("syntax resolves");
-    assert_eq!(
-        (resolved.name, resolved.arg_kind),
-        (syntax.name(), syntax.arg_kind())
-    );
-    assert_eq!(
-        (resolved.name, resolved.arg_kind),
-        ("syntax", hjkl_ex::ArgKind::Enum)
-    );
+    // Host commands resolve from the table entry, with its argument kind and
+    // choices.
+    for (name, arg) in [
+        ("split", hjkl_ex::ArgKind::Path),
+        ("tabnext", hjkl_ex::ArgKind::None),
+        ("colorscheme", hjkl_ex::ArgKind::Colorscheme),
+        ("b", hjkl_ex::ArgKind::View),
+        ("syntax", hjkl_ex::ArgKind::Enum),
+    ] {
+        let spec = table::lookup(name).unwrap_or_else(|| panic!("`{name}` must be a table entry"));
+        assert_eq!(spec.arg, arg, "table entry `{name}`");
+        let resolved = table::resolve(name).unwrap_or_else(|| panic!("`{name}` must resolve"));
+        assert_eq!(
+            (resolved.name, resolved.arg_kind, resolved.arg_choices),
+            (spec.name, spec.arg, spec.arg_choices),
+            "`{name}` must take its metadata from the table"
+        );
+    }
+    let syntax = table::lookup("syntax").expect("syntax entry");
+    assert_eq!(syntax.arg_choices, &["disable", "enable", "off", "on"]);
 
     let editor_reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
     for (word, want_name, want_kind) in [
@@ -444,7 +481,7 @@ fn b_hash_reaches_the_table_and_reports_a_lone_buffer() {
 /// With an alternate file, `#` in `:b#` expands before dispatch (pre-expansion
 /// runs on the whole line), so the table's `b#` entry is not reached and the
 /// expanded line goes to the host `:b` command. Pre-existing behaviour, pinned
-/// here; C9 gates expansion per entry (`b#` expands nothing).
+/// here; per-entry expansion gating will make `b#` expand nothing.
 #[test]
 fn b_hash_with_an_alternate_file_still_expands_the_hash_first() {
     let td = tempfile::tempdir().unwrap();
@@ -507,8 +544,8 @@ fn set_abbreviation_reaches_the_engine() {
 
 /// `:set background=light nu` is rejected whole because the `background=`
 /// branch parses the whole rest of the line as one value. Pre-existing
-/// behaviour, pinned here (not introduced by the command table); the plan's
-/// C9 list records the vim gap.
+/// behaviour, pinned here (not introduced by the command table); it is a known
+/// vim gap.
 #[test]
 fn set_background_with_trailing_tokens_is_rejected() {
     let mut app = App::new(None, false, None, None).unwrap();

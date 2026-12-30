@@ -787,11 +787,11 @@ fn tabnext_wraps_at_end() {
     assert_eq!(app.active_tab, 0, "tabnext must wrap to the first tab");
 }
 
-// ── Phase 4a: host-registry tabnext tests ───────────────────────────────────
+// ── Phase 4a: command-table tabnext tests ───────────────────────────────────
 
 #[test]
-fn colon_tabnext_via_host_registry() {
-    // Two-tab setup: verify tabnext advances active_tab via host registry.
+fn colon_tabnext() {
+    // Two-tab setup: verify tabnext advances active_tab via the command table.
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");
     assert_eq!(app.active_tab, 1);
@@ -802,7 +802,7 @@ fn colon_tabnext_via_host_registry() {
 }
 
 #[test]
-fn colon_tabn_alias_via_host_registry() {
+fn colon_tabn_alias() {
     // Same test using the `tabn` alias.
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");

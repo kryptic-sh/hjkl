@@ -24,7 +24,6 @@ use super::{
     DiskState,
     Origin,
     Outcome,
-    ex_host_cmds,
 };
 
 /// Strip trailing `[ \t]` from every line of `slot`'s buffer, returning the
@@ -341,65 +340,11 @@ impl App {
         self.dispatch_ex_fallthrough(cmd);
     }
 
-    /// The rest of ex dispatch for commands the app table does not claim: the
-    /// host registry, then `hjkl-ex`, then [`Self::handle_ex_effect`]. A table
-    /// handler's [`command_table::Handled::FallThrough`] path (and the `:set`
-    /// residual line after host-token interception) lands here too.
+    /// The rest of ex dispatch for commands the app table does not claim:
+    /// `hjkl-ex`, then [`Self::handle_ex_effect`]. A table handler's
+    /// [`command_table::Handled::FallThrough`] path (and the `:set` residual
+    /// line after host-token interception) lands here too.
     pub(super) fn dispatch_ex_fallthrough(&mut self, cmd: &str) {
-        // `:sp[lit]` / `:vsp[lit]` — migrated to Phase 4b host registry (ex_host_cmds.rs).
-        // `:vnew` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-        // `:close` / `:only` — migrated to Phase 4b host registry (ex_host_cmds.rs).
-        // `:new` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-
-        // ─── Tab commands ────────────────────────────────────────────────────
-
-        // `:tabnew` / `:tabedit` / `:tabe` — migrated to Phase 4b host registry (ex_host_cmds.rs).
-        // `:tabnext` / `:tabn` — migrated to Phase 4a host registry (ex_host_cmds.rs).
-        // `:tabprev` / `:tabp` / `:tabN` — migrated to Phase 4b host registry (ex_host_cmds.rs).
-        // `:tabclose` / `:tabc` — migrated to Phase 4b host registry (ex_host_cmds.rs).
-        // `:tabfirst` / `:tabrewind` / `:tabr` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-        // `:tablast` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-
-        // `:tabonly` / `:tabo` — migrated to Phase 4f host registry (ex_host_cmds.rs).
-
-        // `:tabmove` — migrated to Phase 4b host registry (ex_host_cmds.rs).
-
-        // `:tabs` — migrated to Phase 4f host registry (ex_host_cmds.rs).
-
-        // `:resize [+|-]N` — migrated to Phase 4f host registry (ex_host_cmds.rs).
-        // `:vertical resize [+|-]N` / `:vert res [+|-]N` — migrated to Phase 4f host registry.
-
-        // ── LSP / diag / Anvil — migrated to Phase 4f host registry (ex_host_cmds.rs) ───
-        // `:Rename <newname>`, `:LspFormat`, `:Format`, `:LspCodeAction`, `:CodeAction`,
-        // `:lopen`, `:lnext`, `:lprev`, `:lfirst`, `:llast`, `:LspInfo`, `:Anvil [...]`
-
-        // Phase 4a–4d2: try the app-level host registry first.
-        // Commands live in ex_host_cmds.rs; see host_registry() for the full list.
-        {
-            let host_reg = ex_host_cmds::host_registry();
-            if let Some(eff) = hjkl_ex::try_dispatch_host(host_reg, self, cmd) {
-                match eff {
-                    ExEffect::EditFile { path, force } => {
-                        self.do_edit(&path, force);
-                        return;
-                    }
-                    ExEffect::BufferDelete { force, wipe } => {
-                        if wipe {
-                            self.buffer_wipe(force);
-                        } else {
-                            self.buffer_delete(force);
-                        }
-                        return;
-                    }
-                    other => {
-                        self.sync_viewport_from_editor();
-                        self.handle_ex_effect(other);
-                        return;
-                    }
-                }
-            }
-        }
-
         // Remember the `:set` body so a successful apply can be written back
         // to the user's config file below. Captured before dispatch because
         // `cmd` borrows a buffer that the dispatch consumes.
@@ -508,7 +453,7 @@ impl App {
 
     /// Apply the side-effects encoded in an [`ExEffect`] value.
     ///
-    /// Extracted from `dispatch_ex` so both the host-registry path and the
+    /// Extracted from `dispatch_ex` so every table/default handler and the
     /// editor-registry path can share identical effect handling without
     /// duplicating the match arms.
     pub(super) fn handle_ex_effect(&mut self, effect: ExEffect) {

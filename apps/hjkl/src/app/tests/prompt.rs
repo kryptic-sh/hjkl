@@ -417,7 +417,7 @@ fn colon_debug_arg_completes_on_and_off_from_the_table() {
 #[test]
 fn colon_syntax_arg_still_completes_host_enum_choices() {
     // `:syntax` is an `ArgKind::Enum` host command: its choices still come from
-    // the host registry tail of the shared lookup.
+    // the command table's entry in the shared lookup.
     let mut app = App::new(None, false, None, None).unwrap();
     app.open_command_prompt();
     type_str(&mut app, "syntax ");

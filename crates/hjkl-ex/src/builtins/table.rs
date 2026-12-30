@@ -695,8 +695,8 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
 
     // `:syntax [on|off|enable|disable]` — vim-compat syntax-highlight toggle.
     // Engine never touches highlighting; this returns Ok so headless/nvim-api
-    // paths see success. The TUI app overrides via the host registry to
-    // actually drop/re-attach bonsai layers (see ex_host_cmds::SyntaxCmd).
+    // paths see success. The TUI app overrides via its command-table `syntax`
+    // entry to actually drop/re-attach bonsai layers.
     reg.add(ExCommand {
         name: "syntax",
         aliases: &[],

@@ -1,4 +1,4 @@
-//! App-level host-registry command, chord, indentation, and external-formatter tests.
+//! App-level command-table command, chord, indentation, and external-formatter tests.
 
 use super::super::*;
 
@@ -47,10 +47,10 @@ fn unbound_chord_tail_trie_returns_multi_key_replay() {
     // This is vim-compatible; users can `:nmap <leader> <Nop>` to stop.
 }
 
-// ── Phase 4b: host-registry window/tab command tests ────────────────────────
+// ── Phase 4b: command-table window/tab command tests ────────────────────────
 
 #[test]
-fn colon_split_via_host_registry() {
+fn colon_split() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "hello");
     let before = app.layout().leaves().len();
@@ -63,7 +63,7 @@ fn colon_split_via_host_registry() {
 }
 
 #[test]
-fn colon_sp_alias_via_host_registry() {
+fn colon_sp_alias() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "hello");
     let before = app.layout().leaves().len();
@@ -76,7 +76,7 @@ fn colon_sp_alias_via_host_registry() {
 }
 
 #[test]
-fn colon_vsplit_via_host_registry() {
+fn colon_vsplit() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "hello");
     let before = app.layout().leaves().len();
@@ -89,7 +89,7 @@ fn colon_vsplit_via_host_registry() {
 }
 
 #[test]
-fn colon_close_via_host_registry() {
+fn colon_close() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "hello");
     app.dispatch_ex("split");
@@ -103,7 +103,7 @@ fn colon_close_via_host_registry() {
 }
 
 #[test]
-fn colon_tabnew_via_host_registry() {
+fn colon_tabnew() {
     let mut app = App::new(None, false, None, None).unwrap();
     let before = app.tabs.len();
     app.dispatch_ex("tabnew");
@@ -111,7 +111,7 @@ fn colon_tabnew_via_host_registry() {
 }
 
 #[test]
-fn colon_tabprev_via_host_registry() {
+fn colon_tabprev() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");
     app.dispatch_ex("tabnew");
@@ -126,7 +126,7 @@ fn colon_tabprev_via_host_registry() {
 }
 
 #[test]
-fn colon_tabclose_via_host_registry() {
+fn colon_tabclose() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");
     assert_eq!(app.tabs.len(), 2, "setup: need 2 tabs");
@@ -135,7 +135,7 @@ fn colon_tabclose_via_host_registry() {
 }
 
 #[test]
-fn colon_only_via_host_registry() {
+fn colon_only() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "data");
     app.dispatch_ex("split");
@@ -152,10 +152,10 @@ fn colon_only_via_host_registry() {
     );
 }
 
-// ── Phase 4c: buffer-nav host-registry tests ─────────────────────────────────
+// ── Phase 4c: buffer-nav command-table tests ─────────────────────────────────
 
 #[test]
-fn colon_bnext_via_host_registry() {
+fn colon_bnext() {
     let mut app = setup_three_slot_app();
     assert_eq!(app.active_index(), 2);
     app.dispatch_ex("bnext");
@@ -163,7 +163,7 @@ fn colon_bnext_via_host_registry() {
 }
 
 #[test]
-fn colon_bn_alias_via_host_registry() {
+fn colon_bn_alias() {
     let mut app = setup_three_slot_app();
     assert_eq!(app.active_index(), 2);
     app.dispatch_ex("bn");
@@ -171,7 +171,7 @@ fn colon_bn_alias_via_host_registry() {
 }
 
 #[test]
-fn colon_bprevious_via_host_registry() {
+fn colon_bprevious() {
     let mut app = setup_three_slot_app();
     // Start at slot 2, go back to slot 1.
     app.dispatch_ex("bprevious");
@@ -179,14 +179,14 @@ fn colon_bprevious_via_host_registry() {
 }
 
 #[test]
-fn colon_bp_alias_via_host_registry() {
+fn colon_bp_alias() {
     let mut app = setup_three_slot_app();
     app.dispatch_ex("bp");
     assert_eq!(app.active_index(), 1, ":bp alias must retreat one slot");
 }
 
 #[test]
-fn colon_bfirst_via_host_registry() {
+fn colon_bfirst() {
     let mut app = setup_three_slot_app();
     assert_eq!(app.active_index(), 2);
     app.dispatch_ex("bfirst");
@@ -194,7 +194,7 @@ fn colon_bfirst_via_host_registry() {
 }
 
 #[test]
-fn colon_blast_via_host_registry() {
+fn colon_blast() {
     let mut app = setup_three_slot_app();
     // Switch to first so blast has work to do.
     app.dispatch_ex("bfirst");
@@ -208,7 +208,7 @@ fn colon_blast_via_host_registry() {
 }
 
 #[test]
-fn colon_ls_via_host_registry() {
+fn colon_ls() {
     let mut app = setup_three_slot_app();
     app.dispatch_ex("ls");
     let msg = app.bus.last_body_or_empty().to_string();
@@ -216,7 +216,7 @@ fn colon_ls_via_host_registry() {
 }
 
 #[test]
-fn colon_buffers_via_host_registry() {
+fn colon_buffers() {
     let mut app = setup_three_slot_app();
     app.dispatch_ex("buffers");
     let msg = app.info_popup.as_ref().map_or_else(
@@ -227,7 +227,7 @@ fn colon_buffers_via_host_registry() {
 }
 
 #[test]
-fn colon_clipboard_via_host_registry() {
+fn colon_clipboard() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("clipboard");
     let msg = app.info_popup.as_ref().map_or_else(
@@ -237,10 +237,10 @@ fn colon_clipboard_via_host_registry() {
     assert!(!msg.is_empty(), ":clipboard must produce output");
 }
 
-// ── Phase 4d2: misc host-registry tests ──────────────────────────────────────
+// ── Phase 4d2: misc command-table tests ──────────────────────────────────────
 
 #[test]
-fn colon_picker_via_host_registry() {
+fn colon_picker() {
     let mut app = App::new(None, false, None, None).unwrap();
     assert!(app.picker.is_none(), "picker must start None");
     app.dispatch_ex("picker");
@@ -248,14 +248,14 @@ fn colon_picker_via_host_registry() {
 }
 
 #[test]
-fn colon_rg_via_host_registry() {
+fn colon_rg() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("rg");
     assert!(app.picker.is_some(), ":rg must open the grep picker");
 }
 
 #[test]
-fn colon_rg_with_pattern_via_host_registry() {
+fn colon_rg_with_pattern() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("rg fn main");
     assert!(
@@ -350,7 +350,7 @@ fn leader_slash_grep_picker_populates_items() {
 }
 
 #[test]
-fn colon_b_numeric_via_host_registry() {
+fn colon_b_numeric() {
     let mut app = setup_three_slot_app();
     // slots are 0-indexed internally; :b 2 means slot index 1
     app.dispatch_ex("b 2");
@@ -358,7 +358,7 @@ fn colon_b_numeric_via_host_registry() {
 }
 
 #[test]
-fn colon_b_nonexistent_via_host_registry() {
+fn colon_b_nonexistent() {
     let mut app = setup_three_slot_app();
     app.dispatch_ex("b nonexistent_buffer_xyz");
     let msg = app.bus.last_body_or_empty().to_string();
@@ -369,7 +369,7 @@ fn colon_b_nonexistent_via_host_registry() {
 }
 
 #[test]
-fn colon_bpicker_via_host_registry() {
+fn colon_bpicker() {
     let mut app = setup_three_slot_app();
     assert!(app.picker.is_none());
     app.dispatch_ex("bpicker");
@@ -377,7 +377,7 @@ fn colon_bpicker_via_host_registry() {
 }
 
 #[test]
-fn colon_checktime_via_host_registry() {
+fn colon_checktime() {
     // checktime_all should not panic on a fresh app
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("checktime");
@@ -385,7 +385,7 @@ fn colon_checktime_via_host_registry() {
 }
 
 #[test]
-fn colon_vnew_via_host_registry() {
+fn colon_vnew() {
     let mut app = App::new(None, false, None, None).unwrap();
     let before = app.slots.len();
     app.dispatch_ex("vnew");
@@ -393,7 +393,7 @@ fn colon_vnew_via_host_registry() {
 }
 
 #[test]
-fn colon_new_via_host_registry() {
+fn colon_new() {
     let mut app = App::new(None, false, None, None).unwrap();
     let before = app.slots.len();
     app.dispatch_ex("new");
@@ -401,7 +401,7 @@ fn colon_new_via_host_registry() {
 }
 
 #[test]
-fn colon_tabfirst_via_host_registry() {
+fn colon_tabfirst() {
     let mut app = App::new(None, false, None, None).unwrap();
     // add a second tab so tabfirst has work to do
     app.dispatch_ex("tabnew");
@@ -411,7 +411,7 @@ fn colon_tabfirst_via_host_registry() {
 }
 
 #[test]
-fn colon_tablast_via_host_registry() {
+fn colon_tablast() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");
     app.dispatch_ex("tabfirst");
@@ -421,10 +421,10 @@ fn colon_tablast_via_host_registry() {
     assert_eq!(app.active_tab, last, ":tablast must jump to the last tab");
 }
 
-// ── Phase 4f: host-registry tests ────────────────────────────────────────────
+// ── Phase 4f: command-table tests ────────────────────────────────────────────
 
 #[test]
-fn colon_tabonly_via_host_registry() {
+fn colon_tabonly() {
     // Two-tab setup: tabonly must close all but the current tab.
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");
@@ -440,7 +440,7 @@ fn colon_tabonly_via_host_registry() {
 }
 
 #[test]
-fn colon_tabs_via_host_registry() {
+fn colon_tabs() {
     // Multi-tab setup: :tabs must populate info_popup.
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");
@@ -484,7 +484,7 @@ fn colon_lopen_via_host_registry() {
 }
 
 #[test]
-fn colon_resize_via_host_registry() {
+fn colon_resize() {
     // Horizontal split: dispatch `resize +5` must grow the focused window.
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("sp");
@@ -518,7 +518,7 @@ fn colon_resize_via_host_registry() {
 }
 
 #[test]
-fn colon_vertical_resize_via_host_registry() {
+fn colon_vertical_resize() {
     // Vertical split: dispatch `vertical resize +5` must grow focused window width.
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("vsp");

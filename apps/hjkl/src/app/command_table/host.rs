@@ -1,0 +1,758 @@
+//! The host commands that moved off `hjkl_ex::HostRegistry` and onto the app's
+//! one command table. Each handler calls the same `App` method the old
+//! `HostCmd::run` called and applies the same effect.
+
+use hjkl_ex::{
+    ArgKind,
+    ExEffect,
+};
+
+use super::super::{
+    App,
+    Origin,
+};
+use super::{
+    BarRule,
+    CommandSpec,
+    ExpandRule,
+    Handled,
+    Needs,
+    RangeRule,
+    split_word,
+};
+
+/// One host entry: no range, `|` splits, `%`/`#` expand, and no declared
+/// needs yet.
+const fn spec(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    min_prefix: usize,
+    arg: ArgKind,
+    arg_choices: &'static [&'static str],
+    handler: fn(&mut App, &str, Origin) -> Handled,
+) -> CommandSpec {
+    CommandSpec {
+        name,
+        aliases,
+        min_prefix,
+        arg,
+        arg_choices,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler,
+    }
+}
+
+/// Apply a host command's [`ExEffect`] the way the old host-registry step in
+/// `dispatch_ex_fallthrough` did: sync the viewport, then handle the effect.
+fn done(app: &mut App, effect: ExEffect) -> Handled {
+    app.sync_viewport_from_editor();
+    app.handle_ex_effect(effect);
+    Handled::Done
+}
+
+/// `:tabnext` / `:tabn` — cycle to the next tab, wrapping around.
+fn tabnext(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_tabnext();
+    done(app, ExEffect::Ok)
+}
+
+/// `:split` / `:sp` — open a horizontal split (optional file arg).
+fn split(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    app.do_split(args.trim());
+    done(app, ExEffect::Ok)
+}
+
+/// `:vsplit` / `:vsp` — open a vertical split (optional file arg).
+fn vsplit(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    app.do_vsplit(args.trim());
+    done(app, ExEffect::Ok)
+}
+
+/// `:close` / `:clo` — close the focused window.
+fn close(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.close_focused_window();
+    done(app, ExEffect::Ok)
+}
+
+/// `:tabnew` / `:tabedit` / `:tabe` — open a new tab (optional file arg).
+fn tabnew(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    app.do_tabnew(args.trim());
+    done(app, ExEffect::Ok)
+}
+
+/// `:tabprevious` / `:tabp` / `:tabN` / `:tabNext` — cycle to the previous tab,
+/// wrapping. The canonical name MUST be the full vim word so prefix matching
+/// (`name.starts_with(typed)`) accepts the full `:tabprevious` form — not just
+/// `:tabprev` (#263).
+fn tabprevious(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_tabprev();
+    done(app, ExEffect::Ok)
+}
+
+/// `:tabclose` / `:tabc` — close the current tab.
+fn tabclose(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_tabclose();
+    done(app, ExEffect::Ok)
+}
+
+/// `:tabmove` — reorder the current tab (optional N/+N/-N arg).
+fn tabmove(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    app.do_tabmove(args.trim());
+    done(app, ExEffect::Ok)
+}
+
+/// `:only` / `:on` — close all windows except the focused one.
+fn only(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.only_focused_window();
+    done(app, ExEffect::Ok)
+}
+
+/// `:bnext` / `:bn` — advance to the next buffer slot, wrapping.
+fn bnext(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.buffer_next();
+    done(app, ExEffect::Ok)
+}
+
+/// `:bprevious` / `:bp` / `:bNext` — retreat to the previous buffer slot,
+/// wrapping.
+fn bprevious(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.buffer_prev();
+    done(app, ExEffect::Ok)
+}
+
+/// `:bfirst` / `:bf` — jump to the first buffer slot (index 0).
+fn bfirst(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.switch_to(0);
+    done(app, ExEffect::Ok)
+}
+
+/// `:blast` / `:bl` — jump to the last buffer slot.
+fn blast(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    let last = app.slots.len().saturating_sub(1);
+    app.switch_to(last);
+    done(app, ExEffect::Ok)
+}
+
+/// `:buffers` / `:ls` / `:files` — display the buffer list in the status area.
+fn buffers(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    let info = app.list_buffers();
+    done(app, ExEffect::Info(info))
+}
+
+/// `:clipboard` — display the clipboard backend capabilities.
+fn clipboard(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    let info = app.clipboard_status();
+    done(app, ExEffect::Info(info))
+}
+
+/// `:picker` — open the fuzzy file picker.
+fn picker(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.open_picker();
+    done(app, ExEffect::Ok)
+}
+
+/// `:rg [pattern]` — open the ripgrep content-search picker.
+fn rg(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    let args = args.trim();
+    let pattern = if args.is_empty() { None } else { Some(args) };
+    app.open_grep_picker(pattern);
+    done(app, ExEffect::Ok)
+}
+
+/// `:b [num|name]` — switch to a buffer by 1-based index or filename fragment.
+fn b(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    let arg = args.trim();
+    if arg.is_empty() {
+        return done(app, ExEffect::Error("E94: No matching buffer".into()));
+    }
+    if arg.chars().all(|c| c.is_ascii_digit()) {
+        let n: usize = arg.parse().unwrap_or(0);
+        // Buffer numbers are raw 1-based slot indices (matches `:ls`'s
+        // `i + 1` numbering, which is never renumbered/compacted around
+        // the special panes). NO special slot is a valid `:b N` target —
+        // every one of them is excluded from `:ls`'s listing and
+        // `switch_to` silently no-ops on all of them — so treat them the
+        // same as out-of-range.
+        let is_valid = n != 0 && app.slots.get(n - 1).is_some_and(|s| !s.is_special());
+        if !is_valid {
+            return done(
+                app,
+                ExEffect::Error(format!("E86: Buffer {n} does not exist")),
+            );
+        }
+        app.switch_to(n - 1);
+    } else {
+        let arg_lower = arg.to_lowercase();
+        let matches: Vec<usize> = app
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.filename
+                    .as_ref()
+                    .and_then(|p| p.file_name())
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_lowercase().contains(&arg_lower))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        match matches.len() {
+            0 => {
+                return done(
+                    app,
+                    ExEffect::Error(format!("E94: No matching buffer for {arg}")),
+                );
+            }
+            1 => {
+                app.switch_to(matches[0]);
+            }
+            _ => {
+                return done(
+                    app,
+                    ExEffect::Error(format!("E93: More than one match for {arg}")),
+                );
+            }
+        }
+    }
+    done(app, ExEffect::Ok)
+}
+
+/// `:bpicker` — open the buffer picker.
+fn bpicker(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.open_buffer_picker();
+    done(app, ExEffect::Ok)
+}
+
+/// `:checktime` — reload buffers that changed on disk.
+fn checktime(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.checktime_all();
+    done(app, ExEffect::Ok)
+}
+
+/// `:DiffOrig` — read-only split with the unified diff of the buffer vs disk
+/// (#208).
+fn diff_orig(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.diff_orig();
+    done(app, ExEffect::Ok)
+}
+
+/// `:diffthis` — mark the focused window for diff mode (#208 Phase 2).
+fn diffthis(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.diff_this();
+    done(app, ExEffect::Ok)
+}
+
+/// `:diffsplit {file}` — open `{file}` in a vertical split and diff it (#208).
+fn diffsplit(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    app.diff_split(args.trim());
+    done(app, ExEffect::Ok)
+}
+
+/// `:diffoff` — remove the focused window from diff mode (#208 Phase 2).
+fn diffoff(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.diff_off();
+    done(app, ExEffect::Ok)
+}
+
+/// `:vnew` — open a vertical split with a fresh empty unnamed buffer.
+fn vnew(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_vnew();
+    done(app, ExEffect::Ok)
+}
+
+/// `:new` — open a horizontal split with a fresh empty unnamed buffer.
+fn new(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_new();
+    done(app, ExEffect::Ok)
+}
+
+/// `:tabfirst` / `:tabrewind` / `:tabr` — jump to the first tab.
+fn tabfirst(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_tabfirst();
+    done(app, ExEffect::Ok)
+}
+
+/// `:tablast` — jump to the last tab.
+fn tablast(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_tablast();
+    done(app, ExEffect::Ok)
+}
+
+/// `:tabonly` / `:tabo` — close all tabs except the current one.
+fn tabonly(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_tabonly();
+    done(app, ExEffect::Ok)
+}
+
+/// `:tabs` — show an info popup listing all tabs.
+fn tabs(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.do_tabs();
+    done(app, ExEffect::Ok)
+}
+
+/// Parse a resize argument string (`"+N"`, `"-N"`, or `"N"`) into an i32 delta.
+fn parse_resize_arg(arg: &str) -> Option<i32> {
+    let arg = arg.trim();
+    if arg.is_empty() {
+        return None;
+    }
+    if let Some(rest) = arg.strip_prefix('+') {
+        rest.trim().parse::<i32>().ok()
+    } else if let Some(rest) = arg.strip_prefix('-') {
+        rest.trim().parse::<i32>().ok().map(|n| -n)
+    } else {
+        arg.parse::<i32>().ok()
+    }
+}
+
+/// `:resize [+|-]N` — adjust focused window height.
+fn resize(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    if let Some(delta) = parse_resize_arg(args.trim()) {
+        app.resize_height(delta);
+        done(app, ExEffect::Ok)
+    } else {
+        done(app, ExEffect::Error("E: invalid resize argument".into()))
+    }
+}
+
+/// `:vertical resize [+|-]N` / `:vert res [+|-]N` — adjust focused window width.
+///
+/// `split_word` gives name=`"vertical"` (or `"vert"`), args=`"resize +5"` etc.
+/// We strip the leading `resize`/`res` sub-word and parse the delta.
+fn vertical(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    let args = args.trim();
+    // Strip the mandatory "resize"/"res" sub-word; defer if absent.
+    let Some(rest) = args
+        .strip_prefix("resize")
+        .or_else(|| args.strip_prefix("res"))
+    else {
+        return Handled::FallThrough;
+    };
+    if let Some(delta) = parse_resize_arg(rest) {
+        app.resize_width(delta);
+        done(app, ExEffect::Ok)
+    } else {
+        done(app, ExEffect::Error("E: invalid resize argument".into()))
+    }
+}
+
+/// `:Rename <newname>` — LSP symbol rename.
+fn rename(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    let new_name = args.trim().to_string();
+    if new_name.is_empty() {
+        // TODO: open prompt-based rename UI (Phase 6).
+        done(app, ExEffect::Error("E: usage: :Rename <newname>".into()))
+    } else {
+        app.lsp_rename(new_name);
+        done(app, ExEffect::Ok)
+    }
+}
+
+/// `:LspFormat` / `:Format` — LSP whole-file format.
+fn lsp_format(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    // TODO: range formatting when invoked from visual mode (Phase 6).
+    app.lsp_format();
+    done(app, ExEffect::Ok)
+}
+
+/// `:GitDiff` — preview the git hunk under the cursor in an info popup (#115).
+fn git_diff(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.git_show_hunk_diff();
+    done(app, ExEffect::Ok)
+}
+
+/// `:GitStage` — stage the git hunk under the cursor into the index (#115).
+fn git_stage(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.git_stage_hunk_at_cursor();
+    done(app, ExEffect::Ok)
+}
+
+/// `:GitRevert` — discard the git hunk under the cursor, restoring HEAD (#115).
+fn git_revert(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.git_revert_hunk_at_cursor();
+    done(app, ExEffect::Ok)
+}
+
+/// `:GitUnstage` — unstage the staged git hunk under the cursor from the index
+/// (#115).
+fn git_unstage(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.git_unstage_hunk_at_cursor();
+    done(app, ExEffect::Ok)
+}
+
+/// `:GitBlame` — toggle the left-side git blame column for the active buffer
+/// (#202).
+fn git_blame(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.toggle_blame_column();
+    done(app, ExEffect::Ok)
+}
+
+/// `:LspCodeAction` / `:CodeAction` — LSP code actions.
+fn lsp_code_action(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.lsp_code_actions();
+    done(app, ExEffect::Ok)
+}
+
+/// `:lopen` — open the diagnostics picker.
+fn lopen(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.open_diag_picker();
+    done(app, ExEffect::Ok)
+}
+
+/// `:lnext` — jump to the next diagnostic.
+fn lnext(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.lnext_severity(None);
+    done(app, ExEffect::Ok)
+}
+
+/// `:lprev` — jump to the previous diagnostic.
+fn lprev(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.lprev_severity(None);
+    done(app, ExEffect::Ok)
+}
+
+/// `:lfirst` — jump to the first diagnostic.
+fn lfirst(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.ldiag_first();
+    done(app, ExEffect::Ok)
+}
+
+/// `:llast` — jump to the last diagnostic.
+fn llast(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.ldiag_last();
+    done(app, ExEffect::Ok)
+}
+
+/// `:LspInfo` — display LSP server status.
+fn lsp_info(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    app.show_lsp_info();
+    done(app, ExEffect::Ok)
+}
+
+/// `:Anvil [install|uninstall|update] [name]` — plugin manager.
+///
+/// # Security: gated on the shell policy, like `:!`
+///
+/// Anvil installs download archives and run package-manager build scripts
+/// (`cargo`/`npm`/`pip`/`go`), so they are shell-out in disguise: the gate in
+/// `run` refuses the whole surface (install/uninstall/update and the no-arg
+/// picker, whose selection triggers installs) in `--embed` / `--nvim-api` /
+/// `--headless` mode unless the host passed `--allow-shell`. Auditors: see
+/// the `:!` gate in `hjkl-ex/src/shell.rs` and the `:make` / `:grep` guards
+/// in `quickfix.rs` — same policy, same message.
+fn anvil(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    // Anvil installs are shell-out in disguise (archive download + native
+    // build scripts), so gate the whole surface on the shell policy like
+    // `:!` / `:make` / `:grep`. Covers install, uninstall, update, and the
+    // no-arg picker — its selection triggers installs.
+    if hjkl_engine::policy::shell_disabled() {
+        return done(
+            app,
+            ExEffect::Error(
+                "shell commands are disabled in this mode (pass --allow-shell to enable)".into(),
+            ),
+        );
+    }
+    let parts: Vec<&str> = args.split_whitespace().collect();
+    match parts.as_slice() {
+        [] => {
+            app.open_anvil_picker();
+            done(app, ExEffect::Ok)
+        }
+        ["install", name] => {
+            app.anvil_install(name);
+            done(app, ExEffect::Ok)
+        }
+        ["uninstall", name] => {
+            app.anvil_uninstall(name);
+            done(app, ExEffect::Ok)
+        }
+        ["update"] => {
+            app.anvil_update_all();
+            done(app, ExEffect::Ok)
+        }
+        ["update", name] => {
+            app.anvil_update(name);
+            done(app, ExEffect::Ok)
+        }
+        _ => done(
+            app,
+            ExEffect::Error("usage: :Anvil [install|uninstall|update] [name]".into()),
+        ),
+    }
+}
+
+/// `:notifications` / `:notif` — dump the notification ring as an info popup.
+///
+/// Newest entry first. Format: `[-HH:MM:SS] [SEVERITY] body`.
+fn notifications(app: &mut App, _line: &str, _origin: Origin) -> Handled {
+    use std::time::SystemTime;
+    let now = SystemTime::now();
+    let entries: Vec<String> = app
+        .bus
+        .history()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|h| {
+            let elapsed = now.duration_since(h.ts).map_or_else(
+                |_| "?".to_string(),
+                |d| {
+                    let secs = d.as_secs();
+                    format!(
+                        "-{:02}:{:02}:{:02}",
+                        secs / 3600,
+                        (secs % 3600) / 60,
+                        secs % 60
+                    )
+                },
+            );
+            format!(
+                "[{}] [{}] {}",
+                elapsed,
+                h.severity.label(),
+                h.display_body()
+            )
+        })
+        .collect();
+    let content = if entries.is_empty() {
+        "(no notifications)".to_string()
+    } else {
+        entries.join("\n")
+    };
+    done(app, ExEffect::Info(content))
+}
+
+/// `:syntax [on|off|enable|disable|...]` — toggle bonsai syntax highlighting.
+///
+/// `on`/`enable` re-attaches grammars for every open slot's path and triggers
+/// a fresh recompute. `off`/`disable` clears installed spans on every slot
+/// and short-circuits future parses. Other args (e.g. `:syntax sync`,
+/// `:syntax clear`) are accepted as no-ops for vim parity. Bare `:syntax`
+/// reports current state.
+fn syntax(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    let arg = args.trim();
+    if arg.is_empty() {
+        let state = if app.syntax_enabled { "ON" } else { "OFF" };
+        return done(app, ExEffect::Info(format!("syntax: {state}")));
+    }
+    match arg.to_ascii_lowercase().as_str() {
+        "on" | "enable" => {
+            app.set_syntax_enabled(true);
+            done(app, ExEffect::Ok)
+        }
+        "off" | "disable" => {
+            app.set_syntax_enabled(false);
+            done(app, ExEffect::Ok)
+        }
+        // Vim-permissive: accept other subcommands (`sync`, `clear`,
+        // `reset`, language names, …) as no-ops rather than errors.
+        _ => done(app, ExEffect::Ok),
+    }
+}
+
+/// `:colorscheme [name]` / `:colo` — switch the active theme (UI chrome +
+/// syntax). Any registered scheme (`theme::bundled_theme_names()`:
+/// dark/light/tokyonight/catppuccin/gruvbox/nord/dracula/onedark) is accepted;
+/// unknown names → `E185`. Bare `:colorscheme` (or `?`) reports the current
+/// scheme.
+fn colorscheme(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    let arg = args.split_whitespace().next().unwrap_or("");
+    match arg {
+        "" | "?" => {
+            let cur = app.colorscheme.clone();
+            app.bus.info(format!("colorscheme {cur}"));
+        }
+        name if crate::theme::load_named(name).is_some() => {
+            app.apply_colorscheme(name);
+            app.bus.info(format!("colorscheme {name}"));
+        }
+        other => {
+            let avail = crate::theme::bundled_theme_names().join(", ");
+            app.bus.error(format!(
+                "E185: cannot find colorscheme '{other}' (available: {avail})"
+            ));
+        }
+    }
+    done(app, ExEffect::Ok)
+}
+
+/// The host command table, in the old registry's registration order.
+pub(super) static ENTRIES: &[CommandSpec] = &[
+    // Phase 4a
+    spec("tabnext", &["tabn"], 4, ArgKind::None, &[], tabnext),
+    // Phase 4b
+    spec("split", &["sp"], 2, ArgKind::Path, &[], split),
+    spec("vsplit", &["vsp"], 2, ArgKind::Path, &[], vsplit),
+    spec("close", &["clo"], 3, ArgKind::None, &[], close),
+    spec(
+        "tabnew",
+        &["tabedit", "tabe"],
+        4,
+        ArgKind::Path,
+        &[],
+        tabnew,
+    ),
+    spec(
+        "tabprevious",
+        &["tabN", "tabNext"],
+        4,
+        ArgKind::None,
+        &[],
+        tabprevious,
+    ),
+    spec("tabclose", &["tabc"], 4, ArgKind::None, &[], tabclose),
+    spec("tabmove", &[], 4, ArgKind::Raw, &[], tabmove),
+    spec("only", &["on"], 2, ArgKind::None, &[], only),
+    // Phase 4c
+    spec("bnext", &["bn"], 2, ArgKind::None, &[], bnext),
+    spec(
+        "bprevious",
+        &["bp", "bNext"],
+        2,
+        ArgKind::None,
+        &[],
+        bprevious,
+    ),
+    spec("bfirst", &["bf"], 2, ArgKind::None, &[], bfirst),
+    spec("blast", &["bl"], 2, ArgKind::None, &[], blast),
+    spec("buffers", &["ls", "files"], 2, ArgKind::None, &[], buffers),
+    spec("clipboard", &[], 4, ArgKind::None, &[], clipboard),
+    // Phase 4d2
+    spec("picker", &[], 6, ArgKind::None, &[], picker),
+    spec("rg", &[], 2, ArgKind::Raw, &[], rg),
+    spec("b", &[], 1, ArgKind::View, &[], b),
+    spec("bpicker", &[], 6, ArgKind::None, &[], bpicker),
+    spec("checktime", &[], 5, ArgKind::None, &[], checktime),
+    spec(
+        "DiffOrig",
+        &[],
+        "DiffOrig".len(),
+        ArgKind::None,
+        &[],
+        diff_orig,
+    ),
+    spec("diffthis", &[], 5, ArgKind::None, &[], diffthis),
+    spec("diffsplit", &[], 5, ArgKind::Path, &[], diffsplit),
+    spec("diffoff", &[], 5, ArgKind::None, &[], diffoff),
+    spec("vnew", &[], 4, ArgKind::None, &[], vnew),
+    spec("new", &[], 3, ArgKind::None, &[], new),
+    spec(
+        "tabfirst",
+        &["tabrewind", "tabr"],
+        4,
+        ArgKind::None,
+        &[],
+        tabfirst,
+    ),
+    spec("tablast", &[], 4, ArgKind::None, &[], tablast),
+    // Phase 4f
+    spec("tabonly", &["tabo"], 4, ArgKind::None, &[], tabonly),
+    spec("tabs", &[], 4, ArgKind::None, &[], tabs),
+    spec("resize", &[], 6, ArgKind::Raw, &[], resize),
+    spec("vertical", &["vert"], 4, ArgKind::Raw, &[], vertical),
+    spec("Rename", &[], 6, ArgKind::Raw, &[], rename),
+    spec("LspFormat", &["Format"], 9, ArgKind::None, &[], lsp_format),
+    spec(
+        "GitDiff",
+        &[],
+        "GitDiff".len(),
+        ArgKind::None,
+        &[],
+        git_diff,
+    ),
+    spec(
+        "GitStage",
+        &[],
+        "GitStage".len(),
+        ArgKind::None,
+        &[],
+        git_stage,
+    ),
+    spec(
+        "GitRevert",
+        &[],
+        "GitRevert".len(),
+        ArgKind::None,
+        &[],
+        git_revert,
+    ),
+    spec(
+        "GitUnstage",
+        &[],
+        "GitUnstage".len(),
+        ArgKind::None,
+        &[],
+        git_unstage,
+    ),
+    spec(
+        "GitBlame",
+        &[],
+        "GitBlame".len(),
+        ArgKind::None,
+        &[],
+        git_blame,
+    ),
+    spec(
+        "LspCodeAction",
+        &["CodeAction"],
+        13,
+        ArgKind::None,
+        &[],
+        lsp_code_action,
+    ),
+    spec("lopen", &[], 5, ArgKind::None, &[], lopen),
+    spec("lnext", &[], 5, ArgKind::None, &[], lnext),
+    spec("lprev", &[], 5, ArgKind::None, &[], lprev),
+    spec("lfirst", &[], 6, ArgKind::None, &[], lfirst),
+    spec("llast", &[], 5, ArgKind::None, &[], llast),
+    spec("LspInfo", &[], 7, ArgKind::None, &[], lsp_info),
+    spec(
+        "Anvil",
+        &[],
+        5,
+        ArgKind::Enum,
+        &["install", "uninstall", "update"],
+        anvil,
+    ),
+    spec(
+        "notifications",
+        &["notif"],
+        5,
+        ArgKind::None,
+        &[],
+        notifications,
+    ),
+    spec(
+        "syntax",
+        &[],
+        3,
+        ArgKind::Enum,
+        &["disable", "enable", "off", "on"],
+        syntax,
+    ),
+    spec(
+        "colorscheme",
+        &[],
+        4,
+        ArgKind::Colorscheme,
+        &[],
+        colorscheme,
+    ),
+];

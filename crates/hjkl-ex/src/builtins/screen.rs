@@ -86,7 +86,7 @@ mod tests {
         assert!(ed.search_state().pattern.is_none());
     }
 
-    // ── :syntax (engine handler is a no-op; app overrides via host registry) ──
+    // ── :syntax (engine handler is a no-op; the app overrides it) ────────────
 
     #[test]
     fn syntax_handler_on_returns_ok() {
