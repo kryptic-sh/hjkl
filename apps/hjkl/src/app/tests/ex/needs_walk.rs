@@ -52,7 +52,7 @@
 //! handler's own `refuse_unreadable_name` guard print the same error. The
 //! walk covers the seam's observable refusal, not every path a handler may
 //! build. `:GitBlame` is a documented exception (its guard fires only when
-//! blame is turned on; see `docs/backlog/gitblame-needs-guard.md`).
+//! blame is turned on; see `docs/commands.md`).
 
 use std::collections::HashMap;
 use std::path::Path;

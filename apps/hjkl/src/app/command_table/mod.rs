@@ -298,7 +298,7 @@ pub fn entries() -> impl Iterator<Item = &'static CommandSpec> {
 }
 
 /// The `hjkl-ex` builtin registry — built once. The tail of [`resolve`] for the
-/// names the app table does not carry; see `docs/plan/command-seam.md`.
+/// names the app table does not carry; see `docs/commands.md`.
 static EDITOR_REGISTRY: std::sync::LazyLock<hjkl_ex::Registry<crate::host::TuiHost>> =
     std::sync::LazyLock::new(hjkl_ex::default_registry::<crate::host::TuiHost>);
 
