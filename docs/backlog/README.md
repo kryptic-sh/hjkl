@@ -58,6 +58,7 @@ deletes its file and its line.
 - [The needs gate refuses some commands vim allows](needs-over-refusals.md)
 - [A few keys still break a prompt's line and lose the rest](prompt-line-breaks.md)
 - [Quit, tab and command-line window: gaps against vim](quit-and-tab-gaps.md)
+- [`:q` with more than one slot closes the buffer instead of quitting](quit-closes-buffer-on-multi-slot.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
 - [Paths in the RPC modes: small gaps](rpc-path-gaps.md)
 - [Save commands: gaps against vim](save-command-gaps.md)

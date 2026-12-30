@@ -13,9 +13,6 @@
   range: the range reaches the `write`/`write!` handlers but is discarded
   (hjkl-ex's `write_handler` ignores it too).
 - `:exit` is missing, and `:wal!`, `:wqal!` and `:xal!` answer E492.
-- `--embed` writes with no readonly (E45) or changed-on-disk (E13) check, and
-  `:x` always writes there. Settled by slice C7 of
-  [the command plan](../plan/command-seam.md); `--headless` is done.
 - `:wa` leaves the `%` register on the last buffer it wrote.
 - The changed-on-disk check runs before format-on-save, so a change made while
   the formatter runs is overwritten.
