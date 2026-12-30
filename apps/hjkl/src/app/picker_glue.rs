@@ -120,12 +120,10 @@ impl App {
     }
 
     /// Open the git file-history picker for the current buffer's path.
-    pub(crate) fn open_git_file_history_picker(&mut self) {
-        // The guard stays in the handler: tests call this function directly
-        // by name, so the check cannot move wholesale to the action gate.
-        if self.refuse_unreadable_name() {
-            return;
-        }
+    ///
+    /// The `file` need in `run.rs` refuses an unreadable buffer name before
+    /// this runs; the action seam is the only caller.
+    fn open_git_file_history_picker(&mut self) {
         let Some(filename) = self.slot_read_path(self.focused_slot_idx()) else {
             self.bus.error("git: current buffer has no path");
             return;

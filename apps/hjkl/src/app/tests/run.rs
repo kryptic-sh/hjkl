@@ -706,3 +706,57 @@ fn menu_git_hunk_actions_refuse_an_escaping_buffer_name() {
         );
     }
 }
+
+/// `AppAction::GitFileHistory` declares the file need: under the confined fs
+/// policy an escaping buffer name is refused by the gate with the
+/// `resolve_read_path` message and no picker opens. The handler's own
+/// `refuse_unreadable_name` guard is gone, so this refusal is the gate's.
+#[test]
+fn git_file_history_action_refuses_an_escaping_buffer_name() {
+    use crate::keymap_actions::AppAction;
+
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("escape.txt");
+    std::fs::write(&path, "a\nb\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    let outcome = hjkl_engine::policy::with_fs_restricted_for_test(|| {
+        app.run_action(AppAction::GitFileHistory, 1, Origin::Internal)
+    });
+    let expected = format!(
+        "{}: path {} is outside the working directory (blocked in RPC mode)",
+        path.display(),
+        path.display()
+    );
+    assert_eq!(
+        outcome.error_text(),
+        Some(expected.as_str()),
+        "GitFileHistory must refuse the escaping name through its file need"
+    );
+    assert!(
+        app.picker.is_none(),
+        "a refused GitFileHistory action must not open the picker"
+    );
+
+    // Positive control: a name inside the working directory passes the gate
+    // and reaches the handler. Pin the cwd to this package under the shared
+    // CwdGuard lock so a sibling test's `chdir` cannot move it off the git
+    // worktree; the guard stays alive through the assertions.
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let _cwd = crate::test_cwd::CwdGuard::enter(manifest_dir);
+    let inside = tempfile::tempdir_in(manifest_dir).unwrap();
+    let inside_path = inside.path().join("inside.txt");
+    std::fs::write(&inside_path, "a\nb\n").unwrap();
+    let mut allowed = App::new(Some(inside_path), false, None, None).unwrap();
+    let outcome = hjkl_engine::policy::with_fs_restricted_for_test(|| {
+        allowed.run_action(AppAction::GitFileHistory, 1, Origin::Internal)
+    });
+    assert_eq!(
+        outcome.error_text(),
+        None,
+        "a name inside the working directory must pass the file gate and reach the handler"
+    );
+    assert!(
+        allowed.picker.is_some(),
+        "the git file-history picker must open for a name inside the working directory"
+    );
+}

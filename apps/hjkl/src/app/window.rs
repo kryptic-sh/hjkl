@@ -365,10 +365,6 @@ impl App {
     /// when it is a dock, or when its sibling subtree holds one — a dock must
     /// not be dragged across the layout, nor another window dragged through it.
     pub fn swap_with_sibling(&mut self) {
-        if self.is_cmdline_win_focused() {
-            self.bus.error(E11);
-            return;
-        }
         let focused = self.focused_window();
         let pinned = self.dock_pins();
         if self.layout_mut().swap_with_sibling(focused, &pinned) {
@@ -388,9 +384,6 @@ impl App {
         // editing — moving one "to a new tab" would strand the explorer or a
         // quickfix list as a tab's only window. Clean no-op with its own
         // message rather than the "E1" check below.
-        if self.is_cmdline_win_focused() {
-            return Err(E11);
-        }
         if self.window_is_pane(focused) || !self.layout().contains(focused) {
             return Err("dock windows can't move to a new tab");
         }

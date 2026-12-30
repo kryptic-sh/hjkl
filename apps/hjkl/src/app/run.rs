@@ -59,9 +59,9 @@ pub enum Command<'a> {
 /// The same [`Needs`] the command table declares, checked with the same
 /// [`Needs::refuse`] messages: an action gated here carries no second guard
 /// in its handler. Only `shell`, `file` and `special` are set; no
-/// unsaved-changes need is expressed here yet (actions such as `QuitOrClose`
-/// keep that logic, and actions that read the buffer file by name but are not
-/// gated here, such as `GitFileHistory`, keep their own guard).
+/// unsaved-changes need is expressed here yet (`QuitOrClose` keeps that
+/// logic in its handler). Both matches are exhaustive, so a new [`AppAction`]
+/// or [`MenuActionKind`] is a compile error until it is classified.
 fn action_needs(action: &AppAction) -> Needs {
     match action {
         // The grep picker's source runs a grep program.
@@ -69,13 +69,156 @@ fn action_needs(action: &AppAction) -> Needs {
             shell: ShellRule::ShellOut,
             ..Needs::NONE
         },
-        // `:only`'s handler refuses the command-line window through the table's
-        // special need; the `<C-w>o` action runs the same handler.
-        AppAction::OnlyFocusedWindow => Needs {
+        // `:only`'s handler refuses the command-line window through the
+        // table's special need; the `<C-w>o`, `<C-w>x` and `<C-w>T` actions
+        // take the same E11 refusal.
+        AppAction::OnlyFocusedWindow
+        | AppAction::SwapWithSibling
+        | AppAction::MoveWindowToNewTab => Needs {
             special: SpecialRule::NotCmdlineWindow,
             ..Needs::NONE
         },
-        _ => Needs::NONE,
+        // The picker resolves the active buffer's file name.
+        AppAction::GitFileHistory => Needs {
+            file: true,
+            ..Needs::NONE
+        },
+        // Pickers and the explorer toggle that read in-memory state, the
+        // directory tree, or git data through git2, with no shell.
+        // `GitBlameLine` keeps its unreadable-name check in
+        // `toggle_blame_column`, because blame turns on conditionally.
+        AppAction::OpenFilePicker
+        | AppAction::OpenBufferPicker
+        | AppAction::GitStatus
+        | AppAction::GitLog
+        | AppAction::GitBranch
+        | AppAction::GitStashes
+        | AppAction::GitTags
+        | AppAction::GitRemotes
+        | AppAction::GitBlameLine
+        | AppAction::ToggleExplorer => Needs::NONE,
+        // LSP and diagnostic actions talk to the LSP client in-process.
+        AppAction::ShowDiagAtCursor
+        | AppAction::LspCodeActions
+        | AppAction::LspRename
+        | AppAction::LspGotoDef
+        | AppAction::LspGotoDecl
+        | AppAction::LspGotoRef
+        | AppAction::LspGotoImpl
+        | AppAction::LspGotoTypeDef
+        | AppAction::LspHover
+        | AppAction::DiagNext
+        | AppAction::DiagPrev
+        | AppAction::DiagNextError
+        | AppAction::DiagPrevError => Needs::NONE,
+        // Buffer, tab and window navigation and layout ops act on in-memory
+        // state; `QuitOrClose` keeps its unsaved-changes logic in the `:quit`
+        // handler it routes to. Closing a `gc` COMMIT_EDITMSG window runs
+        // `git commit` (`close_focused_window_checked`); that spawn is not
+        // gated here.
+        AppAction::Tabnext
+        | AppAction::Tabprev
+        | AppAction::BufferNext
+        | AppAction::BufferPrev
+        | AppAction::BufferAlt
+        | AppAction::BufferCycleH
+        | AppAction::BufferCycleL
+        | AppAction::DiffNextChange
+        | AppAction::DiffPrevChange
+        | AppAction::QuickfixNext
+        | AppAction::QuickfixPrev
+        | AppAction::LoclistNext
+        | AppAction::LoclistPrev
+        | AppAction::FocusLeft
+        | AppAction::FocusBelow
+        | AppAction::FocusAbove
+        | AppAction::FocusRight
+        | AppAction::FocusNext
+        | AppAction::FocusPrev
+        | AppAction::CloseFocusedWindow
+        | AppAction::NewSplit
+        | AppAction::ResizeHeight(_)
+        | AppAction::ResizeWidth(_)
+        | AppAction::EqualizeLayout
+        | AppAction::MaximizeHeight
+        | AppAction::MaximizeWidth
+        | AppAction::QuitOrClose => Needs::NONE,
+        // Neighbour navigation focuses a window; its multiplexer hand-off
+        // spawns only when `$TMUX`/`$TMXR` is set and is not gated here yet.
+        AppAction::TmuxNavigate(_) => Needs::NONE,
+        // Pending-state chords only arm or clear pending input state in
+        // memory.
+        AppAction::BeginPendingReplace { .. }
+        | AppAction::BeginPendingFind { .. }
+        | AppAction::BeginPendingAfterG { .. }
+        | AppAction::BeginPendingAfterZ { .. }
+        | AppAction::BeginPendingAfterOp { .. }
+        | AppAction::BeginPendingSelectRegister
+        | AppAction::BeginPendingSetMark
+        | AppAction::BeginPendingGotoMarkLine
+        | AppAction::BeginPendingGotoMarkChar
+        | AppAction::QChord { .. }
+        | AppAction::BeginPendingPlayMacro { .. } => Needs::NONE,
+        // Cursor motions, edits, insert entry and visual ops act on the
+        // in-memory buffer.
+        AppAction::DotRepeat { .. }
+        | AppAction::Motion { .. }
+        | AppAction::VisualOp { .. }
+        | AppAction::EnterInsertI { .. }
+        | AppAction::EnterInsertShiftI { .. }
+        | AppAction::EnterInsertA { .. }
+        | AppAction::EnterInsertShiftA { .. }
+        | AppAction::EnterInsertO { .. }
+        | AppAction::EnterInsertShiftO { .. }
+        | AppAction::EnterReplace { .. }
+        | AppAction::DeleteCharForward { .. }
+        | AppAction::DeleteCharBackward { .. }
+        | AppAction::SubstituteChar { .. }
+        | AppAction::SubstituteLine { .. }
+        | AppAction::DeleteToEol
+        | AppAction::ChangeToEol
+        | AppAction::YankToEol { .. }
+        | AppAction::JoinLine { .. }
+        | AppAction::ToggleCase { .. }
+        | AppAction::PasteAfter { .. }
+        | AppAction::PasteBefore { .. }
+        | AppAction::Undo
+        | AppAction::Redo
+        | AppAction::JumpBack { .. }
+        | AppAction::JumpForward { .. }
+        | AppAction::ScrollLine { .. }
+        | AppAction::SearchRepeat { .. }
+        | AppAction::WordSearch { .. }
+        | AppAction::EnterVisualChar
+        | AppAction::EnterVisualLine
+        | AppAction::EnterVisualBlock
+        | AppAction::ReenterLastVisual
+        | AppAction::VisualToggleAnchor => Needs::NONE,
+        // A `:map` replay feeds its keys back through the key route, so every
+        // action it resolves is gated when it runs.
+        AppAction::Replay { .. } => Needs::NONE,
+        // Prompts, the command-line window and the hop overlay only touch
+        // in-memory state; the prompt policy is a separate origin check.
+        AppAction::OpenCommandPrompt
+        | AppAction::OpenSearchPrompt(_)
+        | AppAction::OpenCmdLineWindow(_)
+        | AppAction::HopWord
+        | AppAction::HopWordCap
+        | AppAction::HopLineBelow
+        | AppAction::HopLineAbove => Needs::NONE,
+        // Explorer actions act on the explorer tree or its git state; none
+        // reads the active buffer's file by name, and the `git` spawn in the
+        // `ExplorerGit*` arms is not gated here.
+        AppAction::ExplorerActivate
+        | AppAction::ExplorerOpenSplit
+        | AppAction::ExplorerOpenVsplit
+        | AppAction::ExplorerOpenTab
+        | AppAction::ExplorerRootUp
+        | AppAction::ExplorerToggleHidden
+        | AppAction::ExplorerToggleGitignore
+        | AppAction::ExplorerGitStageToggle
+        | AppAction::ExplorerGitDiscard
+        | AppAction::ExplorerGitCommit => Needs::NONE,
     }
 }
 
@@ -96,7 +239,35 @@ fn menu_needs(kind: &MenuActionKind) -> Needs {
             file: true,
             ..Needs::NONE
         },
-        _ => Needs::NONE,
+        // Claimed by `menu_app_action`: they run through `run_action` and are
+        // gated by `action_needs`.
+        MenuActionKind::LspGotoDefinition
+        | MenuActionKind::LspGotoReferences
+        | MenuActionKind::LspHover
+        | MenuActionKind::LspCodeActions
+        | MenuActionKind::DiagnosticDetail
+        | MenuActionKind::LspRename
+        | MenuActionKind::OpenFilePicker
+        | MenuActionKind::WindowEqualize
+        | MenuActionKind::WindowClose => Needs::NONE,
+        // Clipboard, tab, LSP client and picker actions act on editor state;
+        // none reads the active buffer's file by name or spawns a shell.
+        MenuActionKind::Copy
+        | MenuActionKind::Cut
+        | MenuActionKind::Paste
+        | MenuActionKind::TabClose
+        | MenuActionKind::TabCloseOthers
+        | MenuActionKind::TabCloseRight
+        | MenuActionKind::TabCloseLeft
+        | MenuActionKind::LspFormat
+        | MenuActionKind::LspRestart
+        | MenuActionKind::PickerOpen
+        | MenuActionKind::PickerOpenSplit
+        | MenuActionKind::PickerOpenVSplit
+        | MenuActionKind::PickerOpenTab
+        | MenuActionKind::PickerCopyPath
+        | MenuActionKind::Separator
+        | MenuActionKind::Info => Needs::NONE,
     }
 }
 

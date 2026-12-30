@@ -523,6 +523,23 @@ fn the_cmdline_window_cannot_move_to_a_tab() {
 }
 
 #[test]
+fn the_cmdline_window_cannot_swap_with_a_sibling() {
+    let (mut app, _dir) = app_on_a_with_cmdline_window();
+
+    ctrl_w(&mut app, 'x');
+    assert!(last_message(&app).contains("E11"), "{}", last_message(&app));
+    assert!(
+        app.is_cmdline_win_focused(),
+        "a refused <C-w>x must leave the command-line window focused"
+    );
+    assert_eq!(app.layout().leaves().len(), 2);
+    keys(&mut app, ":bd\n");
+
+    assert!(app.cmdline_win.is_none());
+    assert_eq!(text(&app, 0), "+a");
+}
+
+#[test]
 fn a_file_opened_after_only_in_the_cmdline_window_goes_to_the_editor() {
     let (mut app, dir) = app_on_a_with_cmdline_window();
     let b = dir.path().join("b.txt");

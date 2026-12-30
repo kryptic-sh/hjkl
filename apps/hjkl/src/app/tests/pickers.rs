@@ -230,26 +230,38 @@ fn git_branch_picker_title_is_git_branches() {
 
 #[test]
 fn git_file_history_picker_opens() {
+    use crate::keymap_actions::AppAction;
+
     let path = std::env::temp_dir().join("hjkl_gB_smoke.txt");
     std::fs::write(&path, "content\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
     assert!(app.picker.is_none());
-    // View has a path — picker opens (it may show sentinel if not a repo).
-    app.open_git_file_history_picker();
+    // View has a path — the action passes the file gate and reaches the
+    // handler, which refuses a path outside any git repository.
+    let outcome = app.run_action(AppAction::GitFileHistory, 1, Origin::Internal);
+    assert_eq!(
+        outcome.error_text(),
+        Some("git: not in a git repo"),
+        "a named buffer must reach the handler past the file gate"
+    );
+    assert!(app.picker.is_none());
     let _ = std::fs::remove_file(&path);
 }
 
 #[test]
 fn git_file_history_picker_no_path_sets_status() {
+    use crate::keymap_actions::AppAction;
+
     let mut app = App::new(None, false, None, None).unwrap();
     assert!(app.active().filename.is_none());
-    app.open_git_file_history_picker();
+    let outcome = app.run_action(AppAction::GitFileHistory, 1, Origin::Internal);
     assert!(app.picker.is_none(), "picker must not open without a path");
     let msg = app.bus.last_body_or_empty().to_string();
     assert!(
         msg.contains("no path"),
         "expected 'no path' status message, got: {msg:?}"
     );
+    assert_eq!(outcome.error_text(), Some(msg.as_str()));
 }
 
 #[test]
