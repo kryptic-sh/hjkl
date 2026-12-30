@@ -2378,10 +2378,10 @@ fn new_split_action_splits_and_reports_new() {
     assert!(app.ex_history.is_empty());
 }
 
-/// The context menu's TabClose and WindowClose actions run the action
-/// directly and leave ex history untouched.
+/// The context menu's TabClose and WindowClose actions go through the `run`
+/// seam and leave ex history untouched.
 #[test]
-fn menu_tabclose_and_window_close_actions_run_directly() {
+fn menu_tabclose_and_window_close_actions_leave_ex_history_untouched() {
     use crate::menu::MenuAction;
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("tabnew");
@@ -2389,6 +2389,7 @@ fn menu_tabclose_and_window_close_actions_run_directly() {
 
     let history_before = app.ex_history.clone();
     let last_before = app.last_ex_command.clone();
+    let view_before = active_view(&app);
     app.invoke_menu_action(MenuAction::TabClose);
     assert_eq!(app.tabs.len(), 1, "menu TabClose must close the tab");
     assert_eq!(
@@ -2398,6 +2399,20 @@ fn menu_tabclose_and_window_close_actions_run_directly() {
     );
     assert_eq!(app.ex_history, history_before);
     assert_eq!(app.last_ex_command, last_before);
+    let view_after = active_view(&app);
+    assert_ne!(
+        view_after, view_before,
+        "precondition: closing the tab switches to the other tab's buffer"
+    );
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(view_after),
+        "the seam must settle the restored tab's view"
+    );
+    assert!(
+        app.pending_recompute,
+        "the deferred settle queues the recompute for the event loop's flush"
+    );
 
     app.dispatch_ex("split");
     let windows_before = app.windows.iter().filter(|w| w.is_some()).count();
@@ -2411,4 +2426,9 @@ fn menu_tabclose_and_window_close_actions_run_directly() {
     );
     assert_eq!(app.ex_history, history_before);
     assert_eq!(app.last_ex_command, last_before);
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(active_view(&app)),
+        "the seam must settle the surviving window's view"
+    );
 }

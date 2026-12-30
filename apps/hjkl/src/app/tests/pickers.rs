@@ -756,20 +756,22 @@ fn picker_accept_settles_open_path_at_line_zero() {
     );
 }
 
-/// A context-menu picker open settles synchronously: the new window's view is
-/// recorded for syntax and its recompute runs instead of waiting for the
-/// event loop (the mouse and context-menu keys do not settle afterwards).
+/// A context-menu picker open runs through the `run` seam: the new window's
+/// view is recorded for syntax and its recompute is queued for the event
+/// loop's flush before the next draw (the mouse and context-menu keys leave
+/// settlement to that flush, as a key action does).
 #[test]
-fn menu_picker_open_settles_the_new_window() {
+fn menu_picker_open_records_the_view_and_queues_the_recompute() {
     use crate::menu::MenuAction;
     use crate::picker::Picker;
     let tmp = tempfile::tempdir().unwrap();
     let target = tmp.path().join("settled.rs");
     std::fs::write(&target, "fn main() {}\n").unwrap();
     let mut app = App::new(None, false, None, None).unwrap();
+    app.settle();
     assert!(
-        app.pending_recompute,
-        "precondition: a fresh app has a pending recompute"
+        !app.pending_recompute,
+        "precondition: a settled app has nothing queued"
     );
 
     app.picker = Some(Picker::new(Box::new(SinglePathSource(target))));
@@ -780,16 +782,39 @@ fn menu_picker_open_settles_the_new_window() {
         Some(std::ffi::OsStr::new("settled.rs")),
         "PickerOpenSplit must open the file in a split"
     );
-    let dg = app.active_editor().buffer().dirty_gen();
-    let vp = app.active_editor().host().viewport();
-    let view_now = (app.active().buffer_id, vp.top_row, vp.height, dg);
+    let view_now = active_view(&app);
     assert_eq!(
         app.last_synced_syntax_view,
         Some(view_now),
-        "the menu action must settle synchronously — the new window's view is recorded"
+        "the seam must settle the new window's view"
     );
     assert!(
-        !app.pending_recompute,
-        "a synchronous settle runs the recompute instead of queuing it"
+        app.pending_recompute,
+        "the deferred settle queues the recompute for the event loop's flush"
+    );
+}
+
+/// A context-menu picker copy copies the focused row's path and leaves the
+/// picker open.
+#[test]
+fn menu_picker_copy_path_copies_the_focused_path() {
+    use crate::menu::MenuAction;
+    use crate::picker::Picker;
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("copied path.txt");
+    std::fs::write(&target, "x\n").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.picker = Some(Picker::new(Box::new(SinglePathSource(target.clone()))));
+
+    app.invoke_menu_action(MenuAction::PickerCopyPath);
+
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        format!("copied: {}", target.display()),
+        "PickerCopyPath must report the copied path"
+    );
+    assert!(
+        app.picker.is_some(),
+        "PickerCopyPath must leave the picker open"
     );
 }

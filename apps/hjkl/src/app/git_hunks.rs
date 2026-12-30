@@ -86,10 +86,11 @@ impl App {
     /// `:GitDiff` / gutter "Show Diff" — preview the hunk under the cursor in an
     /// info popup. Read-only; works on dirty buffers. Prefers the unstaged hunk
     /// (what the user is editing), falling back to the staged hunk.
+    ///
+    /// The active buffer's file is read by name, so every caller is gated on
+    /// `Needs.file`: `:GitDiff` on the command table and the `GitShowHunk`
+    /// menu item in `run.rs`.
     pub(crate) fn git_show_hunk_diff(&mut self) {
-        if self.refuse_unreadable_name() {
-            return;
-        }
         if let Some((_, hunk)) = self.unstaged_hunk_under_cursor() {
             self.show_hunk_popup(&hunk, false);
         } else if let Some((_, hunk)) = self.staged_hunk_under_cursor() {
@@ -189,11 +190,11 @@ impl App {
     /// `:GitStage` / gutter "Stage Hunk" — stage the unstaged hunk under the
     /// cursor into the index. Requires a saved buffer (the patch applies against
     /// disk).
+    ///
+    /// Reads the active buffer's file by name and runs `git apply`, so every
+    /// caller is gated on both `Needs.shell` and `Needs.file`: `:GitStage` on
+    /// the command table and the `GitStageHunk` menu item in `run.rs`.
     pub(crate) fn git_stage_hunk_at_cursor(&mut self) {
-        // `git apply` is a process.
-        if self.refuse_without_shell() || self.refuse_unreadable_name() {
-            return;
-        }
         if self.active_is_dirty() {
             self.bus.warn("save the buffer before staging (:w)");
             return;
@@ -216,11 +217,9 @@ impl App {
     /// `:GitUnstage` / gutter "Unstage Hunk" — move the staged hunk under the
     /// cursor back out of the index toward HEAD. Touches only the index, so no
     /// buffer save is required.
+    ///
+    /// Gated like [`Self::git_stage_hunk_at_cursor`].
     pub(crate) fn git_unstage_hunk_at_cursor(&mut self) {
-        // `git apply` is a process.
-        if self.refuse_without_shell() || self.refuse_unreadable_name() {
-            return;
-        }
         let Some((path, hunk)) = self.staged_hunk_under_cursor() else {
             self.bus.warn("no staged hunk under cursor");
             return;
@@ -239,11 +238,9 @@ impl App {
     /// `:GitRevert` / gutter "Revert Hunk" — discard the unstaged hunk under the
     /// cursor, restoring the index baseline on disk, then reload the buffer so
     /// the editor reflects the reverted file. Requires a saved buffer.
+    ///
+    /// Gated like [`Self::git_stage_hunk_at_cursor`].
     pub(crate) fn git_revert_hunk_at_cursor(&mut self) {
-        // `git apply` is a process.
-        if self.refuse_without_shell() || self.refuse_unreadable_name() {
-            return;
-        }
         if self.active_is_dirty() {
             self.bus.warn("save the buffer before reverting (:w)");
             return;

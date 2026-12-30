@@ -92,11 +92,11 @@ impl App {
 
     /// Open the ripgrep content-search picker, optionally prepopulating
     /// the query with `pattern`.
+    ///
+    /// The source runs a grep program, so every caller is gated on the shell
+    /// policy: `:rg` declares `ShellRule::ShellOut` on the command table and
+    /// the grep-picker action declares it in `run.rs`.
     pub(crate) fn open_grep_picker(&mut self, pattern: Option<&str>) {
-        // The picker searches by running a grep program.
-        if self.refuse_without_shell() {
-            return;
-        }
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let source = Box::new(RgSourceWithOpen::new(cwd));
         self.picker = Some(match pattern {
@@ -121,6 +121,8 @@ impl App {
 
     /// Open the git file-history picker for the current buffer's path.
     pub(crate) fn open_git_file_history_picker(&mut self) {
+        // The guard stays in the handler: tests call this function directly
+        // by name, so the check cannot move wholesale to the action gate.
         if self.refuse_unreadable_name() {
             return;
         }

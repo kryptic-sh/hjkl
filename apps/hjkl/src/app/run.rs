@@ -8,16 +8,25 @@
 //!     history, executes through the ex dispatcher, settles and builds the
 //!     outcome.
 //!   - [`Command::Action`] runs the app-action table through
-//!     [`App::run_action`], which captures, settles deferred and reports.
+//!     [`App::run_action`], which captures, settles deferred and reports;
+//!     an action the editor cannot run is refused by its needs first.
 //!   - [`Command::Picker`] runs a picker action through
 //!     [`App::run_picker_action`], which does the same for the picker path.
+//!   - [`Command::Menu`] runs a context-menu action through
+//!     [`App::run_menu_action`]: kinds that are also a key action share
+//!     [`App::run_action`], the rest settle deferred in the same envelope.
 //!
 //! [`App::format_or_auto_indent`] lives here too: the shared way the `=`
 //! family runs the external formatter or its fallback.
 
 use crate::keymap_actions::AppAction;
+use crate::menu::MenuActionKind;
 use crate::picker::PickerAction;
 
+use super::command_table::{
+    Needs,
+    ShellRule,
+};
 use super::{
     App,
     BusMark,
@@ -39,6 +48,65 @@ pub enum Command<'a> {
     },
     /// A picker action picked from a picker overlay.
     Picker(PickerAction),
+    /// A context-menu action picked from a menu.
+    Menu(MenuActionKind),
+}
+
+/// What an action needs from the editor before [`App::run_action`] may
+/// dispatch it.
+///
+/// The same [`Needs`] the command table declares, checked with the same
+/// [`Needs::refuse`] messages: an action gated here carries no second guard
+/// in its handler. Only `shell` and `file` are set; no unsaved-changes need
+/// is expressed here yet (actions such as `QuitOrClose` keep that logic, and
+/// actions that read the buffer file by name but are not gated here, such as
+/// `GitFileHistory`, keep their own guard).
+fn action_needs(action: &AppAction) -> Needs {
+    match action {
+        // The grep picker's source runs a grep program.
+        AppAction::OpenGrepPicker => Needs {
+            shell: ShellRule::ShellOut,
+            ..Needs::NONE
+        },
+        _ => Needs::NONE,
+    }
+}
+
+/// What a menu-only action needs; mirrors [`action_needs`] for the
+/// [`MenuActionKind`]s that have no [`AppAction`].
+fn menu_needs(kind: &MenuActionKind) -> Needs {
+    match kind {
+        // The git hunk actions read the active buffer's file by name and run
+        // `git apply`; showing the hunk is read-only.
+        MenuActionKind::GitStageHunk
+        | MenuActionKind::GitUnstageHunk
+        | MenuActionKind::GitRevertHunk => Needs {
+            shell: ShellRule::ShellOut,
+            file: true,
+            ..Needs::NONE
+        },
+        MenuActionKind::GitShowHunk => Needs {
+            file: true,
+            ..Needs::NONE
+        },
+        _ => Needs::NONE,
+    }
+}
+
+/// The app action a menu kind runs, where one exists.
+fn menu_app_action(kind: &MenuActionKind) -> Option<AppAction> {
+    Some(match kind {
+        MenuActionKind::LspGotoDefinition => AppAction::LspGotoDef,
+        MenuActionKind::LspGotoReferences => AppAction::LspGotoRef,
+        MenuActionKind::LspHover => AppAction::LspHover,
+        MenuActionKind::LspCodeActions => AppAction::LspCodeActions,
+        MenuActionKind::DiagnosticDetail => AppAction::ShowDiagAtCursor,
+        MenuActionKind::LspRename => AppAction::LspRename,
+        MenuActionKind::OpenFilePicker => AppAction::OpenFilePicker,
+        MenuActionKind::WindowEqualize => AppAction::EqualizeLayout,
+        MenuActionKind::WindowClose => AppAction::CloseFocusedWindow,
+        _ => return None,
+    })
 }
 
 impl App {
@@ -48,6 +116,7 @@ impl App {
             Command::Ex(cmd) => self.run_ex(cmd, origin),
             Command::Action { action, count } => self.run_action(action, count, origin),
             Command::Picker(action) => self.run_picker_action(action, origin),
+            Command::Menu(kind) => self.run_menu_action(kind, origin),
         }
     }
 
@@ -90,6 +159,9 @@ impl App {
     /// already recorded the view, so the trailing deferred settle finds
     /// nothing new to queue.
     ///
+    /// An action that declares a need ([`action_needs`]) is refused before
+    /// its handler runs: the refusal is on the bus and in the outcome.
+    ///
     /// `origin` is carried for the prompt policy, which is not decided yet;
     /// an action records no history.
     pub(crate) fn run_action(
@@ -101,7 +173,64 @@ impl App {
         let _ = origin;
         let mark = BusMark::take(&self.bus);
         let was_exit = self.exit_requested;
+        if action_needs(&action).refuse(self) {
+            return Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested);
+        }
         self.dispatch_action_table(action, count.max(1));
+        self.settle_deferred();
+        Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
+    }
+
+    /// Run one context-menu action with `origin`, settle deferred and report
+    /// what it pushed.
+    ///
+    /// A kind that is also a key action goes through [`Self::run_action`] and
+    /// shares its needs check; the rest are gated by [`menu_needs`] and
+    /// dispatched in the same outcome envelope. Settlement is deferred for
+    /// the same reason as [`Self::run_action`]: both menu callers (the mouse
+    /// handler and the context-menu keys) leave the recompute to the event
+    /// loop's `pending_recompute` flush before the next draw.
+    fn run_menu_action(&mut self, kind: MenuActionKind, origin: Origin) -> Outcome {
+        if let Some(action) = menu_app_action(&kind) {
+            return self.run_action(action, 1, origin);
+        }
+        let _ = origin;
+        let mark = BusMark::take(&self.bus);
+        let was_exit = self.exit_requested;
+        if menu_needs(&kind).refuse(self) {
+            return Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested);
+        }
+        match kind {
+            MenuActionKind::Copy => self.menu_copy(),
+            MenuActionKind::Cut => self.menu_cut(),
+            MenuActionKind::Paste => self.menu_paste(),
+            MenuActionKind::TabClose => self.do_tabclose(),
+            MenuActionKind::TabCloseOthers => self.do_tabonly(),
+            MenuActionKind::TabCloseRight => self.close_tabs_to_right(),
+            MenuActionKind::TabCloseLeft => self.close_tabs_to_left(),
+            MenuActionKind::LspFormat => self.lsp_format(),
+            MenuActionKind::LspRestart => self.restart_lsp(),
+            MenuActionKind::PickerOpen => self.picker_accept(),
+            MenuActionKind::PickerOpenSplit => self.picker_open_in_split(),
+            MenuActionKind::PickerOpenVSplit => self.picker_open_in_vsplit(),
+            MenuActionKind::PickerOpenTab => self.picker_open_in_tab(),
+            MenuActionKind::PickerCopyPath => self.picker_copy_path(),
+            MenuActionKind::GitStageHunk => self.git_stage_hunk_at_cursor(),
+            MenuActionKind::GitUnstageHunk => self.git_unstage_hunk_at_cursor(),
+            MenuActionKind::GitRevertHunk => self.git_revert_hunk_at_cursor(),
+            MenuActionKind::GitShowHunk => self.git_show_hunk_diff(),
+            MenuActionKind::Separator | MenuActionKind::Info => {}
+            // Claimed by `menu_app_action` above.
+            MenuActionKind::LspGotoDefinition
+            | MenuActionKind::LspGotoReferences
+            | MenuActionKind::LspHover
+            | MenuActionKind::LspCodeActions
+            | MenuActionKind::DiagnosticDetail
+            | MenuActionKind::LspRename
+            | MenuActionKind::OpenFilePicker
+            | MenuActionKind::WindowEqualize
+            | MenuActionKind::WindowClose => {}
+        }
         self.settle_deferred();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
     }
