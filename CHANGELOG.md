@@ -77,6 +77,17 @@ patch bumps.
   swap, cursor or undo state.
 - `--nvim-api` no longer writes mouse-capture sequences to stdout and treats
   `:set explorer.open=…` as a no-op.
+- `--embed` runs its commands on the same script `App` as `--headless`: `|`
+  splitting, `%` expansion, the app and host commands with their needs, E45/
+  E13/E32/E37 save and quit guards, dirty-only `:x`, `:e` opening a second
+  buffer, `:bd` on the last buffer leaving `[No Name]` and keeping the session,
+  and `:s///c` refusing with the prompt message. Error responses carry the App's
+  text (`E: …`, `E492: …`, `E484: …`), and an absolute command-line file inside
+  the working directory can be written back as in `--nvim-api`.
+- A failed `:e`, `:split`, `:vsplit` or `:tabnew` open now reports an error in
+  `--embed` (`-32000`), `--headless` (exit 1) and `--nvim-api` instead of
+  answering success, and a script-mode save no longer creates the XDG swap
+  directory.
 
 ## [0.50.0] - 2026-12-30
 
