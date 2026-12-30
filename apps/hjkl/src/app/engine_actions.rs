@@ -635,6 +635,10 @@ impl App {
                         if !consumed && sub_replay.len() <= 1 {
                             self.replay_km_events_to_engine(&sub_replay);
                         }
+                        // A mapping that asked the app to exit ends the replay.
+                        if self.exit_requested {
+                            break;
+                        }
                     }
                     self.replay_depth -= 1;
                 } else {

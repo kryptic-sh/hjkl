@@ -203,6 +203,12 @@ impl App {
                 {
                     break 'reps;
                 }
+                // A fed key that asked the app to exit (a `:q` typed into the
+                // command prompt) ends the replay; the keys after it must not
+                // run.
+                if self.exit_requested {
+                    break 'reps;
+                }
             }
         }
         self.macro_replay = None;
@@ -823,7 +829,9 @@ impl App {
                             // look in a register). count > 1 → repeat N times
                             // (vim semantics). Phase 5d of kryptic-sh/hjkl#71.
                             for _ in 0..count.max(1) {
-                                self.replay_last_ex();
+                                if self.replay_last_ex().exit {
+                                    break;
+                                }
                             }
                             return true;
                         }

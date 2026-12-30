@@ -1195,12 +1195,15 @@ fn dispatch(
                 Err(e) => return err(stdout, msgid, &e),
             };
             let cmd = cmd_raw.strip_prefix(':').unwrap_or(&cmd_raw).to_string();
-            app.dispatch_ex(&cmd);
+            let outcome = app.dispatch_ex(&cmd);
             settle(app);
-            if app.exit_requested {
+            if outcome.exit {
                 *should_quit = true;
             }
-            ok(stdout, msgid, Value::Nil)
+            match outcome.error_text() {
+                Some(msg) => err(stdout, msgid, msg),
+                None => ok(stdout, msgid, Value::Nil),
+            }
         }
 
         // ── mode ──────────────────────────────────────────────────────────────
@@ -2253,9 +2256,12 @@ fn dispatch(
                 format!("{prefix}map")
             };
             let cmd = format!("{verb} {lhs} {rhs}");
-            app.dispatch_ex(&cmd);
+            let outcome = app.dispatch_ex(&cmd);
             settle(app);
-            ok(stdout, msgid, Value::Nil)
+            match outcome.error_text() {
+                Some(msg) => err(stdout, msgid, msg),
+                None => ok(stdout, msgid, Value::Nil),
+            }
         }
 
         "nvim_del_keymap" => {
@@ -2286,9 +2292,12 @@ fn dispatch(
             };
             let verb = format!("{prefix}unmap");
             let cmd = format!("{verb} {lhs}");
-            app.dispatch_ex(&cmd);
+            let outcome = app.dispatch_ex(&cmd);
             settle(app);
-            ok(stdout, msgid, Value::Nil)
+            match outcome.error_text() {
+                Some(msg) => err(stdout, msgid, msg),
+                None => ok(stdout, msgid, Value::Nil),
+            }
         }
 
         "nvim_replace_termcodes" => {
@@ -2366,15 +2375,30 @@ fn dispatch(
                     .unwrap_or(false),
                 _ => false,
             };
-            // Execute each line.
+            // Execute each line, stopping at the first request to exit or
+            // at the first error (nvim's exec2 stops at the first error).
+            let mut quit = false;
             for line in src.split('\n') {
                 let line = line.trim();
                 let line = line.strip_prefix(':').unwrap_or(line);
-                if !line.is_empty() {
-                    app.dispatch_ex(line);
+                if line.is_empty() {
+                    continue;
+                }
+                let outcome = app.dispatch_ex(line);
+                // Exit is checked before the error: a line that requests exit
+                // cannot also fail today (`:wq` returns before
+                // `exit_requested` is set, and `quit_all` refuses dirty
+                // buffers), so the order never hides one behind the other.
+                if outcome.exit {
+                    quit = true;
+                    break;
+                }
+                if let Some(msg) = outcome.error_text() {
+                    settle(app);
+                    return err(stdout, msgid, msg);
                 }
             }
-            if app.exit_requested {
+            if quit {
                 *should_quit = true;
             }
             settle(app);

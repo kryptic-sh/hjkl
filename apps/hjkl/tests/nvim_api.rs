@@ -224,8 +224,8 @@ async fn spawn_hjkl_nvim_api_capped(
 
 /// FS policy in `--nvim-api` mode: `:e` of an absolute path outside the
 /// working directory must be refused — the file's content must never reach the
-/// buffer (the command itself returns Ok; the refusal is observable in the
-/// buffer) — while a relative path inside the working directory still opens.
+/// buffer, and the command reports the refusal as an RPC error — while a
+/// relative path inside the working directory still opens.
 /// Pins the `do_edit` confinement gate.
 #[tokio::test(flavor = "multi_thread")]
 async fn nvim_api_edit_is_confined_to_cwd() {
@@ -245,9 +245,7 @@ async fn nvim_api_edit_is_confined_to_cwd() {
     // Negative: absolute path outside cwd → refused, buffer untouched.
     let buf = nvim.get_current_buf().await.expect("get_current_buf");
     let before = buf.get_lines(0, -1, false).await.expect("get_lines before");
-    nvim.command(&format!(":e {}", secret_path.display()))
-        .await
-        .expect("nvim_command :e <outside path>");
+    expect_command_error(&nvim, &format!(":e {}", secret_path.display())).await;
     let buf = nvim
         .get_current_buf()
         .await
@@ -286,10 +284,9 @@ async fn nvim_api_edit_is_confined_to_cwd() {
 /// absolute path outside the working directory must not be readable back
 /// through a bare `:e` reload. The renamed filename is stored verbatim and
 /// `do_edit`'s no-arg path (`reload_current`) skips the `:e <path>` gate, so
-/// the read itself must be policy-checked. The refusal is observable in the
-/// buffer (the command returns Ok; the policy error goes to the app's message
-/// bus, which the RPC protocol does not expose). Also pins the no-regression
-/// side: reloading a file opened inside the cwd — whose stored filename is the
+/// the read itself must be policy-checked. The refusal is reported as an RPC
+/// error and observable in the buffer. Also pins the no-regression side:
+/// reloading a file opened inside the cwd — whose stored filename is the
 /// RESOLVED absolute path, which the lexical `check_fs_path` alone would
 /// refuse — must still work.
 #[tokio::test(flavor = "multi_thread")]
@@ -336,7 +333,7 @@ async fn nvim_api_bare_e_reload_of_renamed_outside_path_is_refused() {
         .await
         .expect("get_lines before attack :e");
 
-    nvim.command("e").await.expect("nvim_command e");
+    expect_command_error(&nvim, "e").await;
     let after = buf
         .get_lines(0, -1, false)
         .await
@@ -387,9 +384,7 @@ async fn nvim_api_checktime_autoreload_of_renamed_outside_path_is_refused() {
     buf.set_name(secret_path.to_str().unwrap())
         .await
         .expect("nvim_buf_set_name outside cwd");
-    nvim.command("checktime")
-        .await
-        .expect("nvim_command checktime");
+    expect_command_error(&nvim, "checktime").await;
     let after = buf
         .get_lines(0, -1, false)
         .await
@@ -441,9 +436,7 @@ async fn nvim_api_difforig_of_renamed_outside_path_is_refused() {
         .expect("nvim_buf_set_name outside cwd");
     let before = nvim.list_wins().await.expect("list_wins before");
 
-    nvim.command("DiffOrig")
-        .await
-        .expect("nvim_command DiffOrig");
+    expect_command_error(&nvim, "DiffOrig").await;
     let after = nvim.list_wins().await.expect("list_wins after");
     // Strongest property first: the outside file's bytes must never be
     // observable in any window's buffer.
@@ -487,9 +480,7 @@ async fn nvim_api_edit_through_symlink_escape_is_refused() {
         .expect("spawn hjkl --nvim-api");
 
     let _buf = nvim.get_current_buf().await.expect("get_current_buf");
-    nvim.command(":e escape/secret.txt")
-        .await
-        .expect("nvim_command :e escape/secret.txt");
+    expect_command_error(&nvim, ":e escape/secret.txt").await;
     let buf = nvim
         .get_current_buf()
         .await
@@ -507,9 +498,8 @@ async fn nvim_api_edit_through_symlink_escape_is_refused() {
 /// `:Anvil install` is gated on the shell policy in `--nvim-api` mode: the
 /// install pipeline downloads archives and runs package-manager build scripts
 /// (`cargo`/`npm`/`pip`/`go`), so an untrusted RPC client must not be able to
-/// trigger it without `--allow-shell`. The command returns Ok either way (the
-/// `ExEffect::Error` goes to the app's message bus, which the RPC protocol
-/// does not expose), so the observable is on disk: `install_blocking`'s first
+/// trigger it without `--allow-shell`. The command reports the refusal as an
+/// RPC error and the observable is on disk: `install_blocking`'s first
 /// I/O is `create_dir_all` on `<data>/anvil/packages` and
 /// `<data>/anvil/checksums`, then the staging dir under `<cache>/anvil` — all
 /// before any network fetch. None of those may appear. (Startup does create
@@ -543,9 +533,7 @@ async fn nvim_api_anvil_install_is_refused_without_allow_shell() {
         data_home.display()
     );
 
-    nvim.command("Anvil install rust-analyzer")
-        .await
-        .expect("nvim_command Anvil install");
+    expect_command_error(&nvim, "Anvil install rust-analyzer").await;
 
     // Poll for the pre-fix markers: an install that started creates these
     // dirs within milliseconds of the command returning (they are created
@@ -591,9 +579,8 @@ async fn nvim_api_anvil_install_is_refused_without_allow_shell() {
 /// reloading it. `:e <file>` on an already-open slot reloads through
 /// `reload_current`, whose read is capped in `--nvim-api` mode — so the reload
 /// is REFUSED (buffer untouched), not silently truncated and not loaded. The
-/// refusal is observable in the buffer (the command returns Ok; the E484 goes
-/// to the app's message bus, which the RPC protocol does not expose). Also
-/// pins the no-regression side: a file under the cap still opens fine.
+/// refusal is reported as an RPC error and observable in the buffer. Also pins
+/// the no-regression side: a file under the cap still opens fine.
 #[tokio::test(flavor = "multi_thread")]
 async fn nvim_api_reload_of_over_cap_file_is_refused() {
     let td = tempfile::tempdir().expect("tempdir");
@@ -625,9 +612,7 @@ async fn nvim_api_reload_of_over_cap_file_is_refused() {
         .get_lines(0, -1, false)
         .await
         .expect("get_lines before over-cap reload");
-    nvim.command(":e ok.txt")
-        .await
-        .expect("nvim_command :e ok.txt (over-cap reload)");
+    expect_command_error(&nvim, ":e ok.txt").await;
     let buf = nvim
         .get_current_buf()
         .await
@@ -674,9 +659,7 @@ async fn nvim_api_difforig_of_over_cap_file_is_refused() {
     std::fs::write(td.path().join("ok.txt"), "x".repeat(4096)).expect("grow ok.txt");
     let before = nvim.list_wins().await.expect("list_wins before");
 
-    nvim.command("DiffOrig")
-        .await
-        .expect("nvim_command DiffOrig");
+    expect_command_error(&nvim, "DiffOrig").await;
     let after = nvim.list_wins().await.expect("list_wins after");
     assert_eq!(
         before.len(),
@@ -992,6 +975,15 @@ async fn current_lines(nvim: &Neovim<Compat<ChildStdin>>) -> Vec<String> {
     buf.get_lines(0, -1, false).await.expect("get_lines")
 }
 
+/// Run an ex command over RPC and assert it reports an error — a refused
+/// command is an RPC error, not a silent success.
+async fn expect_command_error(nvim: &Neovim<Compat<ChildStdin>>, cmd: &str) {
+    assert!(
+        nvim.command(cmd).await.is_err(),
+        ":{cmd} must return an RPC error, not success"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn nvim_api_window_and_tab_commands_refuse_a_file_outside_cwd() {
     let (root, outside) = root_and_outside();
@@ -1097,9 +1089,7 @@ async fn nvim_api_write_of_a_buffer_named_outside_cwd_is_refused() {
                 .await
                 .expect("set_lines");
             buf.set_name(name).await.expect("set_name");
-            nvim.command(cmd)
-                .await
-                .unwrap_or_else(|e| panic!(":{cmd} must leave the editor open: {e}"));
+            expect_command_error(&nvim, cmd).await;
             assert_eq!(
                 current_lines(&nvim).await,
                 ["overwritten"],
@@ -1131,9 +1121,7 @@ async fn nvim_api_write_to_a_typed_absolute_path_is_refused() {
         .expect("spawn hjkl --nvim-api");
     nvim.command("e ok.txt").await.expect("e ok.txt");
     for cmd in ["w", "saveas"] {
-        nvim.command(&format!("{cmd} {}", typed.display()))
-            .await
-            .expect("nvim_command");
+        expect_command_error(&nvim, &format!("{cmd} {}", typed.display())).await;
         assert!(!typed.exists(), ":{cmd} accepted a typed absolute path");
     }
     // Control: the same command saves a path it accepts.
@@ -1156,11 +1144,9 @@ async fn nvim_api_refused_write_creates_no_directory() {
         .await
         .expect("spawn hjkl --nvim-api");
 
-    nvim.command("w ../made/f.txt").await.expect("nvim_command");
+    expect_command_error(&nvim, "w ../made/f.txt").await;
     if cfg!(unix) {
-        nvim.command("w escape/made/f.txt")
-            .await
-            .expect("nvim_command");
+        expect_command_error(&nvim, "w escape/made/f.txt").await;
     }
     let buf = nvim.get_current_buf().await.expect("get_current_buf");
     buf.set_name(
@@ -1171,7 +1157,7 @@ async fn nvim_api_refused_write_creates_no_directory() {
     )
     .await
     .expect("set_name");
-    nvim.command("w").await.expect("nvim_command");
+    expect_command_error(&nvim, "w").await;
 
     assert!(!base.path().join("made").exists(), "`..` made a directory");
     assert!(!outside.join("made").exists(), "a symlink made a directory");
@@ -1202,9 +1188,7 @@ async fn nvim_api_refused_write_leaves_the_buffer_unchanged() {
         .await
         .expect("set_lines");
 
-    nvim.command("w ../refused.txt")
-        .await
-        .expect("nvim_command");
+    expect_command_error(&nvim, "w ../refused.txt").await;
     assert_eq!(
         current_lines(&nvim).await,
         ["trailing   "],
@@ -1229,7 +1213,7 @@ async fn nvim_api_read_past_the_read_cap_is_refused() {
         .expect("spawn hjkl --nvim-api");
 
     let before = current_lines(&nvim).await;
-    nvim.command("r big.txt").await.expect("nvim_command");
+    expect_command_error(&nvim, "r big.txt").await;
     assert_eq!(
         current_lines(&nvim).await,
         before,
@@ -1262,9 +1246,7 @@ async fn nvim_api_error_file_past_the_read_cap_is_refused() {
         ("caddfile", "getqflist"),
         ("lfile", "getloclist"),
     ] {
-        nvim.command(&format!("{cmd} big.err"))
-            .await
-            .expect("nvim_command");
+        expect_command_error(&nvim, &format!("{cmd} big.err")).await;
         let entries = nvim.call_function(list, vec![]).await.expect(list);
         assert_eq!(entries, Value::Array(vec![]), ":{cmd} ignored the read cap");
     }
@@ -1408,7 +1390,15 @@ async fn run_hunk_command(
     };
     let buf = nvim.get_current_buf().await.expect("get_current_buf");
     buf.set_name(name).await.expect("set_name");
-    nvim.command(cmd).await.expect("nvim_command");
+    let result = nvim.command(cmd).await;
+    if allow_shell && !outside {
+        result.expect("nvim_command");
+    } else {
+        assert!(
+            result.is_err(),
+            ":{cmd} must report the refusal as an error"
+        );
+    }
     let _ = nvim.command("qa!").await;
     let _ = child.wait().await;
 
@@ -1482,7 +1472,7 @@ async fn nvim_api_write_into_a_git_directory_is_refused() {
             commands.push("w! link/config");
         }
         for cmd in commands {
-            nvim.command(cmd).await.expect("nvim_command");
+            expect_command_error(&nvim, cmd).await;
         }
         // A buffer read from there with `:e`, then written back.
         nvim.command("e .git/config").await.expect("e .git/config");
@@ -1491,7 +1481,7 @@ async fn nvim_api_write_into_a_git_directory_is_refused() {
         buf.set_lines(0, -1, false, vec!["changed".to_owned()])
             .await
             .expect("set_lines");
-        nvim.command("w").await.expect("nvim_command");
+        expect_command_error(&nvim, "w").await;
         // A stored absolute name.
         nvim.command("e ok.txt").await.expect("e ok.txt");
         assert_eq!(current_lines(&nvim).await, ["inside line"]);
@@ -1499,7 +1489,7 @@ async fn nvim_api_write_into_a_git_directory_is_refused() {
         buf.set_name(config.to_str().expect("utf-8 path"))
             .await
             .expect("set_name");
-        nvim.command("w!").await.expect("nvim_command");
+        expect_command_error(&nvim, "w!").await;
 
         assert_eq!(
             std::fs::read_to_string(&config).expect("read config"),

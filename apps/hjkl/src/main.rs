@@ -853,8 +853,7 @@ fn main() -> Result<()> {
     // as toasts on the notification bus and become visible on the first frame.
     // Matches vim/nvim: `nvim +vsp file.txt` opens the file then runs `:vsp`.
     for cmd in &args.commands {
-        app.dispatch_ex(cmd);
-        if app.exit_requested {
+        if app.dispatch_ex(cmd).exit {
             // A `+wq` / `+q!` style command requested exit before the loop
             // even runs — honour it without entering the alternate screen.
             // `with_lsp` may already have attached a manager above, so it

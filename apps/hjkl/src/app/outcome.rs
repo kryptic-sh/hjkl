@@ -32,6 +32,11 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// The command's error message, if it produced one.
+    pub fn error_text(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
     /// Collect the messages and error a command pushed since `mark`, plus
     /// whether it requested exit.
     pub fn capture(bus: &HollerBus, mark: BusMark, exit: bool) -> Self {
