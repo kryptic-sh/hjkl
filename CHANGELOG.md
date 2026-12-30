@@ -16,6 +16,11 @@ patch bumps.
 
 ### Fixed
 
+- A two-key `PendingState` chord such as `yy` or `dd` left the which-key prefix
+  timer armed, so once `which_key_delay` elapsed `compute_poll_timeout` returned
+  zero and the editor spun a core until the next keypress. Resolving a pending
+  chord now clears the timer with it, and the which-key deadline is only
+  honoured while a chord is pending.
 - Swap-file ownership now has a single owner (`SwapOwnership` / `SwapState`):
   `:w`, `:saveas`, and `:file` claim and write the named swap immediately under
   its lock without clobbering another live session's or unanswered/declined
