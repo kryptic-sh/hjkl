@@ -1,9 +1,9 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C4 done; C5–C9 remain.** Asked by the
-owner after a review found bugs that had one cause: each place that runs a
-command does its own checks before it and its own cleanup after it, and some
-forget a step.
+**Status: in progress (2026-12-30): C1–C4 and C5a done; C5b–C5c and C6–C9
+remain.** Asked by the owner after a review found bugs that had one cause: each
+place that runs a command does its own checks before it and its own cleanup
+after it, and some forget a step.
 
 ## Where it stands
 
@@ -83,7 +83,16 @@ beside the one it introduces.
     choices, which have no field yet). Done 2026-12-30.
 - **C5. Needs.** Shell, file, modifiable, special-buffer and unsaved-changes
   checks move from the handlers into the table. A test walks the table and fails
-  on a command that spawns or opens a file without declaring it.
+  on a command that spawns or opens a file without declaring it. Split in three:
+  - **C5a.** `Needs` on the table and one dispatch gate for the app table (app
+    and host entries). Done 2026-12-30.
+  - **C5b.** Needs metadata on the `hjkl-ex` builtins, checked before
+    fallthrough and inside `hjkl-ex::try_dispatch`; drop the duplicated shell
+    guards; close the modifiable bypasses (`restore`, `apply_substitute`, the
+    LSP edit and format paths) and gate `submit_external_format` on the shell
+    policy.
+  - **C5c.** The behavioural table-walk test (a command that spawns or opens a
+    file without declaring it fails), beyond the declarative per-entry table.
 - **C6. Actions.** Key actions, mouse, menu, pickers and timers go through
   `run`; the repeated count, visual-exit and external-format blocks go with it.
 - **C7. Headless and embed on `App`.**
