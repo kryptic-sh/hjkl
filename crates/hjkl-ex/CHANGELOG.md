@@ -17,6 +17,10 @@ patch bumps.
 - `BarRule`, `bar_rule` and `split_commands`: a vim-style `|` splitter for a
   command line, with the rest-taking commands (`!`, `global`, `normal`,
   `read !`, `substitute`'s delimited argument, …) kept whole.
+- `ExpandRule` and `expand_rule`: which commands expand `%`/`#`/`<cword>` in
+  their arguments (default `None`; file, shell and quickfix-file commands
+  `Args`). `split_name_args` is re-exported for callers that need the same word
+  boundary.
 
 ### Fixed
 

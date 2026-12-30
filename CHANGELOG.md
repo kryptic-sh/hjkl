@@ -17,6 +17,8 @@ patch bumps.
   to produce.
 - `hjkl-ex`: `BarRule`, `bar_rule` and `split_commands`, a vim-style `|`
   command-line splitter.
+- `hjkl-ex`: `ExpandRule` and `expand_rule`, declaring which commands expand
+  `%`/`#`/`<cword>` in their arguments; `split_name_args` re-exported.
 - `hjkl-engine`: `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and
   `E21_BLAME_VIEW`, so every edit funnel reports the same E21 texts;
   `policy::with_shell_disabled_for_test` and
@@ -52,6 +54,12 @@ patch bumps.
   writing a file named `| q`, `:set nu | set rnu` runs both, and a failing
   command stops the rest of the line. Commands that take the rest of the line
   (`:!`, `:normal`, `:global`, `:read !`, `:s///`) keep their bar.
+- `%` and `#` expand only where vim expands them: `:set errorformat=%f:%l:%m`
+  and `:nnoremap x 5%` keep their text, `:b#` switches to the alternate buffer,
+  `:b %` matches a buffer by its full path, and `:put %`/`:delete %` use the `%`
+  register; `:e#`, `:e%`, `:w%`, `:r%` and `:cfile%` still expand.
+- `:set background=light nu` applies both settings instead of rejecting the rest
+  of the line as the background value.
 
 ## [0.50.0] - 2026-12-30
 
