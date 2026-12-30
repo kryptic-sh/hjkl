@@ -46,6 +46,10 @@ use hjkl_vim::VimEditorExt;
 use rmpv::Value;
 
 use crate::host::TuiHost;
+use crate::non_tty::{
+    settle,
+    teardown,
+};
 
 // ── ext-type tags (nvim wire protocol) ────────────────────────────────────────
 const BUFFER_EXT: i8 = 0;
@@ -206,16 +210,6 @@ fn win_area(app: &crate::app::App) -> LayoutRect {
     let w = vp.width.max(1);
     let h = vp.height.max(1);
     LayoutRect::new(0, 0, w, h)
-}
-
-// ── settle helper ─────────────────────────────────────────────────────────────
-
-fn settle(app: &mut crate::app::App) {
-    app.reconcile_window_editors();
-    if app.pending_recompute {
-        app.pending_recompute = false;
-        app.recompute_and_install();
-    }
 }
 
 // ── Parameter extractors ──────────────────────────────────────────────────────
@@ -2444,8 +2438,7 @@ fn run_with_io<R: std::io::Read>(
     stdout: &mut impl Write,
 ) -> Result<()> {
     let result = run_loop(app, reader, stdout);
-    app.cleanup_swaps_on_exit();
-    app.shutdown();
+    teardown(app);
     result
 }
 

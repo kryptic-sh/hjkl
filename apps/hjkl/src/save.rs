@@ -94,9 +94,9 @@ impl EolState {
 ///
 /// `'endofline'` is buffer-local host state (see [`EolState`]), so hjkl-ex
 /// cannot apply it off an `Editor` the way it does every other boolean
-/// option. Each host (TUI, `--headless`, embed) pulls these tokens out of the
-/// `:set` line itself and applies them to its own [`EolState`]; this parser is
-/// the single place the accepted spellings are defined.
+/// option. `impl SetHost for App` pulls these tokens out of the `:set` line
+/// and applies them to the focused slot's [`EolState`]; this parser is the
+/// single place the accepted spellings are defined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndOfLineToken {
     /// `endofline` / `eol` (`true`), `noendofline` / `noeol` (`false`).
@@ -123,8 +123,8 @@ pub fn parse_endofline_token(token: &str) -> Option<EndOfLineToken> {
 /// that were NOT consumed (for the caller to forward to hjkl-ex) plus one
 /// reply string per `eol?` query, in order.
 ///
-/// Shared by all three save paths so `:set eol` means the same thing in the
-/// TUI, `--headless`, and embed mode.
+/// Shared by every save path (`impl SetHost for App`'s `set_endofline`), so
+/// `:set eol` means the same thing in every mode.
 pub fn take_endofline_tokens<'a>(
     tokens: impl Iterator<Item = &'a str>,
     eol: &mut EolState,
@@ -298,23 +298,6 @@ pub fn save_file_durable(
     hjkl_fs::write_atomic_with(&target, &hjkl_fs::WriteOptions::document(), |f| {
         write_body(f, body, trailing_nl)
     })
-}
-
-/// Serialise the editor's buffer and write it to `path`, honouring
-/// `'endofline'`/`'fixendofline'`. Shared by the headless and embed
-/// `write_buffer` helpers, whose `Some(p)` arms were byte-identical.
-pub fn write_editor_to_file(
-    editor: &hjkl_engine::Editor<hjkl_buffer::View, hjkl_engine::types::DefaultHost>,
-    path: &std::path::Path,
-    eol: EolState,
-) -> Result<(), String> {
-    let joined = editor.buffer().content_joined();
-    // vim `'endofline'`/`'fixendofline'` — see
-    // `save::EolState::trailing_newline`.
-    let trailing_nl = eol.trailing_newline(&joined, editor.settings().fixendofline);
-    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    save_file_durable(path, joined.as_bytes(), trailing_nl, &cwd)
-        .map_err(|e| format!("hjkl: {}: {e}", path.display()))
 }
 
 #[cfg(test)]

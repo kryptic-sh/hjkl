@@ -444,16 +444,20 @@ impl App {
             return;
         }
 
-        let canonical = canonical_swap_target(saved_path);
-        if let Ok(target_swap) = swap::swap_path_in(&self.swap_root, &canonical)
-            && self.slots[idx].swap.declined_file_swap.as_deref() == Some(target_swap.as_path())
-        {
-            let old_path = self.slots[idx].swap.path().cloned();
-            let current_gen = self.slots[idx].buffer().dirty_gen();
-            self.slots[idx].swap.ownership = SwapOwnership::None;
-            self.slots[idx].swap.last_flushed_gen = Some(current_gen);
-            self.remove_prior_owned_path(idx, old_path, Some(&target_swap));
-            return;
+        // Resolving the swap path creates the swap directory; a script App
+        // (no swapfiles, no declined recovery swap) must leave that alone.
+        if self.swapfile_enabled || self.slots[idx].swap.declined_file_swap.is_some() {
+            let canonical = canonical_swap_target(saved_path);
+            if let Ok(target_swap) = swap::swap_path_in(&self.swap_root, &canonical)
+                && self.slots[idx].swap.declined_file_swap.as_deref() == Some(target_swap.as_path())
+            {
+                let old_path = self.slots[idx].swap.path().cloned();
+                let current_gen = self.slots[idx].buffer().dirty_gen();
+                self.slots[idx].swap.ownership = SwapOwnership::None;
+                self.slots[idx].swap.last_flushed_gen = Some(current_gen);
+                self.remove_prior_owned_path(idx, old_path, Some(&target_swap));
+                return;
+            }
         }
 
         self.claim_named_swap(idx, saved_path);

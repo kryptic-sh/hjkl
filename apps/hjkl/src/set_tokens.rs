@@ -1,17 +1,15 @@
 //! Shared host-owned `:set` token interception.
 //!
 //! `mouse`, `endofline` and `explorer.open` are host state, not engine options
-//! — hjkl's option registry rejects them. Three dispatch paths run ex
-//! commands (the TUI's `App::dispatch_ex`, `--headless`'s run loop, `--embed`'s
-//! `hjkl_command`), so all three run the same interception through a
-//! [`SetHost`] impl; the impl decides what each token means in that mode.
+//! — hjkl's option registry rejects them. The `:set` command entry runs the
+//! interception through a [`SetHost`] impl before the line reaches `hjkl-ex`;
+//! [`App`](crate::app::App) is the one impl, and it decides what each token
+//! means per mode (a non-interactive App has no terminal or explorer to drive).
 //!
 //! Persistence is deliberately TUI-only: the TUI writes a clean `:set` back to
 //! the user's config file (`App::persist_set_options`), while `--headless` and
-//! `--embed` load no config file at all, so their `:set` applies to the
-//! session only — a stated decision, not an oversight.
-
-use crate::save::EolState;
+//! `--embed` run a script App with no config path, so their `:set` applies to
+//! the session only — a stated decision, not an oversight.
 
 /// Outcome of intercepting the tokens of one `:set` line.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,23 +22,23 @@ pub enum SetLine {
     Rebuild(String),
 }
 
-/// Host state a `:set` token can mutate, one impl per mode.
+/// Host state a `:set` token can mutate.
 pub trait SetHost {
     /// Handle one `mouse`-family token (`mouse`, `nomouse`, `mouse!`,
     /// `mouse?`, `mouse=…`). True = consumed. The TUI updates capture +
-    /// per-mode flags and answers `mouse?` via [`Self::info`]; headless/embed
-    /// (no terminal) consume silently.
+    /// per-mode flags and answers `mouse?` via [`Self::info`]; a
+    /// non-interactive App has no terminal to toggle.
     fn set_mouse(&mut self, token: &str) -> bool;
     /// Handle one `explorer.open` token (`explorer.open?`, `explorer.open=…`).
     /// True = consumed. The TUI reads/writes the dock preference and answers
-    /// queries / errors via [`Self::info`] / [`Self::error`]; headless/embed
-    /// (no explorer) consume silently.
+    /// queries / errors via [`Self::info`] / [`Self::error`]; a non-interactive
+    /// App has no explorer and consumes the token silently.
     fn set_explorer_open(&mut self, token: &str) -> bool;
     /// Apply endofline tokens to the mode's `EolState`, returning the leftover
     /// tokens and the info replies to surface. Implement with
     /// `crate::save::take_endofline_tokens`.
     fn set_endofline<'a>(&mut self, tokens: Vec<&'a str>) -> (Vec<&'a str>, Vec<String>);
-    /// Surface an info reply. Default no-op (headless/embed suppress Info).
+    /// Surface an info reply. Default no-op.
     fn info(&mut self, _msg: String) {}
     /// Surface an error reply. Default no-op.
     fn error(&mut self, _msg: String) {}
@@ -75,37 +73,35 @@ pub fn intercept_set_tokens(body: &str, host: &mut impl SetHost) -> SetLine {
     }
 }
 
-/// [`SetHost`] for the non-TUI modes: no terminal, no explorer, no config
-/// file — mouse and explorer.open tokens are consumed as no-ops, info/error
-/// replies are dropped (headless/embed suppress Info output).
-pub struct NonTuiSetHost<'a> {
-    pub eol: &'a mut EolState,
-}
-
-impl SetHost for NonTuiSetHost<'_> {
-    // Recognise the mouse / explorer.open families exactly like the TUI impl
-    // does, but without the side effects: headless/embed have no terminal
-    // capture to toggle and no explorer to open, so the tokens are no-ops.
-    fn set_mouse(&mut self, token: &str) -> bool {
-        token == "mouse"
-            || token == "nomouse"
-            || token == "mouse!"
-            || token == "mouse?"
-            || token.starts_with("mouse=")
-    }
-
-    fn set_explorer_open(&mut self, token: &str) -> bool {
-        token == "explorer.open?" || token.starts_with("explorer.open=")
-    }
-
-    fn set_endofline<'a>(&mut self, tokens: Vec<&'a str>) -> (Vec<&'a str>, Vec<String>) {
-        crate::save::take_endofline_tokens(tokens.into_iter(), self.eol)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save::EolState;
+
+    /// Non-interactive host double for these tests: mouse and explorer tokens
+    /// are consumed as no-ops, endofline tokens apply to the test's
+    /// [`EolState`].
+    struct NonTuiSetHost<'a> {
+        eol: &'a mut EolState,
+    }
+
+    impl SetHost for NonTuiSetHost<'_> {
+        fn set_mouse(&mut self, token: &str) -> bool {
+            token == "mouse"
+                || token == "nomouse"
+                || token == "mouse!"
+                || token == "mouse?"
+                || token.starts_with("mouse=")
+        }
+
+        fn set_explorer_open(&mut self, token: &str) -> bool {
+            token == "explorer.open?" || token.starts_with("explorer.open=")
+        }
+
+        fn set_endofline<'a>(&mut self, tokens: Vec<&'a str>) -> (Vec<&'a str>, Vec<String>) {
+            crate::save::take_endofline_tokens(tokens.into_iter(), self.eol)
+        }
+    }
 
     /// Plain engine-owned tokens are not host tokens — the line passes
     /// through untouched, exactly what the TUI dispatches to hjkl-ex.

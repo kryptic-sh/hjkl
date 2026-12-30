@@ -1,9 +1,9 @@
-//! Shared setup for the non-TUI modes: no terminal, a fixed headless
-//! viewport.
+//! Shared setup, settle and teardown for the non-TUI modes: no terminal, a
+//! fixed headless viewport.
 //!
-//! `--headless` and `--nvim-api` drive an [`App`] with no terminal attached.
-//! The fixed geometry they report lives here, so `--headless` and `--nvim-api`
-//! cannot drift apart.
+//! `--headless`, `--embed` and `--nvim-api` drive an [`App`] with no terminal
+//! attached. The fixed geometry and the settle/teardown helpers they share
+//! live here, so the modes cannot drift apart.
 
 use std::path::PathBuf;
 
@@ -34,11 +34,28 @@ pub fn seed_viewport(app: &mut App) {
     vp.height = height;
 }
 
-/// Build the non-interactive [`App`] for `--headless` script mode: bundled
-/// config defaults, no swap files, no cross-session cursor/undo state, and
-/// the fixed headless viewport.
+/// Build the non-interactive [`App`] for `--headless` and `--embed` script
+/// mode: bundled config defaults, no swap files, no cross-session
+/// cursor/undo state, and the fixed headless viewport.
 pub fn build_script_app(filename: Option<PathBuf>) -> anyhow::Result<App> {
     let mut app = App::new_script(filename)?;
     seed_viewport(&mut app);
     Ok(app)
+}
+
+/// Reconcile the window editors with their slots and flush a pending syntax
+/// recompute — the settle the RPC modes run after a call.
+pub fn settle(app: &mut App) {
+    app.reconcile_window_editors();
+    if app.pending_recompute {
+        app.pending_recompute = false;
+        app.recompute_and_install();
+    }
+}
+
+/// Tear down a non-TUI [`App`] on its way out: clean up swap files, then stop
+/// any attached language server.
+pub fn teardown(app: &mut App) {
+    app.cleanup_swaps_on_exit();
+    app.shutdown();
 }

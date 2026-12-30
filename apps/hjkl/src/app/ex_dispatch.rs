@@ -839,7 +839,7 @@ impl App {
             match self.open_new_slot(std::path::PathBuf::from(arg)) {
                 Ok(idx) => idx,
                 Err(msg) => {
-                    self.bus.info(msg);
+                    self.bus.error(msg);
                     return;
                 }
             }
@@ -912,7 +912,7 @@ impl App {
             match self.open_new_slot(std::path::PathBuf::from(arg)) {
                 Ok(idx) => idx,
                 Err(msg) => {
-                    self.bus.info(msg);
+                    self.bus.error(msg);
                     return;
                 }
             }
@@ -1595,7 +1595,7 @@ impl App {
                 self.explorer_reveal_active();
             }
             Err(msg) => {
-                self.bus.info(msg);
+                self.bus.error(msg);
             }
         }
     }
@@ -2144,7 +2144,7 @@ impl App {
             match self.open_new_slot(std::path::PathBuf::from(arg)) {
                 Ok(idx) => idx,
                 Err(msg) => {
-                    self.bus.info(msg);
+                    self.bus.error(msg);
                     return;
                 }
             }

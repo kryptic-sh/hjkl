@@ -918,8 +918,10 @@ fn is_path_writable(path: &std::path::Path) -> bool {
 }
 
 /// Session-level switches a non-interactive [`App`] can run without: swap
-/// files and cross-session cursor/undo state. The TUI and `--nvim-api` keep
-/// both on ([`AppSession::FULL`]); `--headless` script Apps turn both off
+/// files, cross-session cursor/undo state, and the confined-policy read cap on
+/// the command-line file. The TUI and `--nvim-api` keep everything on
+/// ([`AppSession::FULL`]); `--headless` and `--embed` script Apps turn swap
+/// and state off and read their command-line file whole
 /// ([`AppSession::SCRIPT`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AppSession {
@@ -932,6 +934,10 @@ pub struct AppSession {
     /// Loads restore and saves persist the cross-session cursor store and
     /// undofiles.
     pub persist_state: bool,
+    /// Whether a slot's file read is capped by `rpc_read_cap` under the
+    /// confined filesystem policy. `--embed` clears it for its command-line
+    /// file (the launcher named it); every slot it opens later keeps it set.
+    pub cap_restricted_read: bool,
 }
 
 impl AppSession {
@@ -940,13 +946,15 @@ impl AppSession {
         swapfiles: true,
         swap_recovery: true,
         persist_state: true,
+        cap_restricted_read: true,
     };
-    /// Swap files, swap recovery and cross-session state all off:
-    /// `--headless`.
+    /// Swap files, swap recovery and cross-session state all off, and the
+    /// command-line file read whole: `--headless` and `--embed`.
     pub const SCRIPT: Self = Self {
         swapfiles: false,
         swap_recovery: false,
         persist_state: false,
+        cap_restricted_read: false,
     };
 }
 
@@ -981,8 +989,10 @@ pub fn build_slot(
         // named this file, and refusing to open one the previous version opened
         // is a regression, not a safety win. In RPC modes (`--embed` /
         // `--nvim-api`) the path comes from an untrusted client that also
-        // controls the file's size, so the read is capped there.
-        let read = if hjkl_engine::policy::fs_restricted() {
+        // controls the file's size, so the read is capped there — except the
+        // command-line file of a script App (`--embed`), which the launcher
+        // named.
+        let read = if hjkl_engine::policy::fs_restricted() && session.cap_restricted_read {
             hjkl_fs::read_to_string_capped(p, hjkl_engine::policy::rpc_read_cap())
         } else {
             hjkl_fs::read_to_string_unbounded(p)
@@ -2403,6 +2413,9 @@ impl App {
             swapfiles: self.swapfile_enabled,
             swap_recovery: self.swap_recovery,
             persist_state: self.persist_state,
+            // A slot opened by a command (`:e`, `:split`, …) under the
+            // confined policy is client-named, so its read is capped.
+            cap_restricted_read: true,
         }
     }
 

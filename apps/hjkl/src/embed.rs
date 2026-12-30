@@ -9,26 +9,23 @@ use std::io::{
     Read,
     Write,
 };
-use std::path::{
-    Path,
-    PathBuf,
-};
+use std::path::PathBuf;
 
 use anyhow::Result;
-use hjkl_buffer::View;
 use hjkl_editor::buffer::Position;
-use hjkl_engine::{
-    BufferEdit,
-    DefaultHost,
-    Editor,
-    Options,
-    VimMode,
-};
-use hjkl_ex::ExEffect;
+use hjkl_engine::VimMode;
 use hjkl_vim::VimEditorExt;
 use serde_json::{
     Value,
     json,
+};
+
+use crate::{
+    app::{
+        App,
+        Origin,
+    },
+    non_tty,
 };
 
 // ---------------------------------------------------------------------------
@@ -92,49 +89,11 @@ fn drain_to_newline<R: BufRead>(r: &mut R) -> std::io::Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// Editor construction (mirrors headless.rs)
-// ---------------------------------------------------------------------------
-
-fn build_editor(
-    maybe_path: Option<&Path>,
-) -> Result<(
-    Editor<View, DefaultHost>,
-    Option<PathBuf>,
-    crate::save::EolState,
-)> {
-    let mut buffer = View::new();
-    // Vim `'endofline'` — derived from the bytes read; see `save::EolState`.
-    let mut eol = crate::save::EolState::default();
-
-    if let Some(path) = maybe_path {
-        match hjkl_fs::read_to_string_unbounded(path) {
-            Ok(content) => {
-                eol = crate::save::EolState::from_loaded(&content);
-                let content = content.strip_suffix('\n').unwrap_or(&content);
-                BufferEdit::replace_all(&mut buffer, content);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                // New file — start empty.
-            }
-            Err(e) => {
-                return Err(anyhow::anyhow!("hjkl: {}: {e}", path.display()));
-            }
-        }
-    }
-
-    let host = DefaultHost::new();
-    let editor = hjkl_vim::vim_editor(buffer, host, Options::default());
-    Ok((editor, maybe_path.map(Path::to_path_buf), eol))
-}
-
-// ---------------------------------------------------------------------------
 // Method dispatch
 // ---------------------------------------------------------------------------
 
 fn dispatch(
-    editor: &mut Editor<View, DefaultHost>,
-    current_filename: &mut Option<PathBuf>,
-    eol: &mut crate::save::EolState,
+    app: &mut App,
     should_quit: &mut bool,
     method: &str,
     params: &Value,
@@ -148,8 +107,9 @@ fn dispatch(
             };
             let inputs = hjkl_engine::decode_macro(&keys);
             for input in inputs {
-                hjkl_vim::dispatch_input(editor, input);
+                hjkl_vim::dispatch_input(app.active_editor_mut(), input);
             }
+            app.sync_after_engine_mutation();
             success(id, Value::Null)
         }
 
@@ -158,157 +118,20 @@ fn dispatch(
                 Ok(c) => c,
                 Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
             };
-            let cmd = cmd.strip_prefix(':').unwrap_or(&cmd).to_string();
-            // `:set mouse` / `:set explorer.open` / `:set endofline` — host
-            // state, not engine options (hjkl's option registry rejects
-            // them), so pull those tokens out before hjkl-ex sees the line
-            // (same interception the TUI does). Embed has no terminal / no
-            // explorer / no config file: mouse and explorer.open tokens are
-            // consumed as no-ops and query replies are dropped.
-            let intercepted: Option<crate::set_tokens::SetLine> =
-                cmd.strip_prefix("set ").map(|body| {
-                    let body = body.trim();
-                    if body.is_empty() {
-                        crate::set_tokens::SetLine::PassThrough
-                    } else {
-                        let mut host = crate::set_tokens::NonTuiSetHost { eol: &mut *eol };
-                        crate::set_tokens::intercept_set_tokens(body, &mut host)
-                    }
-                });
-            let cmd = match intercepted {
-                None | Some(crate::set_tokens::SetLine::PassThrough) => cmd,
-                Some(crate::set_tokens::SetLine::Swallow) => return success(id, Value::Null),
-                Some(crate::set_tokens::SetLine::Rebuild(line)) => line,
-            };
-            let reg = hjkl_ex::default_registry::<hjkl_engine::DefaultHost>();
-            let effect = hjkl_ex::try_dispatch(&reg, editor, &cmd)
-                .unwrap_or_else(|| ExEffect::Unknown(cmd.clone()));
-            match effect {
-                ExEffect::None
-                | ExEffect::Ok
-                | ExEffect::Info(_)
-                | ExEffect::InfoTitled { .. }
-                | ExEffect::Substituted { .. }
-                | ExEffect::Quickfix(_)
-                | ExEffect::Location(_) => success(id, Value::Null),
-                ExEffect::Error(msg) | ExEffect::Unknown(msg) => {
-                    error_resp(id, ERR_EX_COMMAND, &msg)
-                }
-                ExEffect::Save { .. } => {
-                    if let Err(e) = write_buffer(editor, current_filename, *eol) {
-                        error_resp(id, ERR_EX_COMMAND, &e)
-                    } else {
-                        success(id, Value::Null)
-                    }
-                }
-                ExEffect::SaveAs { path: path_str, .. } => {
-                    let new_path = PathBuf::from(&path_str);
-                    if let Err(e) = write_buffer(editor, &Some(new_path.clone()), *eol) {
-                        error_resp(id, ERR_EX_COMMAND, &e)
-                    } else {
-                        *current_filename = Some(new_path);
-                        success(id, Value::Null)
-                    }
-                }
-                ExEffect::Quit { save, force: _ } => {
-                    if save && let Err(e) = write_buffer(editor, current_filename, *eol) {
-                        return error_resp(id, ERR_EX_COMMAND, &e);
-                    }
-                    *should_quit = true;
-                    success(id, Value::Null)
-                }
-                ExEffect::EditFile { path, .. } => {
-                    // Single-buffer embed mode: treat :e as a reload/open.
-                    // When FS policy is active, resolve through the
-                    // symlink-safe `resolve_under` instead of reading the
-                    // path directly.
-                    if let Err(e) = hjkl_engine::policy::check_fs_path(std::path::Path::new(&path))
-                    {
-                        return error_resp(id, ERR_EX_COMMAND, &format!("{path}: {e}"));
-                    }
-                    let cwd =
-                        std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-                    let resolved = if hjkl_engine::policy::fs_restricted() {
-                        match hjkl_fs::resolve_under(&cwd, std::path::Path::new(&path)) {
-                            Ok(p) => p,
-                            Err(e) => {
-                                return error_resp(id, ERR_EX_COMMAND, &format!("{path}: {e}"));
-                            }
-                        }
-                    } else {
-                        std::path::PathBuf::from(&path)
-                    };
-                    let read = if hjkl_engine::policy::fs_restricted() {
-                        hjkl_fs::read_to_string_capped(
-                            &resolved,
-                            hjkl_engine::policy::rpc_read_cap(),
-                        )
-                    } else {
-                        hjkl_fs::read_to_string_unbounded(&resolved)
-                    };
-                    match read {
-                        Ok(content) => {
-                            *eol = crate::save::EolState::from_loaded(&content);
-                            let content = content.strip_suffix('\n').unwrap_or(&content);
-                            hjkl_engine::BufferEdit::replace_all(editor.buffer_mut(), content);
-                            *current_filename = Some(PathBuf::from(&path));
-                            success(id, Value::Null)
-                        }
-                        Err(e) => error_resp(id, ERR_EX_COMMAND, &format!("{path}: {e}")),
-                    }
-                }
-                ExEffect::BufferDelete { .. } => {
-                    // No multi-buffer support in embed mode — treat as a no-op quit.
-                    *should_quit = true;
-                    success(id, Value::Null)
-                }
-                ExEffect::PutRegister { .. } => {
-                    // Multi-buffer operation not supported in embed mode — no-op.
-                    success(id, Value::Null)
-                }
-                ExEffect::SaveAndRename { path } => {
-                    let new_path = PathBuf::from(&path);
-                    if let Err(e) = write_buffer(editor, &Some(new_path.clone()), *eol) {
-                        error_resp(id, ERR_EX_COMMAND, &e)
-                    } else {
-                        *current_filename = Some(new_path);
-                        success(id, Value::Null)
-                    }
-                }
-                ExEffect::RenameBuffer { .. } => {
-                    // In-memory rename only — no-op in embed mode.
-                    success(id, Value::Null)
-                }
-                ExEffect::Cwd(_) => {
-                    // Directory already changed by the handler — no-op.
-                    success(id, Value::Null)
-                }
-                ExEffect::Redraw { .. } => {
-                    // No terminal to clear in embed mode — treat as no-op.
-                    success(id, Value::Null)
-                }
-                ExEffect::Preserve => {
-                    // No swap files in embed mode — no-op.
-                    success(id, Value::Null)
-                }
-                ExEffect::Recover(_) => {
-                    // No swap recovery in embed mode — no-op.
-                    success(id, Value::Null)
-                }
-                ExEffect::SubstituteConfirm { matches } => {
-                    // Embed mode has no interactive TUI; apply all matches immediately.
-                    let count = matches.len();
-                    if count > 0 {
-                        let accepted = vec![true; count];
-                        hjkl_engine::apply_collected_matches(editor, &matches, &accepted);
-                    }
-                    success(id, Value::Null)
-                }
+            let cmd = cmd.strip_prefix(':').unwrap_or(&cmd);
+            let outcome = app.dispatch_ex_from(cmd, Origin::Rpc);
+            non_tty::settle(app);
+            if outcome.exit {
+                *should_quit = true;
+            }
+            match outcome.error_text() {
+                Some(msg) => error_resp(id, ERR_EX_COMMAND, msg),
+                None => success(id, Value::Null),
             }
         }
 
         "hjkl_get_buffer" => {
-            let rope = editor.buffer().rope();
+            let rope = app.active_editor().buffer().rope();
             let lines: Vec<Value> = (0..rope.len_lines())
                 .map(|i| Value::String(hjkl_buffer::rope_line_str(&rope, i)))
                 .collect();
@@ -340,12 +163,14 @@ fn dispatch(
                 s.push('\n');
                 s
             };
-            editor.set_content(&content);
+            app.active_editor_mut().set_content(&content);
+            app.settle();
+            non_tty::settle(app);
             success(id, Value::Null)
         }
 
         "hjkl_get_cursor" => {
-            let (row, col) = editor.cursor();
+            let (row, col) = app.active_editor().cursor();
             success(id, json!([row, col]))
         }
 
@@ -359,12 +184,13 @@ fn dispatch(
                 Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
             };
             let pos = Position::new(row, col);
-            editor.buffer_mut().set_cursor(pos);
+            app.active_editor_mut().buffer_mut().set_cursor(pos);
+            non_tty::settle(app);
             success(id, Value::Null)
         }
 
         "hjkl_get_mode" => {
-            let mode_str = match editor.vim_mode() {
+            let mode_str = match app.active_editor().vim_mode() {
                 VimMode::Normal => "normal",
                 VimMode::Insert => "insert",
                 VimMode::Visual => "visual",
@@ -394,7 +220,8 @@ fn dispatch(
                     "hjkl_get_register: reg must be a single character",
                 );
             }
-            match editor
+            match app
+                .active_editor()
                 .with_registers(|r| r.read(c).map(|slot| (slot.text.clone(), slot.linewise)))
             {
                 None => success(id, Value::Null),
@@ -456,35 +283,19 @@ fn params_array(params: &Value, idx: usize) -> std::result::Result<Vec<Value>, S
 }
 
 // ---------------------------------------------------------------------------
-// View write helper (mirrors headless.rs)
-// ---------------------------------------------------------------------------
-
-fn write_buffer(
-    editor: &Editor<View, DefaultHost>,
-    path: &Option<PathBuf>,
-    eol: crate::save::EolState,
-) -> std::result::Result<(), String> {
-    match path {
-        None => Err("E32: No file name".to_string()),
-        Some(p) => crate::save::write_editor_to_file(editor, p, eol),
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Public entry point
 // ---------------------------------------------------------------------------
 
 /// Run in embed mode: JSON-RPC 2.0 server over stdin/stdout.
 ///
-/// `files` — files to open. Only the first is loaded; the rest are ignored
-/// for now (Phase 2.5 will add multi-buffer support).
+/// `files` — files to open. Only the first is opened as the initial buffer,
+/// like `--nvim-api`; further buffers open over the wire (`:e`, `:split`).
 pub fn run(files: Vec<PathBuf>) -> Result<i32> {
     // Stdout is the rpc channel here — keep the clipboard off so an OSC 52
     // fallback can't write escapes into the protocol stream (#264).
     crate::host::disable_clipboard_for_rpc();
     let first_file = files.into_iter().next();
-    let (mut editor, mut current_filename, mut eol) = build_editor(first_file.as_deref())?;
-    let mut should_quit = false;
+    let mut app = non_tty::build_script_app(first_file)?;
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -497,99 +308,88 @@ pub fn run(files: Vec<PathBuf>) -> Result<i32> {
     // the stream resyncs on the next newline.
     const MAX_RPC_LINE: u64 = 64 * 1024 * 1024;
     let mut line = String::new();
+    let mut should_quit = false;
 
-    loop {
-        line.clear();
-        let n = (&mut stdin_lock).take(MAX_RPC_LINE).read_line(&mut line)?;
-        if n == 0 {
-            // EOF — clean exit.
-            break;
-        }
-        if n as u64 == MAX_RPC_LINE && !line.ends_with('\n') {
-            // Hit the cap without a newline → oversized request. Reject and
-            // discard the rest of the line so the next read starts fresh.
-            let resp = error_resp(&Value::Null, ERR_PARSE, "Parse error: request too large");
-            write_response(&mut stdout_lock, &resp)?;
-            drain_to_newline(&mut stdin_lock)?;
-            continue;
-        }
+    let result = (|| -> Result<()> {
+        loop {
+            line.clear();
+            let n = (&mut stdin_lock).take(MAX_RPC_LINE).read_line(&mut line)?;
+            if n == 0 {
+                // EOF — clean exit.
+                break;
+            }
+            if n as u64 == MAX_RPC_LINE && !line.ends_with('\n') {
+                // Hit the cap without a newline → oversized request. Reject and
+                // discard the rest of the line so the next read starts fresh.
+                let resp = error_resp(&Value::Null, ERR_PARSE, "Parse error: request too large");
+                write_response(&mut stdout_lock, &resp)?;
+                drain_to_newline(&mut stdin_lock)?;
+                continue;
+            }
 
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
 
-        // Parse as JSON.
-        let req: Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => {
-                let resp = error_resp(&Value::Null, ERR_PARSE, "Parse error");
+            // Parse as JSON.
+            let req: Value = match serde_json::from_str(trimmed) {
+                Ok(v) => v,
+                Err(_) => {
+                    let resp = error_resp(&Value::Null, ERR_PARSE, "Parse error");
+                    write_response(&mut stdout_lock, &resp)?;
+                    continue;
+                }
+            };
+
+            // Validate JSON-RPC 2.0 structure.
+            if req.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+                let id = req.get("id").cloned().unwrap_or(Value::Null);
+                let resp = error_resp(
+                    &id,
+                    ERR_INVALID_REQUEST,
+                    "Invalid Request: missing jsonrpc:2.0",
+                );
                 write_response(&mut stdout_lock, &resp)?;
                 continue;
             }
-        };
 
-        // Validate JSON-RPC 2.0 structure.
-        if req.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             let id = req.get("id").cloned().unwrap_or(Value::Null);
-            let resp = error_resp(
-                &id,
-                ERR_INVALID_REQUEST,
-                "Invalid Request: missing jsonrpc:2.0",
-            );
-            write_response(&mut stdout_lock, &resp)?;
-            continue;
-        }
+            let is_notification = req.get("id").is_none();
 
-        let id = req.get("id").cloned().unwrap_or(Value::Null);
-        let is_notification = req.get("id").is_none();
+            let method = match req.get("method").and_then(Value::as_str) {
+                Some(m) => m.to_string(),
+                None => {
+                    if !is_notification {
+                        let resp =
+                            error_resp(&id, ERR_INVALID_REQUEST, "Invalid Request: missing method");
+                        write_response(&mut stdout_lock, &resp)?;
+                    }
+                    continue;
+                }
+            };
 
-        let method = match req.get("method").and_then(Value::as_str) {
-            Some(m) => m.to_string(),
-            None => {
-                if !is_notification {
-                    let resp =
-                        error_resp(&id, ERR_INVALID_REQUEST, "Invalid Request: missing method");
-                    write_response(&mut stdout_lock, &resp)?;
+            let params = req.get("params").cloned().unwrap_or(Value::Array(vec![]));
+
+            // Notifications (no id) — dispatch but no response.
+            if is_notification {
+                dispatch(&mut app, &mut should_quit, &method, &params, &Value::Null);
+                if should_quit {
+                    break;
                 }
                 continue;
             }
-        };
 
-        let params = req.get("params").cloned().unwrap_or(Value::Array(vec![]));
+            let resp = dispatch(&mut app, &mut should_quit, &method, &params, &id);
+            write_response(&mut stdout_lock, &resp)?;
 
-        // Notifications (no id) — dispatch but no response.
-        if is_notification {
-            dispatch(
-                &mut editor,
-                &mut current_filename,
-                &mut eol,
-                &mut should_quit,
-                &method,
-                &params,
-                &Value::Null,
-            );
             if should_quit {
                 break;
             }
-            continue;
         }
+        Ok(())
+    })();
 
-        let resp = dispatch(
-            &mut editor,
-            &mut current_filename,
-            &mut eol,
-            &mut should_quit,
-            &method,
-            &params,
-            &id,
-        );
-        write_response(&mut stdout_lock, &resp)?;
-
-        if should_quit {
-            break;
-        }
-    }
-
-    Ok(0)
+    non_tty::teardown(&mut app);
+    result.map(|()| 0)
 }
