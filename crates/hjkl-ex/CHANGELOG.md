@@ -8,6 +8,13 @@ patch bumps.
 
 ## [Unreleased]
 
+### Added
+
+- `ResolvedCommand`, `complete_with_lookup` and
+  `complete_command_meta_with_lookup`: completion through a caller-supplied
+  lookup. `complete` and `complete_command_meta` now delegate to them and keep
+  their signatures.
+
 ## [0.49.0] - 2026-12-27
 
 ### Changed (BREAKING)

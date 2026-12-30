@@ -8,6 +8,16 @@ patch bumps.
 
 ## [Unreleased]
 
+### Added
+
+- `hjkl-ex`: `ResolvedCommand`, `complete_with_lookup` and
+  `complete_command_meta_with_lookup`, which complete through a caller's own
+  lookup; `complete` and `complete_command_meta` keep their signatures and
+  delegate to them.
+- `:` completion reads the app's command table: `:debug` completes `on`/`off`,
+  and the `:map` verbs show their argument placeholder and accept a trailing
+  space.
+
 ### Changed (BREAKING)
 
 - `hjkl-engine`: `OptScope` adds `WindowLocal` and `OptionDesc` adds
