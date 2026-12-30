@@ -20,12 +20,18 @@ patch bumps.
 
 ### Changed (BREAKING)
 
+- `:lopen`, `:lnext`, `:lprev`, `:lfirst` and `:llast` are vim's location-list
+  commands again: they walk the location list (filled by `:lgrep`, `:lexpr`,
+  `:ldiagnostics`) instead of LSP diagnostics. The diagnostics picker moved to
+  the hjkl-only `:LspDiagnostics` (abbreviates `:LspD`); `]d`/`[d` still walk
+  diagnostics.
 - `hjkl-engine`: `OptScope` adds `WindowLocal` and `OptionDesc` adds
   `persist: bool`; options in `OPTIONS` are now classified by Vim's global,
   buffer-local, and window-local scopes.
 
 ### Fixed
 
+- `:%x` (and `:[range]x`) on a clean buffer quits without writing, as `:x` does.
 - History and `@:` now record only commands typed at the `:` prompt: `gt`,
   explorer and picker opens, menu actions, `:cdo`'s inner command, `-c` and RPC
   commands no longer replace the last command or enter `ex_history`. Internal
