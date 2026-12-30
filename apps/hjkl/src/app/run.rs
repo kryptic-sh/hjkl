@@ -185,8 +185,8 @@ impl App {
     /// An action that declares a need ([`action_needs`]) is refused before
     /// its handler runs: the refusal is on the bus and in the outcome.
     ///
-    /// `origin` is carried for the prompt policy, which is not decided yet;
-    /// an action records no history.
+    /// `origin` is carried to the action it dispatches; an action records no
+    /// history.
     pub(crate) fn run_action(
         &mut self,
         action: AppAction,
@@ -264,8 +264,8 @@ impl App {
     /// event loop flushes `pending_recompute` before drawing, and an arm whose
     /// own work already settled synchronously leaves nothing new to queue.
     ///
-    /// `origin` is carried for the prompt policy, which is not decided yet;
-    /// a picker action records no history.
+    /// `origin` is accepted for the prompt policy and no picker action
+    /// prompts yet; a picker action records no history.
     fn run_picker_action(&mut self, action: PickerAction, origin: Origin) -> Outcome {
         let _ = origin;
         let mark = BusMark::take(&self.bus);

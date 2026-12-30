@@ -352,8 +352,7 @@ fn only_a_typed_origin_can_prompt() {
 }
 
 /// An action run carries its origin for the prompt policy, but an action
-/// records no history whatever origin it arrives with. (The prompt policy
-/// itself is a later slice; this pins the no-history half.)
+/// records no history whatever origin it arrives with.
 #[test]
 fn a_mapping_origin_action_records_no_history() {
     use crate::keymap_actions::AppAction;
