@@ -16,7 +16,11 @@ way to run anything.
   modifiable, special buffer, unsaved changes, window) and the handler.
   `lookup`/`resolve` serve dispatch, completion and the `|`/`%` rules; the
   `hjkl-ex` registry holds the vim builtins and declares `hjkl_ex::Needs` the
-  same way.
+  same way. `Needs` is unconditional (`command_table/mod.rs`, `Needs`): a need
+  that applies on only one branch of a toggle stays a guard in the handler.
+  `:GitBlame` is the case — its unreadable-name check fires only when blame is
+  turned on, so the entry is `Needs::NONE` and the check lives in
+  `toggle_blame_column` (`command_table/host.rs`).
 - **`run` has five steps, each one function:** resolve, check what the entry
   needs, execute, settle, report. A handler does only its own work.
 - **Settle** (`apps/hjkl/src/app/settle.rs`) is the one cleanup after an edit:

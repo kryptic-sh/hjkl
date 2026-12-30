@@ -2,9 +2,9 @@
 
 2026-12-30
 
-`apps/hjkl/src/app/tests/ex/needs_walk.rs` (C5c) drives every app-table entry
-and the `hjkl-ex` shell builtins to catch a spawn or file read without a
-declared need. What it does not cover:
+`apps/hjkl/src/app/tests/ex/needs_walk.rs` drives every app-table entry and the
+`hjkl-ex` shell builtins to catch a spawn or file read without a declared need.
+What it does not cover:
 
 - The spawn walk is Unix-only (PATH stubs of `sh`, `rg`, `grep`, `findstr`,
   `git`, `cargo`, `make`). Windows runs only the classification and `file`
@@ -14,7 +14,8 @@ declared need. What it does not cover:
 - `:Anvil` is refusal-only (an allowed install writes the XDG store and spawns
   on the job pool thread), so its spawn path is not observed.
 - The external formatter, the tmux hand-off, and the picker/explorer/menu action
-  paths are outside the ex-command table until C6.
+  paths have only the declarative needs in `action_needs`/`menu_needs`
+  ([action and menu needs](action-needs-coverage.md)), not a walk.
 - The walk covers `shell` and `file` needs only; `modifiable`, `unsaved`,
   `special` and `window` are pinned declaratively in `tests/ex/command_table.rs`
   and partly by dispatch tests in `tests/ex/needs.rs`.

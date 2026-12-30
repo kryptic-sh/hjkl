@@ -4,7 +4,8 @@
 
 - `:q` in a tab with one window, with other tabs open, does not close just the
   tab as nvim does: E37 on a modified buffer, quits the editor on a clean one,
-  or closes the buffer when there are several.
+  or closes the buffer when there are several (see also
+  [`:q` with more than one slot](quit-closes-buffer-on-multi-slot.md)).
 - `:q!` with several buffers drops the current one even when another window or
   tab shows it.
 - Closing the window of a git commit buffer with unsaved edits commits what is

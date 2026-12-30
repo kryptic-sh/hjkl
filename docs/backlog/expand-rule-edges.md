@@ -2,8 +2,8 @@
 
 2026-12-30
 
-C9b put `%`/`#` expansion behind per-command `ExpandRule`s. Small divergences
-left:
+The command table put `%`/`#` expansion behind per-command `ExpandRule`s. Small
+divergences left:
 
 - `:vimgrep a%b` expands `%` because the alias canonicalises to `grep` (which is
   `Args`), while neovim leaves it literal (the canonical-name table cannot tell

@@ -2,7 +2,7 @@
 
 2026-12-30
 
-C9a made a bar preceded by `\` stay in the text (`split_commands` in
+The bar splitter keeps a bar preceded by `\` in the text (`split_commands` in
 `crates/hjkl-ex/src/rules.rs`), but the command's own parser does not remove the
 backslash, so `:set tags=a\|b` stores `a\|b` where vim stores `a|b`, and
 `:map z a\|b` keeps the backslash in the right-hand side. hjkl-keymap also has

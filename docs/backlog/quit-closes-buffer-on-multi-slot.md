@@ -8,6 +8,6 @@ active buffer instead of refusing or quitting, so a client that edited a second
 file and sends `:q` keeps running on the first buffer. Vim quits on the last
 window's `:q` and refuses a dirty quit.
 
-Decide the App-wide rule for `:q` with several slots (per the plan's C7/C8 work,
-and for the interactive editor too) and pin it in
-`apps/hjkl/src/app/tests/quit.rs` and the `--embed`/`--nvim-api` tests.
+Decide the App-wide rule for `:q` with several slots (and for the interactive
+editor too) and pin it in `apps/hjkl/src/app/tests/quit.rs` and the
+`--embed`/`--nvim-api` tests.

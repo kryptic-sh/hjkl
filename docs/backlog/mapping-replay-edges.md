@@ -2,12 +2,11 @@
 
 2026-12-31
 
-C8a feeds a mapping's right-hand side key by key through `App::feed_key` with
-`Origin::Mapping`. Small divergences left:
+The mapping replay feeds a mapping's right-hand side key by key through
+`App::feed_key` with `Origin::Mapping`. Small divergences left:
 
-- A count-prefixed chord in the rhs (`nnoremap x 2gt`) skips the typed
-  count-prefix buffering (`key_route.rs` runs it only for `Typed`), so app-level
-  count-aware bindings do not receive the count.
+- A count-prefixed chord in the rhs (`nnoremap x 2gt`): see
+  [counts in macros and mapping rhs](macro-count-prefixes.md).
 - A mapping that leaves the command line open (`nmap x :s/a/b` with no `<CR>`)
   keeps `command_prompt_origin = Mapping`; the typed `<CR>` that finishes the
   line is then not remembered in history or `@:`.
