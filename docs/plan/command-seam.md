@@ -1,9 +1,9 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C3 done; C4–C9 remain.** Asked by the
-owner after a review found bugs that had one cause: each place that runs a
-command does its own checks before it and its own cleanup after it, and some
-forget a step.
+**Status: in progress (2026-12-30): C1–C3 and C4a done; C4b–C4c and C5–C9
+remain.** Asked by the owner after a review found bugs that had one cause: each
+place that runs a command does its own checks before it and its own cleanup
+after it, and some forget a step.
 
 ## Where it stands
 
@@ -71,7 +71,14 @@ beside the one it introduces.
   stays for C6.
 - **C4. One table.** The arms and both registries become one; host commands get
   a range; duplicates go. Decide per name what the location-list commands mean,
-  as vim has them.
+  as vim has them. Split in three:
+  - **C4a.** The table and lookup, the app-side string arms, duplicates unique.
+    Done 2026-12-30.
+  - **C4b.** Host commands onto the table with a range; the `:l*` location-list
+    fix. Waits on
+    [the `:lopen` naming decision](../backlog/lopen-diagnostics-picker.md).
+  - **C4c.** Completion reads the table (including `:debug`'s `on`/`off`
+    choices, which have no field yet).
 - **C5. Needs.** Shell, file, modifiable, special-buffer and unsaved-changes
   checks move from the handlers into the table. A test walks the table and fails
   on a command that spawns or opens a file without declaring it.
@@ -98,6 +105,10 @@ Read from the code unless marked; each gets a test in the slice named.
 - `:w | q` writes a file named `| q` and renames the buffer (run; C9).
 - `:set errorformat=%f:%l:%m` and `:nnoremap x 5%` get the file name for `%`
   (C9).
+- `:b#` expands `#` to the alternate path before the `b#` arm runs, and
+  `:set background=` parses the whole rest of the line as the value, so
+  `:set background=light nu` errors (C9). Both pre-exist the command table and
+  are pinned in `app/tests/ex/command_table.rs`.
 - `nnoremap <leader>w :w<CR>` types `w` in Normal mode; `nvim_input(":w\r")`
   runs no command (C8).
 - After `:lgrep`, `:lnext` moves through diagnostics and `:lprev` through the
