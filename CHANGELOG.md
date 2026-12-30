@@ -60,6 +60,14 @@ patch bumps.
   register; `:e#`, `:e%`, `:w%`, `:r%` and `:cfile%` still expand.
 - `:set background=light nu` applies both settings instead of rejecting the rest
   of the line as the background value.
+- `:s///c` from a caller with nobody to answer (`-c`, `:cdo`, `@:`, RPC, a
+  mapping) now reports `E: :s///c needs a prompt, which this caller cannot show`
+  and leaves the buffer unchanged instead of opening a prompt.
+- Mouse input is ignored while a prompt is open (command line, search, filter,
+  substitute-confirm, disk-change, recovery and git-discard prompts).
+- A non-interactive session leaves a buffer unchanged and warns when its file
+  changes on disk (`:e!` reloads); `:checktime` and fs-watch warnings are now
+  Warn severity rather than Info.
 
 ## [0.50.0] - 2026-12-30
 
