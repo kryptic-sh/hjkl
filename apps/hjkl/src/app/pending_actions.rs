@@ -30,7 +30,7 @@ impl App {
                 count: action_count,
             } => {
                 // Use buffered count-prefix if present, otherwise the action count.
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.pending_state = Some(hjkl_vim::PendingState::Replace { count: n });
             }
             AppAction::BeginPendingFind {
@@ -39,7 +39,7 @@ impl App {
                 count: action_count,
             } => {
                 // Use buffered count-prefix if present, otherwise the action count.
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.pending_state = Some(hjkl_vim::PendingState::Find {
                     count: n,
                     forward,
@@ -52,16 +52,18 @@ impl App {
                 // Capture explicitness before `take_or` consumes/resets the
                 // buffer — needed to distinguish `2gt` (absolute) from bare
                 // `gt` (relative); see `g_chord_explicit_count` doc comment.
-                self.g_chord_explicit_count = !self.pending_count.is_empty();
-                // Use buffered count-prefix if present, otherwise the action count.
-                let n = self.pending_count.take_or(action_count) as usize;
+                // Only a typed prefix counts here, not an action count above
+                // one: the G chord's producers always pass 1.
+                let explicit = !self.pending_count.is_empty();
+                let n = self.take_action_count(action_count);
+                self.g_chord_explicit_count = explicit;
                 self.pending_state = Some(hjkl_vim::PendingState::AfterG { count: n });
             }
             AppAction::BeginPendingAfterZ {
                 count: action_count,
             } => {
                 // Use buffered count-prefix if present, otherwise the action count.
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.pending_state = Some(hjkl_vim::PendingState::AfterZ { count: n });
             }
             AppAction::BeginPendingAfterOp {
@@ -69,7 +71,7 @@ impl App {
                 count1: action_count,
             } => {
                 // Use buffered count-prefix if present, otherwise the action count.
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.pending_state = Some(hjkl_vim::PendingState::AfterOp {
                     op,
                     count1: n,
@@ -119,7 +121,7 @@ impl App {
                 count: action_count,
             } => {
                 // `@` in Normal mode. Capture count and wait for register char.
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.pending_state =
                     Some(hjkl_vim::PendingState::PlayMacroTarget { count: n.max(1) });
             }

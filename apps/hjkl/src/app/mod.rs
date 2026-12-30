@@ -3031,16 +3031,7 @@ impl App {
                 {
                     self.active_editor_mut()
                         .delete_block(top_row, bot_row, left_col, right_col, '"');
-                    // Exit visual mode.
-                    use ttyr::event::{
-                        KeyCode,
-                        KeyEvent as CtKeyEvent,
-                        KeyModifiers,
-                    };
-                    hjkl_vim_tui::handle_key(
-                        self.active_editor_mut(),
-                        &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                    );
+                    self.exit_visual_mode();
                 }
             }
             VimMode::Visual => {
@@ -3048,15 +3039,7 @@ impl App {
                     let (from, to, kind) =
                         hjkl_vim::charwise_visual_range(self.active_editor(), start, end);
                     self.active_editor_mut().delete_range(from, to, kind, '"');
-                    use ttyr::event::{
-                        KeyCode,
-                        KeyEvent as CtKeyEvent,
-                        KeyModifiers,
-                    };
-                    hjkl_vim_tui::handle_key(
-                        self.active_editor_mut(),
-                        &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                    );
+                    self.exit_visual_mode();
                 }
             }
             VimMode::VisualLine => {
@@ -3067,15 +3050,7 @@ impl App {
                         RangeKind::Linewise,
                         '"',
                     );
-                    use ttyr::event::{
-                        KeyCode,
-                        KeyEvent as CtKeyEvent,
-                        KeyModifiers,
-                    };
-                    hjkl_vim_tui::handle_key(
-                        self.active_editor_mut(),
-                        &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                    );
+                    self.exit_visual_mode();
                 }
             }
             _ => {

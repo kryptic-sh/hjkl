@@ -825,13 +825,9 @@ impl App {
                 VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
             )
         {
-            // Exit visual mode by feeding Esc to the engine. The
-            // visual-exit hook in hjkl-engine sets the `<` / `>`
+            // Exit visual mode; the visual-exit hook sets the `<` / `>`
             // marks so :'<,'> resolves.
-            hjkl_vim_tui::handle_key(
-                self.active_editor_mut(),
-                &KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-            );
+            self.exit_visual_mode();
             self.open_command_prompt_with("'<,'>");
             return KeyOutcome::Continue;
         }

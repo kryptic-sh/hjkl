@@ -588,7 +588,14 @@ impl App {
                         // AutoIndent with motion (=<motion>): dry-run the motion to
                         // find the row range, then submit the async formatter.
                         // Falls back to dumb algo when no formatter is registered.
-                        let used_formatter = op == hjkl_vim::OperatorKind::AutoIndent && {
+                        let apply = |app: &mut Self| {
+                            app.active_editor_mut().apply_op_motion(
+                                super::event_loop::op_kind_to_operator(op),
+                                motion_key,
+                                total_count,
+                            );
+                        };
+                        if op == hjkl_vim::OperatorKind::AutoIndent {
                             let range = self
                                 .active_editor_mut()
                                 .range_for_op_motion(motion_key, total_count)
@@ -596,23 +603,9 @@ impl App {
                                     start_row: r0,
                                     end_row: r1,
                                 });
-                            self.submit_external_format(range)
-                        };
-                        if !used_formatter {
-                            self.active_editor_mut().apply_op_motion(
-                                super::event_loop::op_kind_to_operator(op),
-                                motion_key,
-                                total_count,
-                            );
-                            if let Some((top, bot)) =
-                                self.active_editor_mut().take_last_indent_range()
-                            {
-                                self.indent_flash = Some(super::IndentFlash {
-                                    top,
-                                    bot,
-                                    started_at: std::time::Instant::now(),
-                                });
-                            }
+                            self.format_or_auto_indent(range, apply);
+                        } else {
+                            apply(self);
                         }
                         self.sync_after_engine_mutation();
                         return true;
@@ -636,29 +629,22 @@ impl App {
                         }
                         // AutoIndent (==): submit async formatter with cursor-row range.
                         // Falls back to dumb algo when no formatter is registered.
-                        let used_formatter = op == hjkl_vim::OperatorKind::AutoIndent && {
+                        let apply = |app: &mut Self| {
+                            app.active_editor_mut().apply_op_double(
+                                super::event_loop::op_kind_to_operator(op),
+                                total_count,
+                            );
+                        };
+                        if op == hjkl_vim::OperatorKind::AutoIndent {
                             let cursor_row = self.active_editor().cursor().0;
                             let end_row = cursor_row.saturating_add(total_count).saturating_sub(1);
                             let range = hjkl_mangler::RangeSpec {
                                 start_row: cursor_row,
                                 end_row,
                             };
-                            self.submit_external_format(Some(range))
-                        };
-                        if !used_formatter {
-                            self.active_editor_mut().apply_op_double(
-                                super::event_loop::op_kind_to_operator(op),
-                                total_count,
-                            );
-                            if let Some((top, bot)) =
-                                self.active_editor_mut().take_last_indent_range()
-                            {
-                                self.indent_flash = Some(super::IndentFlash {
-                                    top,
-                                    bot,
-                                    started_at: std::time::Instant::now(),
-                                });
-                            }
+                            self.format_or_auto_indent(Some(range), apply);
+                        } else {
+                            apply(self);
                         }
                         self.sync_after_engine_mutation();
                         return true;
@@ -672,7 +658,15 @@ impl App {
                         self.finish_pending_state();
                         // AutoIndent text-obj (=ap, =i{, etc): dry-run text-object
                         // range query, then submit the async formatter if applicable.
-                        let used_formatter = op == hjkl_vim::OperatorKind::AutoIndent && {
+                        let apply = |app: &mut Self| {
+                            app.active_editor_mut().apply_op_text_obj(
+                                super::event_loop::op_kind_to_operator(op),
+                                ch,
+                                inner,
+                                total_count,
+                            );
+                        };
+                        if op == hjkl_vim::OperatorKind::AutoIndent {
                             let range = self
                                 .active_editor()
                                 .range_for_op_text_obj(ch, inner, total_count)
@@ -680,25 +674,9 @@ impl App {
                                     start_row: r0,
                                     end_row: r1,
                                 });
-                            self.submit_external_format(range)
-                        };
-                        if used_formatter {
-                            self.sync_after_engine_mutation();
-                            return true;
-                        }
-                        self.active_editor_mut().apply_op_text_obj(
-                            super::event_loop::op_kind_to_operator(op),
-                            ch,
-                            inner,
-                            total_count,
-                        );
-                        if let Some((top, bot)) = self.active_editor_mut().take_last_indent_range()
-                        {
-                            self.indent_flash = Some(super::IndentFlash {
-                                top,
-                                bot,
-                                started_at: std::time::Instant::now(),
-                            });
+                            self.format_or_auto_indent(range, apply);
+                        } else {
+                            apply(self);
                         }
                         self.sync_after_engine_mutation();
                         return true;
@@ -711,7 +689,14 @@ impl App {
                         self.finish_pending_state();
                         // AutoIndent g-motion (=gg, =gj, etc): dry-run g-motion range
                         // query, then submit the async formatter if applicable.
-                        let used_formatter = op == hjkl_vim::OperatorKind::AutoIndent && {
+                        let apply = |app: &mut Self| {
+                            app.active_editor_mut().apply_op_g(
+                                super::event_loop::op_kind_to_operator(op),
+                                ch,
+                                total_count,
+                            );
+                        };
+                        if op == hjkl_vim::OperatorKind::AutoIndent {
                             let range = self
                                 .active_editor_mut()
                                 .range_for_op_g(ch, total_count)
@@ -719,24 +704,9 @@ impl App {
                                     start_row: r0,
                                     end_row: r1,
                                 });
-                            self.submit_external_format(range)
-                        };
-                        if used_formatter {
-                            self.sync_after_engine_mutation();
-                            return true;
-                        }
-                        self.active_editor_mut().apply_op_g(
-                            super::event_loop::op_kind_to_operator(op),
-                            ch,
-                            total_count,
-                        );
-                        if let Some((top, bot)) = self.active_editor_mut().take_last_indent_range()
-                        {
-                            self.indent_flash = Some(super::IndentFlash {
-                                top,
-                                bot,
-                                started_at: std::time::Instant::now(),
-                            });
+                            self.format_or_auto_indent(range, apply);
+                        } else {
+                            apply(self);
                         }
                         self.sync_after_engine_mutation();
                         return true;

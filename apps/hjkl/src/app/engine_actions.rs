@@ -23,13 +23,25 @@ use hjkl_vim::VimEditorExt;
 
 use super::{
     App,
-    IndentFlash,
     Origin,
 };
 
-use std::time::Instant;
-
 impl App {
+    /// Leave visual mode by feeding `Esc` to the active editor. The engine's
+    /// visual-exit hook records the `<` / `>` marks, so a following `:'<,'>`
+    /// resolves and an operator sees the selection ended.
+    pub(crate) fn exit_visual_mode(&mut self) {
+        use ttyr::event::{
+            KeyCode,
+            KeyEvent as CtKeyEvent,
+            KeyModifiers,
+        };
+        hjkl_vim_tui::handle_key(
+            self.active_editor_mut(),
+            &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        );
+    }
+
     /// Dispatch an engine-mutating [`AppAction`] with the given (already-clamped)
     /// count. Called by the top-level `dispatch_action` for all variants that
     /// directly call into `Editor` or the vim-FSM replay path.
@@ -43,8 +55,7 @@ impl App {
                 // always carries `action_count == 1`, so an explicit count only
                 // arrives via the typed count prefix — pass 0 when there is none
                 // so the engine keeps the original count.
-                let had_count = !self.pending_count.is_empty() || action_count > 1;
-                let n = self.pending_count.take_or(action_count) as usize;
+                let (n, had_count) = self.take_action_count_explicit(action_count);
                 self.active_editor_mut()
                     .replay_last_change(if had_count { n.max(1) } else { 0 });
                 self.sync_after_engine_mutation();
@@ -54,7 +65,7 @@ impl App {
                 count: action_count,
             } => {
                 // Use buffered count-prefix if present, otherwise the action count.
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().apply_motion(kind, n);
             }
             AppAction::VisualOp {
@@ -62,7 +73,7 @@ impl App {
                 count: action_count,
             } => {
                 // Use buffered count-prefix if present, otherwise the action default.
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 // Resolve the active visual range from the engine. The RangeKind
                 // must match the visual mode so the range-mutation primitives apply
                 // the correct inclusion semantics.
@@ -128,32 +139,15 @@ impl App {
                                     start_row: top_row,
                                     end_row: bot_row,
                                 };
-                                if !self.submit_external_format(Some(range)) {
-                                    self.active_editor_mut()
+                                self.format_or_auto_indent(Some(range), |app| {
+                                    app.active_editor_mut()
                                         .auto_indent_range((top_row, 0), (bot_row, 0));
-                                    if let Some((top, bot)) =
-                                        self.active_editor_mut().take_last_indent_range()
-                                    {
-                                        self.indent_flash = Some(IndentFlash {
-                                            top,
-                                            bot,
-                                            started_at: Instant::now(),
-                                        });
-                                    }
-                                }
+                                });
                             }
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-block !: filter the row range through a shell command.
                                 // Exit visual mode first, then open the filter prompt.
-                                use ttyr::event::{
-                                    KeyCode,
-                                    KeyEvent as CtKeyEvent,
-                                    KeyModifiers,
-                                };
-                                hjkl_vim_tui::handle_key(
-                                    self.active_editor_mut(),
-                                    &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                                );
+                                self.exit_visual_mode();
                                 self.open_filter_prompt(top_row, bot_row);
                                 return;
                             }
@@ -165,15 +159,7 @@ impl App {
                             _ => return,
                         }
                         // Exit visual mode after the op (except Change above).
-                        use ttyr::event::{
-                            KeyCode,
-                            KeyEvent as CtKeyEvent,
-                            KeyModifiers,
-                        };
-                        hjkl_vim_tui::handle_key(
-                            self.active_editor_mut(),
-                            &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                        );
+                        self.exit_visual_mode();
                     }
                     VimMode::Visual => {
                         // Charwise visual selection — inclusive on both ends.
@@ -217,32 +203,15 @@ impl App {
                                     start_row: min_r,
                                     end_row: max_r,
                                 };
-                                if !self.submit_external_format(Some(range)) {
-                                    self.active_editor_mut().auto_indent_range(start, end);
-                                    if let Some((top, bot)) =
-                                        self.active_editor_mut().take_last_indent_range()
-                                    {
-                                        self.indent_flash = Some(IndentFlash {
-                                            top,
-                                            bot,
-                                            started_at: Instant::now(),
-                                        });
-                                    }
-                                }
+                                self.format_or_auto_indent(Some(range), |app| {
+                                    app.active_editor_mut().auto_indent_range(start, end);
+                                });
                             }
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-charwise !: filter the row range through a shell command.
                                 let (min_r, max_r) = (start.0.min(end.0), start.0.max(end.0));
                                 // Exit visual mode first, then open the filter prompt.
-                                use ttyr::event::{
-                                    KeyCode,
-                                    KeyEvent as CtKeyEvent,
-                                    KeyModifiers,
-                                };
-                                hjkl_vim_tui::handle_key(
-                                    self.active_editor_mut(),
-                                    &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                                );
+                                self.exit_visual_mode();
                                 self.open_filter_prompt(min_r, max_r);
                                 return;
                             }
@@ -255,15 +224,7 @@ impl App {
                         }
                         // Exit visual mode after the op (except Change, which already
                         // transitioned to Insert above).
-                        use ttyr::event::{
-                            KeyCode,
-                            KeyEvent as CtKeyEvent,
-                            KeyModifiers,
-                        };
-                        hjkl_vim_tui::handle_key(
-                            self.active_editor_mut(),
-                            &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                        );
+                        self.exit_visual_mode();
                     }
                     VimMode::VisualLine => {
                         // Linewise visual selection — full rows.
@@ -327,32 +288,15 @@ impl App {
                                     start_row: top_row,
                                     end_row: bot_row,
                                 };
-                                if !self.submit_external_format(Some(range)) {
-                                    self.active_editor_mut()
+                                self.format_or_auto_indent(Some(range), |app| {
+                                    app.active_editor_mut()
                                         .auto_indent_range((top_row, 0), (bot_row, 0));
-                                    if let Some((top, bot)) =
-                                        self.active_editor_mut().take_last_indent_range()
-                                    {
-                                        self.indent_flash = Some(IndentFlash {
-                                            top,
-                                            bot,
-                                            started_at: Instant::now(),
-                                        });
-                                    }
-                                }
+                                });
                             }
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-line !: filter the row range through a shell command.
                                 // Exit visual mode first, then open the filter prompt.
-                                use ttyr::event::{
-                                    KeyCode,
-                                    KeyEvent as CtKeyEvent,
-                                    KeyModifiers,
-                                };
-                                hjkl_vim_tui::handle_key(
-                                    self.active_editor_mut(),
-                                    &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                                );
+                                self.exit_visual_mode();
                                 self.open_filter_prompt(top_row, bot_row);
                                 return;
                             }
@@ -364,15 +308,7 @@ impl App {
                             _ => return,
                         }
                         // Exit visual mode after the op (except Change above).
-                        use ttyr::event::{
-                            KeyCode,
-                            KeyEvent as CtKeyEvent,
-                            KeyModifiers,
-                        };
-                        hjkl_vim_tui::handle_key(
-                            self.active_editor_mut(),
-                            &CtKeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                        );
+                        self.exit_visual_mode();
                     }
                     _ => {
                         // Not in a visual mode — keymap bound VisualOp but
@@ -385,49 +321,49 @@ impl App {
             AppAction::EnterInsertI {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().enter_insert_i(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::EnterInsertShiftI {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().enter_insert_shift_i(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::EnterInsertA {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().enter_insert_a(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::EnterInsertShiftA {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().enter_insert_shift_a(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::EnterInsertO {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().open_line_below(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::EnterInsertShiftO {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().open_line_above(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::EnterReplace {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().enter_replace_mode(n.max(1));
                 self.sync_after_engine_mutation();
             }
@@ -436,28 +372,28 @@ impl App {
             AppAction::DeleteCharForward {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().delete_char_forward(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::DeleteCharBackward {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().delete_char_backward(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::SubstituteChar {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().substitute_char(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::SubstituteLine {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().substitute_line(n.max(1));
                 self.sync_after_engine_mutation();
             }
@@ -477,14 +413,14 @@ impl App {
             AppAction::YankToEol {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().yank_to_eol(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::JoinLine {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 // Vim join default is 2 (join current + 1 following line).
                 self.active_editor_mut().join_line(n.max(1));
                 self.sync_after_engine_mutation();
@@ -492,21 +428,21 @@ impl App {
             AppAction::ToggleCase {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().toggle_case_at_cursor(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::PasteAfter {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().paste_after(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::PasteBefore {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().paste_before(n.max(1));
                 self.sync_after_engine_mutation();
             }
@@ -527,14 +463,14 @@ impl App {
             AppAction::JumpBack {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().jump_back(n.max(1));
                 self.sync_after_engine_mutation();
             }
             AppAction::JumpForward {
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().jump_forward(n.max(1));
                 self.sync_after_engine_mutation();
             }
@@ -544,7 +480,7 @@ impl App {
                 dir,
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().scroll_line(dir, n.max(1));
                 self.sync_after_engine_mutation();
             }
@@ -554,7 +490,7 @@ impl App {
                 forward,
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut().search_repeat(forward, n.max(1));
                 self.sync_after_engine_mutation();
             }
@@ -563,7 +499,7 @@ impl App {
                 whole_word,
                 count: action_count,
             } => {
-                let n = self.pending_count.take_or(action_count) as usize;
+                let n = self.take_action_count(action_count);
                 self.active_editor_mut()
                     .word_search(forward, whole_word, n.max(1));
                 self.sync_after_engine_mutation();

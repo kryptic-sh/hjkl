@@ -8,12 +8,16 @@
 //!     outcome.
 //!   - [`Command::Action`] runs the app-action table through
 //!     [`App::run_action`], which captures, settles deferred and reports.
+//!
+//! [`App::format_or_auto_indent`] lives here too: the shared way the `=`
+//! family runs the external formatter or its fallback.
 
 use crate::keymap_actions::AppAction;
 
 use super::{
     App,
     BusMark,
+    IndentFlash,
     Origin,
     Outcome,
 };
@@ -93,5 +97,28 @@ impl App {
         self.dispatch_action_table(action, count.max(1));
         self.settle_deferred();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
+    }
+
+    /// Run the external formatter for `range`, or `fallback` when no
+    /// formatter handled it. A fallback indent edit arms the indent flash.
+    ///
+    /// Returns `true` when a formatter job was submitted.
+    pub(crate) fn format_or_auto_indent(
+        &mut self,
+        range: Option<hjkl_mangler::RangeSpec>,
+        fallback: impl FnOnce(&mut Self),
+    ) -> bool {
+        if self.submit_external_format(range) {
+            return true;
+        }
+        fallback(self);
+        if let Some((top, bot)) = self.active_editor_mut().take_last_indent_range() {
+            self.indent_flash = Some(IndentFlash {
+                top,
+                bot,
+                started_at: std::time::Instant::now(),
+            });
+        }
+        false
     }
 }

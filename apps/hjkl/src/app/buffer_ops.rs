@@ -591,7 +591,7 @@ impl App {
                     self.buffer_prev();
                 } else {
                     // Single slot: fall back to viewport-top motion.
-                    let n = self.pending_count.take_or(1) as usize;
+                    let n = self.take_action_count(1);
                     self.active_editor_mut()
                         .apply_motion(hjkl_engine::MotionKind::ViewportTop, n);
                 }
@@ -602,7 +602,7 @@ impl App {
                     self.buffer_next();
                 } else {
                     // Single slot: fall back to viewport-bottom motion.
-                    let n = self.pending_count.take_or(1) as usize;
+                    let n = self.take_action_count(1);
                     self.active_editor_mut()
                         .apply_motion(hjkl_engine::MotionKind::ViewportBottom, n);
                 }
