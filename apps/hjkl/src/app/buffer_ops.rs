@@ -548,7 +548,7 @@ impl App {
     /// Handles variants:
     ///   - BufferNext / BufferPrev / BufferAlt
     ///   - BufferCycleH / BufferCycleL (predicate-gated: fall back to viewport motion)
-    ///   - Tabnext / Tabprev (delegated through dispatch_ex)
+    ///   - Tabnext / Tabprev (direct tab switch)
     pub(crate) fn dispatch_buffer_action(
         &mut self,
         action: crate::keymap_actions::AppAction,
@@ -572,12 +572,12 @@ impl App {
                     let m = self.tabs.len();
                     self.bus.info(format!("tab {n}/{m}"));
                 } else {
-                    self.dispatch_ex("tabnext");
+                    self.do_tabnext();
                 }
             }
             AppAction::Tabprev => {
                 for _ in 0..count {
-                    self.dispatch_ex("tabprev");
+                    self.do_tabprev();
                 }
             }
             AppAction::BufferNext => self.buffer_next(),

@@ -2911,9 +2911,7 @@ impl App {
             MenuActionKind::Copy => self.menu_copy(),
             MenuActionKind::Cut => self.menu_cut(),
             MenuActionKind::Paste => self.menu_paste(),
-            MenuActionKind::TabClose => {
-                self.dispatch_ex("tabclose");
-            }
+            MenuActionKind::TabClose => self.do_tabclose(),
             MenuActionKind::TabCloseOthers => self.do_tabonly(),
             MenuActionKind::TabCloseRight => self.close_tabs_to_right(),
             MenuActionKind::TabCloseLeft => self.close_tabs_to_left(),
@@ -2937,9 +2935,7 @@ impl App {
             MenuActionKind::OpenFilePicker => self.open_picker(),
             // ── Split-border menu actions ─────────────────────────────────────
             MenuActionKind::WindowEqualize => self.equalize_layout(),
-            MenuActionKind::WindowClose => {
-                self.dispatch_ex("close");
-            }
+            MenuActionKind::WindowClose => self.close_focused_window(),
             // ── Picker overlay menu actions ───────────────────────────────────
             MenuActionKind::PickerOpen => self.picker_accept(),
             MenuActionKind::PickerOpenSplit => self.picker_open_in_split(),
@@ -2953,6 +2949,11 @@ impl App {
             MenuActionKind::GitShowHunk => self.git_show_hunk_diff(),
             MenuActionKind::Separator | MenuActionKind::Info => {} // no-op
         });
+        // A menu action can open a window or edit a buffer, and its callers
+        // (the mouse handler and the context-menu keys) do not settle after
+        // it; settle once here, as the ex command it replaced did. Menu
+        // actions are low-frequency, so the recompute runs synchronously.
+        self.settle();
     }
 
     // ── Menu clipboard actions (Phase 2, Round A) ─────────────────────────

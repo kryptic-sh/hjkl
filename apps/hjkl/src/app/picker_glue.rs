@@ -217,8 +217,8 @@ impl App {
 
     /// Open the currently focused picker row in a horizontal split.
     ///
-    /// Gets the path from the focused row, dismisses the picker, then runs
-    /// `:split <path>`.
+    /// Gets the path from the focused row, dismisses the picker, then opens
+    /// it with [`Self::do_split`].
     pub(crate) fn picker_open_in_split(&mut self) {
         let Some(path) = self
             .picker
@@ -231,9 +231,7 @@ impl App {
         self.close_picker();
         // Split a regular window, not a special pane (explorer/cmdline).
         self.focus_editor_window_for_open();
-        // Escape `%`/`#` so dispatch_ex doesn't expand them to other filenames.
-        let s = super::ex_dispatch::escape_ex_path(&path.to_string_lossy());
-        self.dispatch_ex(&format!("split {s}"));
+        self.do_split(&path.to_string_lossy());
     }
 
     /// Open the currently focused picker row in a vertical split.
@@ -249,9 +247,7 @@ impl App {
         self.close_picker();
         // Split a regular window, not a special pane (explorer/cmdline).
         self.focus_editor_window_for_open();
-        // Escape `%`/`#` so dispatch_ex doesn't expand them to other filenames.
-        let s = super::ex_dispatch::escape_ex_path(&path.to_string_lossy());
-        self.dispatch_ex(&format!("vsplit {s}"));
+        self.do_vsplit(&path.to_string_lossy());
     }
 
     /// Open the currently focused picker row in a new tab.
@@ -269,9 +265,7 @@ impl App {
         // tab's focus on a regular window too so returning to this tab
         // doesn't strand focus on a hijack-prone special pane.
         self.focus_editor_window_for_open();
-        // Escape `%`/`#` so dispatch_ex doesn't expand them to other filenames.
-        let s = super::ex_dispatch::escape_ex_path(&path.to_string_lossy());
-        self.dispatch_ex(&format!("tabnew {s}"));
+        self.do_tabnew(&path.to_string_lossy());
     }
 
     /// Copy the path of the currently focused picker row to the system clipboard.

@@ -97,29 +97,6 @@ fn edit_literal_percent_filename_not_reexpanded() {
 }
 
 #[test]
-fn escape_ex_path_roundtrips_through_dispatch_ex() {
-    // Opening a %-named file through the ex layer (explorer / picker route)
-    // must land on that file, not expand `%` to the current filename.
-    let dir = tempfile::tempdir().unwrap();
-    let first = dir.path().join("hjkl_pct_dispatch_first.txt");
-    std::fs::write(&first, "first\n").unwrap();
-    let pct = dir.path().join("pct%name.txt");
-    std::fs::write(&pct, "via-dispatch\n").unwrap();
-    let mut app = App::new(Some(first), false, None, None).unwrap();
-    let escaped = crate::app::ex_dispatch::escape_ex_path(&pct.to_string_lossy());
-    app.dispatch_ex(&format!("edit {escaped}"));
-    let active = app
-        .active()
-        .filename
-        .clone()
-        .expect("a file must be active after :edit");
-    assert!(
-        active.to_string_lossy().ends_with("pct%name.txt"),
-        "escaped %-path must open verbatim through dispatch_ex; got {active:?}"
-    );
-}
-
-#[test]
 fn edit_no_arg_reloads_current_file() {
     let path = std::env::temp_dir().join("hjkl_edit_noarg_reload.txt");
     std::fs::write(&path, "v1\n").unwrap();

@@ -174,9 +174,7 @@ impl App {
                     self.bus.error(msg.to_string());
                 }
             },
-            AppAction::NewSplit => {
-                self.dispatch_ex("new");
-            }
+            AppAction::NewSplit => self.do_new(),
             AppAction::ResizeHeight(delta) => {
                 // `<C-w>+` / `<C-w>-` while the bottom dock is focused resize
                 // the dock (config-driven, persisted) instead of a tree

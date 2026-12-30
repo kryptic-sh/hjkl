@@ -1717,11 +1717,11 @@ impl super::App {
             // File: open in a regular editor window (prefers the last one
             // the user focused — see `editor_target_window`).
             self.focus_editor_window_for_open();
-            let s = Self::explorer_open_arg(&node.path);
+            let s = Self::explorer_open_path(&node.path);
             // Suppress the `"file" NL` open toast — opening from the tree is an
             // explicit action and the buffer visibly changes.
             self.suppress_open_notice = true;
-            self.dispatch_ex(&format!("edit {s}"));
+            self.do_edit(&s, false);
             self.suppress_open_notice = false;
         }
     }
@@ -1878,20 +1878,17 @@ impl super::App {
         ep.tree.nodes.get(row).cloned()
     }
 
-    /// Path string for an `:edit`/`:split`/… open command. Relative to the cwd
-    /// when the file is under it (so buffer names match normally-opened files
-    /// instead of showing absolute paths in the picker / buffer line), else
-    /// absolute.
-    fn explorer_open_arg(path: &Path) -> String {
-        // Escape `%` / `#` — the returned string is interpolated into an ex
-        // command line, where `dispatch_ex` would otherwise expand them to the
-        // current / alternate filename (opening the wrong file).
+    /// Path string for an open action (`:edit`/`:split`/… or the direct open
+    /// helpers). Relative to the cwd when the file is under it (so buffer
+    /// names match normally-opened files instead of showing absolute paths in
+    /// the picker / buffer line), else absolute.
+    fn explorer_open_path(path: &Path) -> String {
         if let Ok(cwd) = std::env::current_dir()
             && let Ok(rel) = path.strip_prefix(&cwd)
         {
-            return super::ex_dispatch::escape_ex_path(&rel.to_string_lossy());
+            return rel.to_string_lossy().into_owned();
         }
-        super::ex_dispatch::escape_ex_path(&path.to_string_lossy())
+        path.to_string_lossy().into_owned()
     }
 
     // ── Refresh / hidden / root ───────────────────────────────────────────────
@@ -1935,8 +1932,8 @@ impl super::App {
             _ => return,
         };
         self.focus_editor_window_for_open();
-        let s = Self::explorer_open_arg(&node.path);
-        self.dispatch_ex(&format!("split {s}"));
+        let s = Self::explorer_open_path(&node.path);
+        self.do_split(&s);
     }
 
     /// Open the file under cursor in a vertical split.
@@ -1946,8 +1943,8 @@ impl super::App {
             _ => return,
         };
         self.focus_editor_window_for_open();
-        let s = Self::explorer_open_arg(&node.path);
-        self.dispatch_ex(&format!("vsplit {s}"));
+        let s = Self::explorer_open_path(&node.path);
+        self.do_vsplit(&s);
     }
 
     /// Open the file under cursor in a new tab.
@@ -1956,8 +1953,8 @@ impl super::App {
             Some(n) if !n.is_dir => n,
             _ => return,
         };
-        let s = Self::explorer_open_arg(&node.path);
-        self.dispatch_ex(&format!("tabnew {s}"));
+        let s = Self::explorer_open_path(&node.path);
+        self.do_tabnew(&s);
     }
 
     /// Route an explorer [`AppAction`](crate::keymap_actions::AppAction) to the
@@ -2117,8 +2114,8 @@ impl super::App {
         self.focus_editor_window_for_open();
 
         // Open the COMMIT_EDITMSG in a horizontal split.
-        let s = Self::explorer_open_arg(&msg_file);
-        self.dispatch_ex(&format!("split {s}"));
+        let s = Self::explorer_open_path(&msg_file);
+        self.do_split(&s);
 
         // Find the newly focused slot (the split just opened) and attach ctx.
         let slot_idx = self.focused_slot_idx();
