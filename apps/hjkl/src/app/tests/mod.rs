@@ -659,6 +659,7 @@ pub mod quickfix;
 pub mod quit;
 pub mod record_buffers;
 pub mod render_recording;
+pub mod run;
 pub mod scroll_anim;
 pub mod settle;
 pub mod slot_view_handle;
