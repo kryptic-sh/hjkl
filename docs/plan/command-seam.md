@@ -1,9 +1,9 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5 and C6a–C6b3 done; C6c and C7–C9
-remain.** Asked by the owner after a review found bugs that had one cause: each
-place that runs a command does its own checks before it and its own cleanup
-after it, and some forget a step.
+**Status: in progress (2026-12-30): C1–C5, C6a–C6b3 and C9a done; C6c, C7, C8
+and C9b remain.** Asked by the owner after a review found bugs that had one
+cause: each place that runs a command does its own checks before it and its own
+cleanup after it, and some forget a step.
 
 ## Where it stands
 
@@ -135,7 +135,16 @@ beside the one it introduces.
 - **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
   the same route as typed keys, prompts included.
 - **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where
-  the table says so.
+  the table says so. Split in two:
+  - **C9a.** `|` splitting: `hjkl_ex::BarRule` (`Splits`, `InArgument`,
+    `AfterDelimitedArg`), `bar_rule` and `split_commands` (additive public API),
+    the app re-exports `BarRule`, `run_ex` loops the segments in one `Outcome`
+    envelope and stops on an error or exit. Done 2026-12-30; headless and embed
+    gain splitting with C7. `:make`/`:lmake` split per neovim 0.13 — see
+    `docs/backlog/make-bar-rule-0125.md`.
+  - **C9b.** Expansion behind per-command rules (`ExpandRule::None` for `set`,
+    the map verbs and `b#`; `Args` on file/shell entries; `hjkl-ex` metadata),
+    and the `:set background=` token parse.
 
 ## Order and overlap
 
