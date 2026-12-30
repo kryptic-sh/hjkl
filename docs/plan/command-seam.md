@@ -1,8 +1,8 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5 and C6a done; C6b–C6c and C7–C9
-remain.** Asked by the owner after a review found bugs that had one cause: each
-place that runs a command does its own checks before it and its own cleanup
+**Status: in progress (2026-12-30): C1–C5, C6a and C6b1 done; C6b2–C6b3, C6c and
+C7–C9 remain.** Asked by the owner after a review found bugs that had one cause:
+each place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
 
 ## Where it stands
@@ -109,7 +109,18 @@ beside the one it introduces.
   - **C6b.** Mouse, menu, picker, explorer and timer paths through `run`; the
     remaining duplicated guards for those callers (`open_grep_picker`,
     `qf_run_grep`/`qf_run_make`, `git_hunks`) drop once they do; tmux hand-off
-    stays ungated (not an editor shell-out).
+    stays ungated (not an editor shell-out). Split in three:
+    - **C6b1.** `Command::Picker` and `run_picker_action`; `picker_accept` and
+      the picker Select key settle through `run`; the explorer click goes
+      through `run_action(ExplorerActivate)`. Done 2026-12-30.
+    - **C6b2.** Menu actions through `run` (the trailing `self.settle()` goes);
+      decide whether actions get a needs check so the shell/file guards in
+      `open_grep_picker` and `git_hunks` can drop, or keep them and say so.
+    - **C6b3.** The remaining mouse action arms (tab close, middle-click tab,
+      border double-click, Ctrl+click goto-def) and the `:make` test rewrite so
+      the `quickfix.rs` shell guards can drop. Timers dispatch nothing new today
+      except the chord timeout (already through `run`); hover, format and
+      fs-watch results stay direct.
   - **C6c.** Prompt policy: `Origin` decides whether a prompt can be shown
     (waits on
     [the prompt-policy decision](../backlog/prompt-policy-decision.md)), mouse
