@@ -68,6 +68,15 @@ patch bumps.
 - A non-interactive session leaves a buffer unchanged and warns when its file
   changes on disk (`:e!` reloads); `:checktime` and fs-watch warnings are now
   Warn severity rather than Info.
+- `--headless` runs on the editor's script `App`: `|` and `%` work, the app and
+  host commands (`:Anvil`, `:x`, `:bd`, …) apply with their needs, `:w`/`:wq`/
+  `:q` enforce readonly (E45), changed-on-disk (E13) and unsaved (E37) guards,
+  `:x` writes only when dirty, `:e other` opens a second buffer, `:s///c`
+  reports the prompt refusal, unknown commands print `E492`, and bundled config
+  defaults, `.editorconfig` and modelines apply. Headless reads and writes no
+  swap, cursor or undo state.
+- `--nvim-api` no longer writes mouse-capture sequences to stdout and treats
+  `:set explorer.open=…` as a no-op.
 
 ## [0.50.0] - 2026-12-30
 
