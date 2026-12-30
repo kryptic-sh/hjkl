@@ -1774,16 +1774,18 @@ impl App {
         // `dirty_gen`; settle drains them for every reloaded slot.
         self.settle();
         if !messages.is_empty() {
-            self.bus.info(messages.join(" | "));
+            self.bus.warn(messages.join(" | "));
         }
     }
 
     /// Check a single slot for external changes, mirroring [`checktime_all`]'s
     /// per-slot logic. Reloads a clean+autoreload buffer in place (cursor
-    /// preserved, syntax/git refreshed); a dirty buffer or `noautoreload` only
-    /// flips `disk_state` + pushes a one-shot warning into `messages`; a missing
-    /// file flags `DeletedOnDisk`. Returns `true` when the buffer content was
-    /// reloaded (so the event-driven caller can request a repaint).
+    /// preserved, syntax/git refreshed); a dirty buffer, `noautoreload` or a
+    /// non-interactive session (which cannot answer the keep/reload/diff
+    /// prompt) only flips `disk_state` + pushes a one-shot `W:` warning into
+    /// `messages`; a missing file flags `DeletedOnDisk`. Returns `true` when
+    /// the buffer content was reloaded (so the event-driven caller can request
+    /// a repaint).
     ///
     /// Shared by the poll path ([`checktime_all`] on focus-regain / `:checktime`)
     /// and the event-driven fs-watch path (`drain_fs_watch_events`).
@@ -1839,6 +1841,7 @@ impl App {
                             && idx == self.focused_slot_idx()
                             && self.pending_disk_change.is_none()
                             && self.pending_recovery.is_none()
+                            && !self.non_interactive
                         {
                             self.pending_disk_change = Some(super::PendingDiskChange {
                                 buffer_id: self.slots[idx].buffer_id,
@@ -1846,7 +1849,11 @@ impl App {
                             });
                         } else {
                             let why = if self.is_dirty(idx) {
-                                "buffer is dirty, use :e! to reload"
+                                if self.non_interactive && idx == self.focused_slot_idx() {
+                                    "non-interactive, left unchanged, use :e! to reload"
+                                } else {
+                                    "buffer is dirty, use :e! to reload"
+                                }
                             } else {
                                 "autoreload off, use :e to reload"
                             };

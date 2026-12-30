@@ -842,3 +842,82 @@ fn disk_change_no_prompt_for_background_dirty_slot() {
     let _ = std::fs::remove_file(&a);
     let _ = std::fs::remove_file(&b);
 }
+
+// ── Non-interactive disk changes ─────────────────────────────────────────────
+
+/// In a non-interactive session (`--nvim-api`) a disk change to a dirty focused
+/// buffer cannot prompt: the buffer stays unchanged and a warning is pushed
+/// instead of raising `pending_disk_change`.
+#[test]
+fn non_interactive_checktime_warns_instead_of_prompting_for_a_dirty_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nonint_disk_change.txt");
+    std::fs::write(&path, "disk one\n").unwrap();
+    let mut app = App::new_non_interactive(Some(path.clone())).unwrap();
+    assert!(app.non_interactive, "precondition: non-interactive app");
+    seed_buffer(&mut app, "buffer edit\n");
+    edit_focused(&mut app);
+
+    write_and_wait(&path, "disk changed\n");
+    let outcome = app.dispatch_ex_from("checktime", Origin::Rpc);
+
+    assert_eq!(outcome.error, None, "a warning is not an error");
+    assert!(
+        app.pending_disk_change.is_none(),
+        "a non-interactive session must not queue an unanswerable prompt"
+    );
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        "buffer edit\n",
+        "the buffer must be left unchanged"
+    );
+    assert_eq!(app.active().disk_state, DiskState::ChangedOnDisk);
+    assert!(
+        outcome.messages.iter().any(|m| {
+            m.severity == hjkl_holler::Severity::Warn
+                && m.text.contains("changed on disk")
+                && m.text.contains("use :e! to reload")
+        }),
+        "a warning must name the non-interactive disk change; got {:?}",
+        outcome.messages
+    );
+}
+
+/// The fs-watch path shares `checktime_slot`, so a non-interactive session
+/// warns there too instead of raising the unanswerable prompt.
+#[test]
+fn non_interactive_fs_event_warns_instead_of_prompting_for_a_dirty_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nonint_fs_change.txt");
+    std::fs::write(&path, "disk one\n").unwrap();
+    let mut app = App::new_non_interactive(Some(path.clone())).unwrap();
+    seed_buffer(&mut app, "buffer edit\n");
+    edit_focused(&mut app);
+
+    write_and_wait(&path, "disk changed\n");
+    let needs_repaint = app.apply_fs_events(vec![hjkl_fs_watch::FsEvent::Modified(path.clone())]);
+
+    assert!(!needs_repaint, "no prompt was raised, so no repaint is due");
+    assert!(
+        app.pending_disk_change.is_none(),
+        "a non-interactive session must not queue an unanswerable prompt"
+    );
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        "buffer edit\n",
+        "the buffer must be left unchanged"
+    );
+    assert_eq!(app.active().disk_state, DiskState::ChangedOnDisk);
+    assert!(
+        app.bus.history().any(|h| {
+            h.severity == hjkl_holler::Severity::Warn
+                && h.body.contains("changed on disk")
+                && h.body.contains("use :e! to reload")
+        }),
+        "a warning must name the non-interactive disk change; got {:?}",
+        app.bus
+            .history()
+            .map(|h| (h.severity, h.body.as_str()))
+            .collect::<Vec<_>>()
+    );
+}

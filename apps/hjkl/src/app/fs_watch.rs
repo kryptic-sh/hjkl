@@ -262,7 +262,7 @@ impl App {
             self.settle();
         }
         if !messages.is_empty() {
-            self.bus.info(messages.join(" | "));
+            self.bus.warn(messages.join(" | "));
         }
         reloaded || (!had_prompt && self.pending_disk_change.is_some())
     }
