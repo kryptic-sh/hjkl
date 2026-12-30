@@ -36,6 +36,13 @@ patch bumps.
   can open and answer prompts (including `:s///c`), `:noremap` suppresses only
   user mappings, and macro recording keeps the typed mapping key rather than its
   expansion. A mapping-origin key cannot quit via Ctrl-C or dismiss an overlay.
+- RPC key input (`nvim_input`, `nvim_feedkeys`, `hjkl_input`) goes through the
+  same key route as typed keys, as the RPC origin: `nvim_input(":w\r")` (or
+  `\n`) opens the command line and writes the file, mappings expand, and keys
+  the route does not consume fall through to the editor. A command run directly
+  as the RPC origin that needs a prompt (`:s///c`) is refused and leaves the
+  buffer unchanged; a mapping's right-hand side still runs as a mapping and may
+  prompt.
 - Editing commands on a `nomodifiable` buffer or in the blame view now report
   `E21` instead of silently doing nothing or applying the change: `:s`, `:sort`,
   `:m`, `:d`, `:j`, `:>`, `:<`, `:retab`, `:comment`, `:uncomment`, `:put`,

@@ -1,7 +1,7 @@
 # One seam for every command
 
-**Status: in progress (2026-12-31): C1–C5, C6a–C6c, C7, C8a and C9 done; C8b–C8c
-remain.** Asked by the owner after a review found bugs that had one cause: each
+**Status: in progress (2026-12-31): C1–C5, C6a–C6c, C7, C8a–C8b and C9 done; C8c
+remains.** Asked by the owner after a review found bugs that had one cause: each
 place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
 
@@ -163,7 +163,11 @@ beside the one it introduces.
     `feed_builtin`, additive) so `:noremap` suppresses user mappings only. Done
     2026-12-31.
   - **C8b.** `nvim_input`, `nvim_feedkeys` and `hjkl_input` feed the same route
-    as `Origin::Rpc` (which stays non-prompting).
+    as `Origin::Rpc` (which stays non-prompting): `App::feed_rpc_keys` decodes
+    vim notation, normalises a raw CR/LF to Enter, falls through to the editor
+    on unbound keys and stops on exit. Done 2026-12-31; `:w\r` and `:w\n` run,
+    mappings expand, a direct prompt-needing command is refused while a
+    mapping's rhs may prompt (see `docs/backlog/mapping-replay-edges.md`).
   - **C8c.** Macro replay takes the route with its own origin and answers
     prompts; filter/search prompt policy; cmdline-window commit origin.
 - **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where
@@ -198,8 +202,7 @@ Read from the code unless marked; each gets a test in the slice named.
   `:set background=` parses the whole rest of the line as the value, so
   `:set background=light nu` errors (C9). Both pre-exist the command table and
   are pinned in `app/tests/ex/command_table.rs`.
-- `nnoremap <leader>w :w<CR>` types `w` in Normal mode (C8a);
-  `nvim_input(":w\r")` runs no command (C8b).
+- `nnoremap <leader>w :w<CR>` types `w` in Normal mode (C8a).
 - After `:lgrep`, `:lnext` moves through diagnostics and `:lprev` through the
   location list (C4).
 - `@:` after `gt` or an explorer open repeats that, not the last typed command

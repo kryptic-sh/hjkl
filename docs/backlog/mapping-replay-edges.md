@@ -17,6 +17,11 @@ C8a feeds a mapping's right-hand side key by key through `App::feed_key` with
   typed trigger key is never recorded; an rhs that stops and restarts one can
   have the new recording truncated to the entry length; an rhs that starts a
   recording (`qa`) records the remaining rhs keys.
+- A mapping triggered by an RPC key (`nvim_input("Q")` for
+  `nnoremap Q :s/a/b/c<CR>`) expands its rhs as `Origin::Mapping`, so it can
+  open a prompt and answer it with the rest of the rhs; a direct `Origin::Rpc`
+  command is refused. Decide whether an Rpc-triggered mapping should inherit
+  non-prompting.
 
 Fix each against an nvim probe when the area is next touched; tests belong with
 `apps/hjkl/src/app/tests/keymap/runtime_maps.rs` and

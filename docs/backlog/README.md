@@ -58,6 +58,7 @@ deletes its file and its line.
 - [`lopen` on an empty location list prints an info, not E776](lopen-empty-message.md)
 - [The needs gate refuses some commands vim allows](needs-over-refusals.md)
 - [A few keys still break a prompt's line and lose the rest](prompt-line-breaks.md)
+- [RPC key input misses some key-notation tags](rpc-input-key-notation.md)
 - [Quit, tab and command-line window: gaps against vim](quit-and-tab-gaps.md)
 - [`:q` with more than one slot closes the buffer instead of quitting](quit-closes-buffer-on-multi-slot.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
