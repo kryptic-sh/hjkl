@@ -179,24 +179,8 @@ fn err(stdout: &mut impl Write, msgid: u32, msg: &str) -> Result<()> {
 // ── App construction ──────────────────────────────────────────────────────────
 
 fn build_app(first_file: Option<PathBuf>) -> anyhow::Result<crate::app::App> {
-    use crate::app::STATUS_LINE_HEIGHT;
-    // View-pane height = total terminal height minus the 1-row status line.
-    const HEADLESS_W: u16 = 80;
-    const HEADLESS_TERMINAL_H: u16 = 24;
-    let buf_h = HEADLESS_TERMINAL_H.saturating_sub(STATUS_LINE_HEIGHT);
-
     let mut app = crate::app::App::new_non_interactive(first_file)?;
-    {
-        // Set the initial window editor's viewport (created by App::new's
-        // reconcile_window_editors() call above). `make_view_editor` (#151
-        // Stage 2b) seeds every LATER window from the focused window's
-        // current dims rather than the real terminal size — there is none
-        // in headless mode — so setting it here once is enough to propagate
-        // to every subsequent split.
-        let vp = app.active_editor_mut().host_mut().viewport_mut();
-        vp.width = HEADLESS_W;
-        vp.height = buf_h;
-    }
+    crate::non_tty::seed_viewport(&mut app);
     Ok(app)
 }
 

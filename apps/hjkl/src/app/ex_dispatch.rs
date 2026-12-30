@@ -152,6 +152,14 @@ impl crate::set_tokens::SetHost for App {
     }
 
     fn set_explorer_open(&mut self, token: &str) -> bool {
+        // A non-interactive App (headless, RPC) has no explorer window to open
+        // or query: consume the token family as a no-op rather than building
+        // a dock nobody can see.
+        if self.non_interactive
+            && (token == "explorer.open?" || token.starts_with("explorer.open="))
+        {
+            return true;
+        }
         match token {
             // The left dock is host state (it lives outside every tab's
             // `LayoutTree`), so there is no engine `Settings` field for

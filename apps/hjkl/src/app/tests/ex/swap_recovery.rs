@@ -992,3 +992,71 @@ fn active_swap_pending_true_for_dirty_scratch_buffer() {
         "dirty non-empty scratch buffer must arm the idle swap writer"
     );
 }
+
+/// `-n` (`disable_swapfiles`) stops writing swaps but keeps the recovery
+/// check: a live-PID swap still refuses with E325 and opens read-only, as
+/// vim does. The script App (`--headless`) reads no swap at all.
+#[test]
+#[cfg(unix)]
+fn disable_swapfiles_keeps_recovery_while_script_skips_it() {
+    let td = tempfile::tempdir().unwrap();
+    let file_path = td.path().join("n_flag_recovery.txt");
+    std::fs::write(&file_path, "on disk\n").unwrap();
+    let canonical = std::fs::canonicalize(&file_path).unwrap();
+    let file_mtime_ms = std::fs::metadata(&file_path)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+
+    let swap_path = td.path().join("n_flag_recovery.swp");
+    let header = hjkl_app::swap::SwapHeader {
+        magic: hjkl_app::swap::SwapHeader::MAGIC,
+        version: hjkl_app::swap::SwapHeader::VERSION,
+        canonical_path: canonical.to_string_lossy().into_owned(),
+        file_mtime_unix_ms: file_mtime_ms,
+        write_time_unix_ms: file_mtime_ms + 10_000,
+        cursor: (0, 0),
+        writer_pid: 1, // pid 1 = init/launchd: alive and not us → live lock
+    };
+    hjkl_app::swap::write_swap(&swap_path, &header, &ropey::Rope::from_str("owned")).unwrap();
+
+    // FULL App with `-n`: the check still runs, so the live lock makes the
+    // buffer read-only with E325.
+    let mut app = App::new(Some(file_path.clone()), false, None, None).unwrap();
+    app.pending_recovery = None;
+    app.disable_swapfiles();
+    app.active_mut().set_test_swap_path(Some(swap_path.clone()));
+    let idx = app.focused_slot_idx();
+    assert!(!app.check_recovery_on_open(idx));
+    assert!(
+        app.active_editor().is_readonly(),
+        "-n must still open a live-locked file read-only (E325)"
+    );
+    let msgs: Vec<String> = app.bus.history().map(|h| h.body.clone()).collect();
+    assert!(
+        msgs.iter().any(|m| m.contains("E325")),
+        "-n must still report E325; got: {msgs:?}"
+    );
+
+    // Script App: the same swap is never read — not read-only, no E325.
+    let mut script = App::new_script(Some(file_path)).unwrap();
+    script.pending_recovery = None;
+    script.active_mut().set_test_swap_path(Some(swap_path));
+    let idx = script.focused_slot_idx();
+    assert!(
+        !script.check_recovery_on_open(idx),
+        "script App must not enter recovery"
+    );
+    assert!(
+        !script.active_editor().is_readonly(),
+        "script App must not take the live-lock read-only path"
+    );
+    let msgs: Vec<String> = script.bus.history().map(|h| h.body.clone()).collect();
+    assert!(
+        !msgs.iter().any(|m| m.contains("E325")),
+        "script App must report no E325; got: {msgs:?}"
+    );
+}

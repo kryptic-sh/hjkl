@@ -46,6 +46,7 @@ use hjkl_app::git_worker::{
 };
 use std::collections::HashSet;
 
+mod banks;
 mod buffer_ops;
 pub mod chord_routing;
 mod command_table;
@@ -534,9 +535,17 @@ pub struct App {
     /// by the explorer when opening a file under the cursor — the buffer visibly
     /// changes, so the toast is just noise.
     pub(crate) suppress_open_notice: bool,
-    /// `true` in non-interactive RPC modes (`--nvim-api`) where no user can
-    /// answer a crash-recovery prompt interactively.
+    /// `true` in non-interactive App modes (`--headless`, `--nvim-api`) where
+    /// no user can answer a crash-recovery prompt or a prompt at all.
     pub(crate) non_interactive: bool,
+    /// Whether this App reads and writes cross-session state (the cursor
+    /// store and undofiles). Off for `--headless` script Apps, which must
+    /// leave the user's XDG state untouched.
+    pub(crate) persist_state: bool,
+    /// Whether opening a slot reads its swap for recovery / live-PID locking.
+    /// Off only for `--headless`; `-n` (`disable_swapfiles`) stops writing
+    /// swaps but keeps this on, as vim does.
+    pub(crate) swap_recovery: bool,
     /// Whether the which-key feature is enabled (from config).
     pub which_key_enabled: bool,
     /// Idle delay before the which-key popup appears (from config).
@@ -908,6 +917,39 @@ fn is_path_writable(path: &std::path::Path) -> bool {
     }
 }
 
+/// Session-level switches a non-interactive [`App`] can run without: swap
+/// files and cross-session cursor/undo state. The TUI and `--nvim-api` keep
+/// both on ([`AppSession::FULL`]); `--headless` script Apps turn both off
+/// ([`AppSession::SCRIPT`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppSession {
+    /// The App may own and write swap files.
+    pub swapfiles: bool,
+    /// Opening a slot reads a swap for crash recovery and live-PID locking.
+    /// Independent of [`Self::swapfiles`]: vim's `-n` stops writing swaps but
+    /// still reads them; `--headless` reads none.
+    pub swap_recovery: bool,
+    /// Loads restore and saves persist the cross-session cursor store and
+    /// undofiles.
+    pub persist_state: bool,
+}
+
+impl AppSession {
+    /// Everything on: the TUI and `--nvim-api`.
+    pub const FULL: Self = Self {
+        swapfiles: true,
+        swap_recovery: true,
+        persist_state: true,
+    };
+    /// Swap files, swap recovery and cross-session state all off:
+    /// `--headless`.
+    pub const SCRIPT: Self = Self {
+        swapfiles: false,
+        swap_recovery: false,
+        persist_state: false,
+    };
+}
+
 /// `live_modeline` is the running session's `('modeline', 'modelines')` pair,
 /// or `None` to take them from `config`.
 ///
@@ -923,6 +965,7 @@ pub fn build_slot(
     config: &hjkl_app::config::Config,
     live_modeline: Option<(bool, u32)>,
     swap_root: &hjkl_app::swap::SwapRoot,
+    session: AppSession,
 ) -> Result<BufferSlot, String> {
     let mut buffer = View::new();
     let mut is_new_file = false;
@@ -1029,7 +1072,14 @@ pub fn build_slot(
     // errors here — the write path handles errors per-write). `swap_root`
     // names the directory: production passes the app's `SwapRoot::Xdg`, tests
     // inject an explicit one so no swap file lands under the real XDG cache.
-    let swap = if let Some(ref p) = path {
+    // With both writing (`swapfiles`) and recovery reads (`swap_recovery`)
+    // off — `--headless` — skip the path computation entirely: resolving it
+    // creates the swap directory. `-n` keeps recovery on, so its slots still
+    // resolve the path to read a swap, while arming and writing stay gated by
+    // `swapfile_enabled`.
+    let swap = if (session.swapfiles || session.swap_recovery)
+        && let Some(ref p) = path
+    {
         let canonical = swap_owner::canonical_swap_target(p);
         match hjkl_app::swap::swap_path_in(swap_root, &canonical) {
             Ok(swap_path) => types::SwapState {
@@ -1053,7 +1103,8 @@ pub fn build_slot(
     // store survives external change by clamping. Skip new (nonexistent) files.
     // Seeding the cursor onto this slot's `View` here means the first window
     // editor built for the slot inherits it (see `App::make_view_editor`).
-    if config.editor.restore_cursor
+    if session.persist_state
+        && config.editor.restore_cursor
         && let Some(ref p) = path
         && !is_new_file
     {
@@ -1080,7 +1131,8 @@ pub fn build_slot(
     // `current` node materializes to the loaded content. Any mismatch (external
     // change), corruption, version drift, or missing file ⇒ leave the fresh
     // single-node tree, never block or error. Skip new (nonexistent) files.
-    if config.editor.undofile
+    if session.persist_state
+        && config.editor.undofile
         && let Some(ref p) = path
         && !is_new_file
     {
@@ -2319,13 +2371,39 @@ impl App {
         goto_line: Option<usize>,
         search_pattern: Option<String>,
     ) -> Result<Self> {
-        Self::new_inner(filename, readonly, goto_line, search_pattern, false)
+        Self::new_inner(
+            filename,
+            readonly,
+            goto_line,
+            search_pattern,
+            false,
+            AppSession::FULL,
+        )
     }
 
     /// Build an [`App`] in non-interactive mode (e.g. `--nvim-api`), where no
     /// interactive crash-recovery prompt can be answered.
     pub fn new_non_interactive(filename: Option<PathBuf>) -> Result<Self> {
-        Self::new_inner(filename, false, None, None, true)
+        Self::new_inner(filename, false, None, None, true, AppSession::FULL)
+    }
+
+    /// Build the non-interactive [`App`] for `--headless` script mode: no
+    /// swap files are read or written (no recovery check on any open, no swap
+    /// directory resolved) and cross-session cursor/undo state is neither
+    /// read nor written. `--headless` runs one of these per file.
+    pub(crate) fn new_script(filename: Option<PathBuf>) -> Result<Self> {
+        Self::new_inner(filename, false, None, None, true, AppSession::SCRIPT)
+    }
+
+    /// The session switches a slot built now should use: the App's own swap
+    /// switch (which `-n` / `disable_swapfiles` can turn off), its
+    /// persisted-state switch and its swap-recovery switch.
+    fn session(&self) -> AppSession {
+        AppSession {
+            swapfiles: self.swapfile_enabled,
+            swap_recovery: self.swap_recovery,
+            persist_state: self.persist_state,
+        }
     }
 
     fn new_inner(
@@ -2334,6 +2412,7 @@ impl App {
         goto_line: Option<usize>,
         search_pattern: Option<String>,
         non_interactive: bool,
+        session: AppSession,
     ) -> Result<Self> {
         // Load the app theme up front and build the syntax layer with the
         // override theme — so apps/hjkl renders with the website palette
@@ -2370,6 +2449,7 @@ impl App {
             &bootstrap_config,
             None,
             &swap_root,
+            session,
         )
         .map_err(|s| anyhow::anyhow!(s))?;
 
@@ -2602,7 +2682,9 @@ impl App {
             nvim_bvars: std::collections::HashMap::new(),
             nvim_wvars: std::collections::HashMap::new(),
             last_frame_rect: None,
-            swapfile_enabled: true,
+            swapfile_enabled: session.swapfiles,
+            persist_state: session.persist_state,
+            swap_recovery: session.swap_recovery,
             buffer_words_cache: None,
         };
         // Build the per-window view editor for the initial window (#151 Phase D).
@@ -2655,7 +2737,7 @@ impl App {
         // a concurrent second open of the same file sees it (even on unmodified
         // buffers). Crashes/kills leave the swap behind for recovery; graceful
         // exits remove it via cleanup_swaps_on_exit.
-        if !no_file {
+        if session.swap_recovery && !no_file {
             let recovery = app.check_recovery_on_open(0);
             if !recovery {
                 app.arm_swap_on_open(0);
@@ -2684,6 +2766,14 @@ impl App {
     /// still updates `mouse_enabled` so the field remains the source of
     /// truth.
     pub fn set_mouse_capture(&mut self, on: bool) {
+        // A non-interactive App (`--headless`, `--nvim-api`) has no terminal on
+        // stdout to send capture sequences to — there stdout may even be a
+        // protocol pipe. Keep `mouse_enabled` as the source of truth and skip
+        // the terminal I/O.
+        if self.non_interactive {
+            self.mouse_enabled = on;
+            return;
+        }
         if self.mouse_enabled == on {
             self.bus.info(if on { "mouse" } else { "nomouse" });
             return;

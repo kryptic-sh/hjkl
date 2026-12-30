@@ -667,6 +667,12 @@ impl App {
     }
 
     fn check_recovery_on_open_inner(&mut self, slot_idx: usize, force: bool) -> RecoveryOutcome {
+        if !self.swap_recovery {
+            // Only a script App (`--headless`) skips swap recovery; `-n`
+            // leaves `swap_recovery` on and only stops writing swaps, so a
+            // live-locked file still opens read-only there.
+            return RecoveryOutcome::None;
+        }
         let Some(swap_path) = self.slots[slot_idx].swap.path().cloned() else {
             return RecoveryOutcome::None;
         };

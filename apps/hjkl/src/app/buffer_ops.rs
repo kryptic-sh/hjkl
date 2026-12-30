@@ -71,6 +71,9 @@ impl App {
     /// Best-effort: any I/O error is swallowed, never surfaced. Debounced by
     /// call site — only fires on `:w`, buffer close, and editor exit.
     pub(crate) fn persist_slot_cursor(&mut self, idx: usize) {
+        if !self.persist_state {
+            return;
+        }
         if !self.config.editor.restore_cursor {
             return;
         }
@@ -96,6 +99,9 @@ impl App {
     /// Best-effort: any I/O or serialization error is swallowed, never surfaced
     /// — a failed undofile write must never fail the save.
     pub(crate) fn persist_slot_undofile(&mut self, idx: usize) {
+        if !self.persist_state {
+            return;
+        }
         if !self.config.editor.undofile {
             return;
         }
@@ -148,6 +154,9 @@ impl App {
     /// concurrently-exiting instance wrote in between — and because this path
     /// rewrites the whole index, it would discard them wholesale.
     pub(crate) fn persist_all_cursors(&mut self) {
+        if !self.persist_state {
+            return;
+        }
         if !self.config.editor.restore_cursor {
             return;
         }
@@ -527,6 +536,7 @@ impl App {
         // Carry the session's live modeline settings into the new slot — see
         // `build_slot`'s doc for why they cannot come from the config alone.
         let live_modeline = self.live_modeline_settings();
+        let session = self.session();
         let slot = super::build_slot(
             &mut self.syntax,
             buffer_id,
@@ -534,6 +544,7 @@ impl App {
             &self.config,
             live_modeline,
             &self.swap_root,
+            session,
         )?;
         self.slots.push(slot);
         let idx = self.slots.len() - 1;

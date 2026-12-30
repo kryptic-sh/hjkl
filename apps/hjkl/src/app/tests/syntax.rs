@@ -126,6 +126,7 @@ fn slot_with_file(content: &str, name: &str, modeline: bool) -> BufferSlot {
         &hjkl_app::config::Config::default(),
         Some((modeline, 5)),
         &hjkl_app::swap::SwapRoot::Xdg,
+        super::super::AppSession::FULL,
     )
     .expect("build_slot must succeed for a readable temp file")
 }

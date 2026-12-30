@@ -18,6 +18,7 @@ mod host;
 mod keymap_actions;
 mod keymap_translate;
 pub(crate) mod menu;
+mod non_tty;
 mod nvim_api;
 mod picker;
 mod picker_action;
