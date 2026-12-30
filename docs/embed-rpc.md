@@ -48,8 +48,13 @@ enforce the E45, E13, E32 and E37 guards, `:x` writes only when dirty, `:e`
 opens a second buffer (`:bprevious` returns), `:bd` on the last buffer leaves an
 empty `[No Name]` and keeps the session, and `:s///c` is refused because an RPC
 caller cannot answer a prompt. Error responses carry the App's message text
-(`E: …`, `E492: …`, `E484: …`). `hjkl_input` still feeds decoded keys straight
-to the engine editor, so mappings and prompts do not go through it yet.
+(`E: …`, `E492: …`, `E484: …`). `hjkl_input` feeds its keys through the same key
+route typed keys take, as `Origin::Rpc`: mappings expand, `:` opens the command
+line and runs it (so `hjkl_input(":w\r")` writes), and a key the route does not
+consume falls through to the editor. A command run directly as `Origin::Rpc`
+that needs a prompt (`:s///c`) is refused and leaves the buffer unchanged,
+because the `Rpc` origin cannot prompt; a mapping's rhs runs as
+`Origin::Mapping`, which may prompt and answer it with the rest of its rhs.
 
 ## `--nvim-api` conventions
 
@@ -75,3 +80,10 @@ Where the methods differ from nvim's:
 - `nvim_create_buf` ignores `listed` and `scratch`.
 - `nvim_set_keymap` honours only `noremap`. An unknown mode string falls back to
   `map` / `noremap`.
+- `nvim_input` and `nvim_feedkeys` feed vim-notation keys through the same key
+  route typed keys take, as `Origin::Rpc`: mappings expand and `:` opens the
+  command line and runs its line. `nvim_feedkeys`'s `mode` and `escape_ks` are
+  ignored (mappings expand regardless of the mode's remap flag). A command run
+  directly as `Origin::Rpc` that needs a prompt (`:s///c`) is refused and leaves
+  the buffer unchanged; a mapping's rhs runs as `Origin::Mapping`, which may
+  prompt and answer it with the rest of its rhs.
