@@ -436,6 +436,103 @@ fn ambiguous_predicate_false_complete_arm_falls_through_to_pending() {
     );
 }
 
+// ── User chords vs built-in bindings ─────────────────────────────────────────
+
+/// A user chord shadows a built-in binding on the same chord in `feed`.
+#[test]
+fn user_chord_shadows_builtin_in_feed() {
+    let mut km: Keymap<&str, TestMode> = Keymap::new(' ');
+    km.add(Mode::Normal, "x", "builtin_x", "builtin").unwrap();
+    let chord = Chord::parse("x", ' ').unwrap();
+    km.add_user_chord(
+        Mode::Normal,
+        chord,
+        hjkl_keymap::Binding {
+            action: "user_x",
+            desc: "user".into(),
+            recursive: true,
+            condition: None,
+        },
+    );
+
+    let r = km.feed(Mode::Normal, char_ev('x'), Instant::now());
+    assert!(
+        matches!(r, KeyResolve::Match(ref b) if b.action == "user_x"),
+        "a user chord must win over a built-in binding, got {r:?}"
+    );
+}
+
+/// `feed_builtin` ignores user mappings: a shadowed built-in still fires and
+/// a user-only chord is unbound, while a built-in prefix still resolves.
+#[test]
+fn feed_builtin_ignores_user_mappings() {
+    let mut km: Keymap<&str, TestMode> = Keymap::new(' ');
+    km.add(Mode::Normal, ":", "builtin_colon", "colon").unwrap();
+    km.add(Mode::Normal, "gd", "builtin_gd", "goto def")
+        .unwrap();
+    for (chord_text, action) in [(":", "user_colon"), ("a", "user_a"), ("g", "user_g")] {
+        let chord = Chord::parse(chord_text, ' ').unwrap();
+        km.add_user_chord(
+            Mode::Normal,
+            chord,
+            hjkl_keymap::Binding {
+                action,
+                desc: "user".into(),
+                recursive: true,
+                condition: None,
+            },
+        );
+    }
+    let now = Instant::now();
+
+    let r = km.feed_builtin(Mode::Normal, char_ev(':'), now);
+    assert!(
+        matches!(r, KeyResolve::Match(ref b) if b.action == "builtin_colon"),
+        "the built-in `:` must fire, got {r:?}"
+    );
+
+    let r = km.feed_builtin(Mode::Normal, char_ev('a'), now);
+    assert!(
+        matches!(r, KeyResolve::Unbound(ref keys) if keys == &[char_ev('a')]),
+        "a user-only chord must be unbound, got {r:?}"
+    );
+
+    let r = km.feed_builtin(Mode::Normal, char_ev('g'), now);
+    assert!(
+        matches!(r, KeyResolve::Pending),
+        "the built-in `gd` prefix must stay pending, got {r:?}"
+    );
+    let r = km.feed_builtin(Mode::Normal, char_ev('d'), now);
+    assert!(
+        matches!(r, KeyResolve::Match(ref b) if b.action == "builtin_gd"),
+        "`gd` must fire in built-in-only feed, got {r:?}"
+    );
+}
+
+/// Removing a user chord unbinds it in `feed`.
+#[test]
+fn removing_a_user_chord_unbinds_it() {
+    let mut km: Keymap<&str, TestMode> = Keymap::new(' ');
+    let chord = Chord::parse("x", ' ').unwrap();
+    km.add_user_chord(
+        Mode::Normal,
+        chord,
+        hjkl_keymap::Binding {
+            action: "user_x",
+            desc: "user".into(),
+            recursive: false,
+            condition: None,
+        },
+    );
+
+    assert!(km.remove(Mode::Normal, "x").unwrap());
+    let r = km.feed(Mode::Normal, char_ev('x'), Instant::now());
+    assert!(
+        matches!(r, KeyResolve::Unbound(_)),
+        "removing the user chord must unbind it, got {r:?}"
+    );
+}
+
 // ── Non-vim mode discriminators (issue #1) ───────────────────────────────────
 
 #[test]

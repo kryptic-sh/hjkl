@@ -67,7 +67,11 @@ struct ModeState {
 /// separate tries. Call [`Keymap::feed`] once per key event; it manages an
 /// internal per-mode buffer and returns a [`KeyResolve`] indicating what happened.
 pub struct Keymap<A, M: Mode> {
+    /// Built-in bindings (`add`, `add_if`, `add_chord`).
     trees: HashMap<M, TrieNode<A>>,
+    /// User mappings (`add_user_chord`), resolved ahead of `trees` by
+    /// [`Keymap::feed`] and ignored by [`Keymap::feed_builtin`].
+    user_trees: HashMap<M, TrieNode<A>>,
     leader: char,
     timeout: Duration,
     /// Per-mode chord accumulation state.
@@ -79,6 +83,7 @@ impl<A: Clone, M: Mode> Keymap<A, M> {
     pub fn new(leader: char) -> Self {
         Self {
             trees: HashMap::new(),
+            user_trees: HashMap::new(),
             leader,
             timeout: Duration::from_millis(500),
             state: HashMap::new(),
@@ -186,6 +191,9 @@ impl<A: Clone, M: Mode> Keymap<A, M> {
     }
 
     /// Register a pre-parsed chord + binding.
+    ///
+    /// This adds a built-in binding: [`Keymap::feed_builtin`] still resolves
+    /// it. Use [`Keymap::add_user_chord`] for a user mapping.
     pub fn add_chord(&mut self, mode: M, chord: Chord, binding: Binding<A>) {
         self.trees
             .entry(mode)
@@ -193,32 +201,58 @@ impl<A: Clone, M: Mode> Keymap<A, M> {
             .insert(&chord.0, binding);
     }
 
+    /// Register a user mapping from a pre-parsed chord + binding.
+    ///
+    /// A user mapping resolves ahead of a built-in binding on the same chord
+    /// in [`Keymap::feed`], while [`Keymap::feed_builtin`] ignores every user
+    /// mapping and sees only the built-in bindings.
+    pub fn add_user_chord(&mut self, mode: M, chord: Chord, binding: Binding<A>) {
+        self.user_trees
+            .entry(mode)
+            .or_default()
+            .insert(&chord.0, binding);
+    }
+
     /// Remove the binding for `chord_str` in `mode`. Returns `Ok(true)` if
     /// something was actually removed.
+    ///
+    /// Both the user mapping (see [`Keymap::add_user_chord`]) and any
+    /// built-in binding on the same chord are removed, matching the single
+    /// trie the keymap had before user chords were kept apart.
     pub fn remove(&mut self, mode: M, chord_str: &str) -> Result<bool, KeymapError> {
         let chord = Chord::parse(chord_str, self.leader)?;
         if chord.is_empty() {
             return Err(KeymapError::EmptyChord);
         }
-        let removed = self
+        let removed_user = self
+            .user_trees
+            .get_mut(&mode)
+            .is_some_and(|t| t.remove(&chord.0));
+        let removed_builtin = self
             .trees
             .get_mut(&mode)
             .is_some_and(|t| t.remove(&chord.0));
-        Ok(removed)
+        Ok(removed_user || removed_builtin)
     }
 
     // ── Query API ─────────────────────────────────────────────────────────
 
     /// Return the direct-child terminal bindings reachable from `prefix` in
     /// `mode`. Used by which-key to list available completions.
+    ///
+    /// Includes user mappings, a user mapping taking precedence over a
+    /// built-in binding on the same chord.
     pub fn children(&self, mode: M, prefix: &Chord) -> Vec<(KeyEvent, Binding<A>)> {
-        let Some(tree) = self.trees.get(&mode) else {
-            return vec![];
-        };
-        tree.children_of(&prefix.0)
+        let mut entries: HashMap<KeyEvent, Binding<A>> = HashMap::new();
+        for tree in [self.trees.get(&mode), self.user_trees.get(&mode)]
             .into_iter()
-            .map(|(k, b)| (*k, b.clone()))
-            .collect()
+            .flatten()
+        {
+            for (k, b) in tree.children_of(&prefix.0) {
+                entries.insert(*k, b.clone());
+            }
+        }
+        entries.into_iter().collect()
     }
 
     /// Return **all** direct children reachable from `prefix` in `mode` —
@@ -227,35 +261,105 @@ impl<A: Clone, M: Mode> Keymap<A, M> {
     /// Terminal entries carry `Some(Binding)`; prefix-only entries carry `None`.
     /// Callers (e.g. which-key) should render prefix-only entries with a
     /// synthetic description such as `"…"`.
+    ///
+    /// Includes user mappings, a user mapping taking precedence over a
+    /// built-in binding on the same chord.
     pub fn children_all(&self, mode: M, prefix: &Chord) -> Vec<(KeyEvent, Option<Binding<A>>)> {
-        let Some(tree) = self.trees.get(&mode) else {
-            return vec![];
-        };
-        tree.all_children_of(&prefix.0)
+        let mut entries: HashMap<KeyEvent, Option<Binding<A>>> = HashMap::new();
+        for tree in [self.trees.get(&mode), self.user_trees.get(&mode)]
             .into_iter()
-            .map(|(k, b)| (*k, b.cloned()))
-            .collect()
+            .flatten()
+        {
+            for (k, b) in tree.all_children_of(&prefix.0) {
+                entries.insert(*k, b.cloned());
+            }
+        }
+        entries.into_iter().collect()
+    }
+
+    /// Whether `mode` has any binding, built-in or user.
+    fn has_bindings(&self, mode: M) -> bool {
+        self.trees.contains_key(&mode) || self.user_trees.contains_key(&mode)
+    }
+
+    /// Exact match in `mode`, preferring a user mapping over a built-in.
+    fn lookup(&self, mode: M, events: &[KeyEvent]) -> Option<&Binding<A>> {
+        self.user_trees
+            .get(&mode)
+            .and_then(|t| t.lookup(events))
+            .or_else(|| self.trees.get(&mode).and_then(|t| t.lookup(events)))
+    }
+
+    /// Whether `events` is a proper prefix of a binding in either tree.
+    fn has_longer_prefix(&self, mode: M, events: &[KeyEvent]) -> bool {
+        self.user_trees
+            .get(&mode)
+            .is_some_and(|t| t.has_prefix(events))
+            || self.trees.get(&mode).is_some_and(|t| t.has_prefix(events))
+    }
+
+    /// Exact match in `mode` against built-in bindings only.
+    fn lookup_builtin(&self, mode: M, events: &[KeyEvent]) -> Option<&Binding<A>> {
+        self.trees.get(&mode).and_then(|t| t.lookup(events))
+    }
+
+    /// Whether `events` is a proper prefix of a built-in binding.
+    fn has_longer_builtin_prefix(&self, mode: M, events: &[KeyEvent]) -> bool {
+        self.trees.get(&mode).is_some_and(|t| t.has_prefix(events))
     }
 
     // ── Stateful feed ─────────────────────────────────────────────────────
 
     /// Feed a single key event for `mode` and return what happened.
     ///
+    /// A user mapping resolves ahead of a built-in on the same chord.
+    ///
     /// `now` is used to drive timeout logic — pass `Instant::now()` in
     /// production; use a fake `Instant` in tests if needed.
     pub fn feed(&mut self, mode: M, ev: KeyEvent, _now: Instant) -> KeyResolve<A> {
-        let state = self.state.entry(mode).or_default();
-        state.buffer.push(ev);
-        let buf = state.buffer.clone();
+        self.feed_with(mode, ev, false)
+    }
 
-        let Some(tree) = self.trees.get(&mode) else {
+    /// Feed a single key event for `mode` using only the built-in bindings,
+    /// ignoring every user mapping registered with [`Keymap::add_user_chord`].
+    ///
+    /// A non-recursive (`:noremap`) mapping replays its keys through this:
+    /// the rhs does not expand another user mapping, while built-in chords
+    /// (prompt entry, window commands, motions) still resolve.
+    pub fn feed_builtin(&mut self, mode: M, ev: KeyEvent, _now: Instant) -> KeyResolve<A> {
+        self.feed_with(mode, ev, true)
+    }
+
+    fn feed_with(&mut self, mode: M, ev: KeyEvent, builtin_only: bool) -> KeyResolve<A> {
+        {
+            let state = self.state.entry(mode).or_default();
+            state.buffer.push(ev);
+        }
+        let buf = self
+            .state
+            .get(&mode)
+            .map(|s| s.buffer.clone())
+            .unwrap_or_default();
+
+        let has_tree = if builtin_only {
+            self.trees.contains_key(&mode)
+        } else {
+            self.has_bindings(mode)
+        };
+        if !has_tree {
             // No bindings for this mode at all — unbound.
             let drained = std::mem::take(&mut self.state.entry(mode).or_default().buffer);
             return KeyResolve::Unbound(drained);
-        };
+        }
 
-        let exact = tree.lookup(&buf);
-        let has_longer = tree.has_prefix(&buf);
+        let (exact, has_longer) = if builtin_only {
+            (
+                self.lookup_builtin(mode, &buf),
+                self.has_longer_builtin_prefix(mode, &buf),
+            )
+        } else {
+            (self.lookup(mode, &buf), self.has_longer_prefix(mode, &buf))
+        };
 
         match (exact, has_longer) {
             (Some(_binding), true) => {
@@ -300,16 +404,16 @@ impl<A: Clone, M: Mode> Keymap<A, M> {
             _ => return KeyResolve::Unbound(vec![]),
         };
 
-        let Some(tree) = self.trees.get(&mode) else {
+        if !self.has_bindings(mode) {
             let drained = std::mem::take(&mut self.state.entry(mode).or_default().buffer);
             return KeyResolve::Unbound(drained);
-        };
+        }
 
-        if let Some(binding) = tree.lookup(&buf) {
+        if let Some(binding) = self.lookup(mode, &buf) {
             let binding = binding.clone();
             self.state.entry(mode).or_default().buffer.clear();
             KeyResolve::Match(binding)
-        } else if tree.has_prefix(&buf) {
+        } else if self.has_longer_prefix(mode, &buf) {
             // Pure-Pending: user is mid-chord. Keep the buffer alive.
             KeyResolve::Unbound(vec![])
         } else {

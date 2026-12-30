@@ -17,7 +17,7 @@ pub enum Origin {
     /// A key action, menu, picker, explorer or `@:` replay running the action
     /// directly.
     Internal,
-    /// A key mapping replayed its keys through the recursive replay path.
+    /// A key mapping replaying its keys (`:map` or `:noremap`).
     Mapping,
     /// An `nvim_*` RPC method.
     Rpc,
@@ -33,11 +33,12 @@ impl Origin {
 
     /// Whether a command run with this origin may open a prompt.
     ///
-    /// Only a typed command can: a prompt its origin cannot answer would
-    /// hang the session, so a command that needs one refuses with an error
-    /// and leaves the buffer unchanged. `Mapping` cannot prompt until
-    /// mappings take the typed-key route.
+    /// A typed command may, and so may a mapping: a mapping's remaining rhs
+    /// keys are fed through the same key route as typed keys, so they answer
+    /// the prompt it opened. `Script`, `Internal` and `Rpc` cannot answer a
+    /// prompt, so a command that needs one refuses with an error and leaves
+    /// the buffer unchanged.
     pub fn can_prompt(self) -> bool {
-        matches!(self, Self::Typed)
+        matches!(self, Self::Typed | Self::Mapping)
     }
 }

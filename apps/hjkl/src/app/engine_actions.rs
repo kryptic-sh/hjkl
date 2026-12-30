@@ -21,6 +21,7 @@
 use crate::keymap_actions::AppAction;
 use hjkl_vim::VimEditorExt;
 
+use super::event_loop::KeyOutcome;
 use super::{
     App,
     Origin,
@@ -530,73 +531,103 @@ impl App {
             }
 
             AppAction::Replay { keys, recursive } => {
+                // A mapping replays its rhs keys through the same key route a
+                // typed key takes ([`App::feed_key`]), as `Origin::Mapping`,
+                // so `:` / `/` / `?` open and answer their prompts and
+                // built-in keymap chords and engine fall-through work.
+                //
+                // Two guards against runaway recursion (recursive mappings):
+                //   - `steps` caps the keys fed per frame — catches horizontal
+                //     cycles (`:nmap a bbbbb…` etc).
+                //   - `replay_depth` caps re-entrant dispatch_action stack
+                //     depth — catches vertical cycles (`:nmap a a`) which
+                //     would otherwise stack-overflow.
+                const MAX_STEPS: usize = 1024;
+                // Vertical recursion depth cap. Sized to fit comfortably
+                // within macOS's 512 KB per-thread stack default (cargo
+                // nextest spawns tests on non-main threads): each frame
+                // of this arm carries a VecDeque, sub_replay Vec, and the
+                // recursive call into dispatch_action. 128 frames is far
+                // beyond any realistic nested-map depth and leaves plenty
+                // of stack headroom on all platforms.
+                const MAX_DEPTH: usize = 128;
                 if recursive {
-                    // Re-feed each key through the chord FSM. The queue is
-                    // processed FIFO so we use a VecDeque.
-                    //
-                    // Two guards against runaway recursion:
-                    //   - `steps` caps the queue iteration count per frame —
-                    //     catches horizontal cycles (`:nmap a bbbbb…` etc).
-                    //   - `replay_depth` caps re-entrant dispatch_action stack
-                    //     depth — catches vertical cycles (`:nmap a a`) which
-                    //     would otherwise stack-overflow.
-                    use std::collections::VecDeque;
-                    const MAX_STEPS: usize = 1024;
-                    // Vertical recursion depth cap. Sized to fit comfortably
-                    // within macOS's 512 KB per-thread stack default (cargo
-                    // nextest spawns tests on non-main threads): each frame
-                    // of this arm carries a VecDeque, sub_replay Vec, and the
-                    // recursive call into dispatch_action. 128 frames is far
-                    // beyond any realistic nested-map depth and leaves plenty
-                    // of stack headroom on all platforms.
-                    const MAX_DEPTH: usize = 128;
                     if self.replay_depth >= MAX_DEPTH {
                         self.bus.error("E223: recursive mapping (depth limit)");
                         return;
                     }
                     self.replay_depth += 1;
-                    let mut queue: VecDeque<hjkl_keymap::KeyEvent> = keys.into();
-                    let mut steps = 0usize;
-                    while let Some(ev) = queue.pop_front() {
+                }
+                // A non-recursive (`:noremap`) mapping must not expand a user
+                // mapping, while built-in bindings still resolve.
+                let prev_suppress = self.suppress_user_maps;
+                if !recursive {
+                    self.suppress_user_maps = true;
+                }
+                // A recording in progress holds the typed keys, not the rhs
+                // expansion a mapping feeds: restore what was recorded after
+                // every key. Keep the window the snapshot came from, so a rhs
+                // that focuses another window or slot is left alone.
+                let recording_snapshot = if self.active_editor().is_recording_macro()
+                    && !self.active_editor().is_replaying_macro()
+                {
+                    Some((
+                        self.focused_window(),
+                        self.active_editor().recording_keys_len(),
+                    ))
+                } else {
+                    None
+                };
+                let mut steps = 0usize;
+                for ev in keys {
+                    if recursive {
                         steps += 1;
                         if steps > MAX_STEPS {
                             self.bus.error("E223: recursive mapping (1024-step limit)");
                             break;
                         }
-                        let mode = super::current_km_mode(self);
-                        let Some(mode) = mode else {
-                            continue;
-                        };
-                        let mut sub_replay = Vec::new();
-                        // This arm is a mapping replay (`replay_depth` was
-                        // incremented above), so every replayed key is a
-                        // Mapping.
-                        let consumed = self.dispatch_keymap_in_mode(
-                            ev,
-                            1,
-                            &mut sub_replay,
-                            mode,
-                            Origin::Mapping,
-                        );
-                        if !consumed && sub_replay.len() <= 1 {
-                            self.replay_km_events_to_engine(&sub_replay);
-                        }
-                        // A mapping that asked the app to exit ends the replay.
-                        if self.exit_requested {
-                            break;
-                        }
                     }
+                    let key = hjkl_keymap_tui::to_ttyr(&ev);
+                    let outcome = self.feed_key(key.clone(), Origin::Mapping);
+                    if let KeyOutcome::FallThrough = outcome {
+                        self.dispatch_fallthrough_key(key);
+                    }
+                    if let Some(snapshot) = recording_snapshot {
+                        self.truncate_recording(snapshot);
+                    }
+                    // A mapping that asked the app to exit ends the replay.
+                    if self.exit_requested {
+                        break;
+                    }
+                }
+                if let Some(snapshot) = recording_snapshot {
+                    self.truncate_recording(snapshot);
+                }
+                if recursive {
                     self.replay_depth -= 1;
                 } else {
-                    // Non-recursive: bypass the trie and go straight to the engine.
-                    for ev in keys {
-                        self.replay_km_events_to_engine(std::slice::from_ref(&ev));
-                    }
+                    self.suppress_user_maps = prev_suppress;
                 }
             }
 
             // Any non-engine action routed here is a logic error — ignore silently.
             _ => {}
+        }
+    }
+
+    /// Truncate the in-flight macro recording back to the snapshot's length,
+    /// undoing keys a mapping replay fed through the key route. The snapshot
+    /// is `(window id, length)`; the window whose editor owns the recording is
+    /// left alone when focus moves elsewhere.
+    fn truncate_recording(&mut self, snapshot: (super::window::WindowId, usize)) {
+        let (win_id, len) = snapshot;
+        if self.focused_window() != win_id {
+            return;
+        }
+        if self.active_editor().recording_keys_len() > len {
+            let mut keys = self.active_editor_mut().take_recording_keys();
+            keys.truncate(len);
+            self.active_editor_mut().set_recording_keys(keys);
         }
     }
 }

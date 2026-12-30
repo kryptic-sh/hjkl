@@ -18,6 +18,7 @@ use super::{
     App,
     CmdLineKind,
     CmdLineWindow,
+    Origin,
     SearchDir,
 };
 use crate::completion::{
@@ -172,6 +173,7 @@ impl App {
         let mut field = TextFieldEditor::new(true);
         field.enter_insert_at_end();
         self.command_field = Some(field);
+        self.command_prompt_origin = self.key_route_origin;
         self.refresh_command_completion();
     }
 
@@ -191,6 +193,7 @@ impl App {
             field.handle_input(input);
         }
         self.command_field = Some(field);
+        self.command_prompt_origin = self.key_route_origin;
         self.refresh_command_completion();
     }
 
@@ -600,6 +603,7 @@ impl App {
                 let (_, col) = field.cursor();
                 self.completion = None;
                 self.command_completion_range = None;
+                self.command_prompt_origin = Origin::Typed;
                 self.restore_previewed_theme();
                 self.prompt_history_index = None;
                 self.prompt_user_input = None;
@@ -633,6 +637,7 @@ impl App {
             //   Normal + text → close the prompt.
             if field.text().is_empty() {
                 self.command_field = None;
+                self.command_prompt_origin = Origin::Typed;
                 self.prompt_history_index = None;
                 self.prompt_user_input = None;
                 self.restore_previewed_theme();
@@ -640,6 +645,7 @@ impl App {
                 field.enter_normal();
             } else {
                 self.command_field = None;
+                self.command_prompt_origin = Origin::Typed;
                 self.prompt_history_index = None;
                 self.prompt_user_input = None;
                 self.restore_previewed_theme();
@@ -677,6 +683,7 @@ impl App {
                 return;
             }
             let text = field.text();
+            let origin = std::mem::replace(&mut self.command_prompt_origin, Origin::Typed);
             self.command_field = None;
             self.completion = None;
             self.command_completion_range = None;
@@ -686,7 +693,7 @@ impl App {
             // decides the theme. `:colorscheme dracula` re-applies dracula a
             // line later; anything else gets the scheme the user came in with.
             self.restore_previewed_theme();
-            self.dispatch_ex(text.trim());
+            self.dispatch_ex_from(text.trim(), origin);
             return;
         }
 
@@ -698,6 +705,7 @@ impl App {
                 .is_some_and(|f| f.text().is_empty())
         {
             self.command_field = None;
+            self.command_prompt_origin = Origin::Typed;
             self.completion = None;
             self.command_completion_range = None;
             self.prompt_history_index = None;

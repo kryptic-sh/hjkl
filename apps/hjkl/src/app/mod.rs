@@ -299,6 +299,16 @@ pub struct App {
     /// command. Backed by a vim-grammar [`TextFieldEditor`] so motions
     /// (h/l/w/b/dw/diw/...) work inside the prompt.
     pub command_field: Option<TextFieldEditor>,
+    /// Who opened the active `:` command field: [`Origin::Typed`] for a typed
+    /// `:`, [`Origin::Mapping`] for one a mapping's rhs opened. The line runs
+    /// with this origin on Enter, and the field resets it to `Typed` when it
+    /// closes.
+    pub(crate) command_prompt_origin: Origin,
+    /// Origin of the key [`Self::feed_key`] is routing right now. Prompt-opening
+    /// actions stamp it on the prompt they open, so the prompt runs its line as
+    /// the origin whose keys answer it (typed keys stay typed, a mapping stays
+    /// a mapping) even though a typed key's keymap action runs as `Internal`.
+    pub(crate) key_route_origin: Origin,
     /// Byte replace-range in the command field for the active `:` completion
     /// popup. Set whenever the popup is populated; cleared when the prompt
     /// closes or the popup is dismissed. The accept path uses this to know
@@ -560,6 +570,10 @@ pub struct App {
     /// stack overflow. The per-Replay-frame `steps` counter only catches
     /// horizontal cycles; this catches vertical (re-entrant) cycles too.
     pub(crate) replay_depth: usize,
+    /// `true` while a non-recursive (`:noremap`) mapping replays its keys:
+    /// the key route resolves only built-in keymap bindings and ignores user
+    /// mappings, so the rhs cannot expand another mapping.
+    pub(crate) suppress_user_maps: bool,
     /// Active `@{reg}` macro-replay work queue. `Some` only while the
     /// top-level `PlayMacro` commit arm is draining a replay; nested
     /// `@{reg}` inputs splice into this queue instead of recursing
@@ -2565,6 +2579,8 @@ impl App {
             bus: HollerBus::new(),
             info_popup: None,
             command_field: None,
+            command_prompt_origin: Origin::Typed,
+            key_route_origin: Origin::Typed,
             command_completion_range: None,
             theme_preview_restore: None,
             filter_field: None,
@@ -2624,6 +2640,7 @@ impl App {
             which_key_delay: std::time::Duration::from_millis(500),
             user_keymap_records: Vec::new(),
             replay_depth: 0,
+            suppress_user_maps: false,
             macro_replay: None,
             // Default to bundled config's value; main overrides via with_config
             // before mouse capture is enabled.
@@ -3277,15 +3294,6 @@ impl App {
         match self.last_ex_command.clone() {
             Some(cmd) => self.dispatch_ex_from(&cmd, Origin::Internal),
             None => Outcome::default(),
-        }
-    }
-
-    /// Replay a slice of `hjkl_keymap::KeyEvent`s straight to the engine,
-    /// converting each one to a ttyr `KeyEvent` via the shared translator.
-    pub(crate) fn replay_km_events_to_engine(&mut self, events: &[hjkl_keymap::KeyEvent]) {
-        for km_ev in events {
-            let ct_ev = crate::keymap_translate::to_ttyr(km_ev);
-            hjkl_vim_tui::handle_key(self.active_editor_mut(), &ct_ev);
         }
     }
 }

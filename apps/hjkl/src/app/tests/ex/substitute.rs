@@ -147,12 +147,7 @@ const CONFIRM_REFUSED: &str = "E: :s///c needs a prompt, which this caller canno
 #[test]
 fn substitute_confirm_from_an_origin_without_a_prompt_refuses() {
     for cmd in ["s/a/b/c", "%s/a/b/c", "s/a/b/gc"] {
-        for origin in [
-            Origin::Script,
-            Origin::Internal,
-            Origin::Rpc,
-            Origin::Mapping,
-        ] {
+        for origin in [Origin::Script, Origin::Internal, Origin::Rpc] {
             let mut app = App::new(None, false, None, None).unwrap();
             seed_buffer(&mut app, "a a");
             let outcome = app.dispatch_ex_from(cmd, origin);
@@ -192,6 +187,30 @@ fn typed_substitute_confirm_opens_the_prompt() {
         rope_to_lines_vec(&app.active_editor().buffer().rope()),
         vec!["a"],
         "the buffer changes only when the prompt is answered"
+    );
+}
+
+/// A mapping-origin `:s///c` opens the same confirm prompt: the mapping's
+/// remaining keys take the key route and can answer it.
+#[test]
+fn mapping_substitute_confirm_opens_the_prompt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a");
+    let outcome = app.dispatch_ex_from("s/a/b/c", Origin::Mapping);
+    assert_eq!(outcome.error, None);
+    assert!(
+        app.confirming_substitute.is_some(),
+        "a mapping :s///c must open the confirm prompt"
+    );
+    app.handle_confirm_substitute_key(key(KeyCode::Char('y')));
+    assert!(
+        app.confirming_substitute.is_none(),
+        "the answer replies to the prompt"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["b"],
+        "accepting the match applies the substitute"
     );
 }
 

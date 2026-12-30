@@ -1,6 +1,8 @@
 //! Runtime keymap, `:map` command handler, and key-sequence parsing tests.
 
 use super::super::*;
+use crate::app::event_loop::KeyOutcome;
+use hjkl_engine::Query;
 
 // ── Runtime map tests ──────────────────────────────────────────────────
 
@@ -445,4 +447,295 @@ fn parse_unknown_tag_errors() {
 
     let err = parse_key_sequence("<NoSuchKey>x", '\\');
     assert!(err.is_err(), "unknown tag must fail to parse");
+}
+
+// ── Mapping replay through the key route (C8a) ─────────────────────────────
+
+/// `:nnoremap <leader>w :w<CR>` and its recursive `:nmap` twin run the write
+/// through the command prompt: `:` opens the field, `w<CR>` is typed into it,
+/// the file is written, and no Normal-mode `w` motion runs.
+#[test]
+fn colon_w_mapping_writes_the_file_without_a_w_motion() {
+    for verb in ["nnoremap", "nmap"] {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("mapped_write.txt");
+        std::fs::write(&path, "old\n").unwrap();
+        let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+        seed_buffer(&mut app, "alpha beta\nsecond");
+        app.active_editor_mut().jump_cursor(0, 0);
+        app.sync_viewport_from_editor();
+        let leader = app.config.editor.leader;
+        app.dispatch_ex_from(&format!("{verb} <leader>w :w<CR>"), Origin::Internal);
+        assert_eq!(
+            app.user_keymap_records.len(),
+            1,
+            "precondition: the {verb} registered a user mapping"
+        );
+
+        macro_key_seq(&mut app, &[ck(leader), ck('w')]);
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "alpha beta\nsecond\n",
+            "{verb} mapping must write the buffer to disk"
+        );
+        assert_eq!(
+            app.active_editor().cursor(),
+            (0, 0),
+            "the rhs must not run a Normal-mode w motion"
+        );
+        assert!(
+            app.command_field.is_none(),
+            "the mapping's <CR> must close the command field"
+        );
+        assert_eq!(
+            app.last_ex_command, None,
+            "a mapping's ex command must not become the @: target"
+        );
+        assert!(
+            app.ex_history.is_empty(),
+            "a mapping's ex command must not enter the ex history"
+        );
+    }
+}
+
+/// A mapping's `:%s/a/b/c<CR>` opens the confirm prompt, and its remaining rhs
+/// key answers it; typed keys answer the prompt a mapping opened too.
+#[test]
+fn mapping_opens_the_substitute_confirm_prompt() {
+    // The rhs itself answers both matches.
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a\na");
+    app.dispatch_ex_from("nnoremap x :%s/a/b/c<CR>a", Origin::Internal);
+    macro_key_seq(&mut app, &[ck('x')]);
+    assert!(
+        app.confirming_substitute.is_none(),
+        "the rhs's trailing `a` must finish the confirm prompt"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["b", "b"],
+        "both accepted matches must be substituted"
+    );
+
+    // The mapping opens the prompt; typed keys answer it.
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a\na");
+    app.dispatch_ex_from("nnoremap x :%s/a/b/c<CR>", Origin::Internal);
+    macro_key_seq(&mut app, &[ck('x')]);
+    assert!(
+        app.confirming_substitute.is_some(),
+        "the mapping's :s///c must open the confirm prompt"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["a", "a"],
+        "nothing is applied until the prompt is answered"
+    );
+    macro_key_seq(&mut app, &[ck('y')]);
+    assert!(
+        app.confirming_substitute.is_some(),
+        "the first match is accepted and the second still waits"
+    );
+    macro_key_seq(&mut app, &[ck('y')]);
+    assert!(
+        app.confirming_substitute.is_none(),
+        "the second answer finishes the prompt"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["b", "b"],
+        "both accepted matches must be substituted"
+    );
+}
+
+/// A bare `:s/a/b/c<CR>` mapping leaves the confirm state set for the next key.
+#[test]
+fn mapping_sets_the_confirmation_state() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a");
+    app.dispatch_ex_from("nnoremap x :s/a/b/c<CR>", Origin::Internal);
+    macro_key_seq(&mut app, &[ck('x')]);
+    let cs = app
+        .confirming_substitute
+        .as_ref()
+        .expect("the mapping's :s///c must set the confirmation state");
+    assert_eq!(cs.matches.len(), 1);
+}
+
+/// A mapping whose command line holds `|` runs every command in it.
+#[test]
+fn mapping_command_with_bars_runs_every_command() {
+    let td = tempfile::tempdir().unwrap();
+    let path = td.path().join("mapped_bar.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    seed_buffer(&mut app, "written");
+    // `:nnoremap` itself splits on an unescaped `|`, so register the chord the
+    // way `mappings_dispatch` does, with the bar in the rhs keys.
+    let leader = app.config.editor.leader;
+    let lhs_km: Vec<hjkl_keymap::KeyEvent> = crate::app::keymap::parse_key_sequence("x", leader)
+        .unwrap()
+        .into_iter()
+        .map(crate::app::keymap::input_to_km_event)
+        .collect();
+    let rhs_km: Vec<hjkl_keymap::KeyEvent> =
+        crate::app::keymap::parse_key_sequence(":w | q<CR>", leader)
+            .unwrap()
+            .into_iter()
+            .map(crate::app::keymap::input_to_km_event)
+            .collect();
+    let chord =
+        hjkl_keymap::Chord::parse(&hjkl_keymap::Chord(lhs_km).to_notation(leader), leader).unwrap();
+    app.app_keymap.add_user_chord(
+        hjkl_vim::Mode::Normal,
+        chord,
+        hjkl_keymap::Binding {
+            action: crate::keymap_actions::AppAction::Replay {
+                keys: rhs_km,
+                recursive: false,
+            },
+            desc: "bar commands".into(),
+            recursive: false,
+            condition: None,
+        },
+    );
+
+    macro_key_seq(&mut app, &[ck('x')]);
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "written\n");
+    assert!(
+        app.exit_requested,
+        "the second command after the bar must run too"
+    );
+}
+
+/// A mapping with `/` or `?` opens the search prompt and searches on `<CR>`.
+#[test]
+fn mapping_with_search_opening_command_searches() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "foo\nbar\nfoo");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.dispatch_ex_from("nmap s /bar<CR>", Origin::Internal);
+    macro_key_seq(&mut app, &[ck('s')]);
+    assert_eq!(
+        app.active_editor().cursor().0,
+        1,
+        "a mapping's /bar<CR> must search forward to bar"
+    );
+    assert!(
+        app.search_field.is_none(),
+        "the mapping's <CR> closes the search"
+    );
+
+    app.dispatch_ex_from("nnoremap S ?foo<CR>", Origin::Internal);
+    macro_key_seq(&mut app, &[ck('S')]);
+    assert_eq!(
+        app.active_editor().cursor().0,
+        0,
+        "a mapping's ?foo<CR> must search backward to foo"
+    );
+    assert!(app.search_field.is_none());
+}
+
+/// `:noremap` suppresses user mappings while the rhs still runs built-in keys
+/// and engine commands; `:map` expands user mappings recursively.
+#[test]
+fn noremap_suppresses_user_maps_while_map_expands_them() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "abc\ndef");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.dispatch_ex_from("nmap x j", Origin::Internal);
+    app.dispatch_ex_from("nnoremap z x", Origin::Internal);
+    macro_key_seq(&mut app, &[ck('z')]);
+    assert_eq!(
+        app.active_editor().buffer().line_count(),
+        2,
+        "a non-recursive rhs must not run a mapping"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["bc", "def"],
+        "the rhs x runs as the engine's delete-char, not the mapped j"
+    );
+    assert_eq!(app.active_editor().cursor().0, 0);
+
+    let td = tempfile::tempdir().unwrap();
+    let path = td.path().join("mapped_recursive.txt");
+    std::fs::write(&path, "abc\ndef\n").unwrap();
+    let mut app = App::new(Some(path), false, None, None).unwrap();
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.dispatch_ex_from("nmap x j", Origin::Internal);
+    app.dispatch_ex_from("nmap z x", Origin::Internal);
+    macro_key_seq(&mut app, &[ck('z')]);
+    assert_eq!(
+        app.active_editor().cursor().0,
+        1,
+        "a recursive rhs must expand the user mapping x -> j"
+    );
+}
+
+/// A recording in progress records the typed mapping key, not the rhs
+/// expansion the mapping feeds.
+#[test]
+fn recording_a_mapping_key_records_the_typed_key_only() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "one\ntwo\nthree");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.dispatch_ex_from("nmap x dd", Origin::Internal);
+
+    macro_key_seq(&mut app, &[ck('q'), ck('a')]);
+    assert!(app.active_editor().is_recording_macro());
+    macro_key_seq(&mut app, &[ck('x')]);
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["two", "three"],
+        "the mapping's rhs `dd` must run"
+    );
+    macro_key_seq(&mut app, &[ck('q')]);
+    assert!(!app.active_editor().is_recording_macro());
+
+    let recorded = app
+        .active_editor()
+        .with_registers(|r| r.read('a').map(|s| s.text.clone()))
+        .expect("register a must hold the recording");
+    assert_eq!(
+        recorded, "x",
+        "the recording holds the typed mapping key only, not its rhs"
+    );
+}
+
+/// A mapping-origin key cannot quit with Ctrl-C or dismiss an overlay.
+#[test]
+fn a_mapping_origin_key_cannot_quit_or_dismiss_an_overlay() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "hello");
+    app.info_popup = Some(hjkl_info_popup::InfoPopup::new("info", "body"));
+
+    let outcome = app.feed_key(ck('x'), Origin::Mapping);
+    assert!(
+        matches!(outcome, KeyOutcome::Continue),
+        "a mapping-origin key in Normal mode is consumed"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["ello"],
+        "the mapping-origin key must still reach the editor"
+    );
+    assert!(
+        app.info_popup.is_some(),
+        "a mapping-origin key must not dismiss an overlay"
+    );
+
+    let outcome = app.feed_key(ctrl_key('c'), Origin::Mapping);
+    assert!(
+        matches!(outcome, KeyOutcome::Continue),
+        "a mapping-origin Ctrl-C is routed and does not ask the loop to exit"
+    );
+    assert!(!app.exit_requested, "a mapping-origin Ctrl-C must not quit");
+    assert!(app.info_popup.is_some());
 }

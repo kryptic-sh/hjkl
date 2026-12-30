@@ -1,6 +1,7 @@
 //! The key route: one path for a key into the app and the editor.
 //!
-//! Owns: [`App::handle_keypress`] (the typed key route).
+//! Owns [`App::feed_key`] (the one route every origin feeds) and the
+//! typed-key [`App::handle_keypress`] wrapper.
 
 use hjkl_engine::VimMode;
 use hjkl_keymap::Chord as KmChord;
@@ -12,6 +13,7 @@ use ttyr::event::{
 };
 
 use super::App;
+use super::Origin;
 use super::event_loop::KeyOutcome;
 
 /// Translate a ttyr `KeyEvent` to a `hjkl_keymap::KeyEvent`.
@@ -32,84 +34,120 @@ impl App {
             }
         }
     }
-    /// Handle a single key event. Returns a [`KeyOutcome`] that tells `run()`
+
+    /// Feed one key through the app key route on behalf of `origin`.
+    ///
+    /// This is the one way a key reaches the app and the editor: typed keys
+    /// ([`Origin::Typed`]), mapping replay ([`Origin::Mapping`]) and later RPC
+    /// input all come through here.
+    ///
+    /// Every origin answers a prompt that is open — the `:` / `!` / `/` / `?`
+    /// fields, the `:s///c` confirm, the crash-recovery and disk-change
+    /// prompts and the explorer git-discard confirm — because a key that
+    /// cannot answer a prompt would leave it stuck. Only a typed key also
+    /// enters the typed-only UI paths: Ctrl-C quit and prompt cancel, the hop,
+    /// info-popup, context-menu, picker and command-line-window overlays, the
+    /// explorer's position-dependent intercepts, Insert-mode completion,
+    /// count-prefix buffering, which-key navigation and the macro recorder
+    /// hooks. Any other origin
+    /// goes from the prompts straight to the chord route (keymap trie, app
+    /// actions and engine fall-through), so a mapping or RPC key can open the
+    /// command line, search, move, edit or insert, but cannot quit via Ctrl-C
+    /// or dismiss an overlay.
+    pub(crate) fn feed_key(&mut self, key: KeyEvent, origin: Origin) -> KeyOutcome {
+        let typed = matches!(origin, Origin::Typed);
+        let prev_origin = std::mem::replace(&mut self.key_route_origin, origin);
+        let outcome = self.feed_key_inner(key, origin, typed);
+        self.key_route_origin = prev_origin;
+        outcome
+    }
+
+    /// Handle a typed key event. Returns a [`KeyOutcome`] that tells `run()`
     /// whether to `continue`, `break`, or fall through to the engine dispatch.
     ///
     /// All overlay handling, Normal-mode pre-routing (count prefix, Esc,
     /// which-key Backspace), and keymap chord routing live here.
     pub(crate) fn handle_keypress(&mut self, key: KeyEvent) -> KeyOutcome {
-        if key.key == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            if self.command_field.is_some() {
-                self.command_field = None;
-                self.completion = None;
-                self.command_completion_range = None;
-                self.restore_previewed_theme();
-                return KeyOutcome::Continue;
-            }
-            if self.search_field.is_some() {
-                self.cancel_search_prompt();
-                return KeyOutcome::Continue;
-            }
-            // <C-c> in the cmdline window closes it.
-            if self.is_cmdline_win_focused() {
-                self.close_cmdline_window();
-                return KeyOutcome::Continue;
-            }
-            // Bare <C-c> exits like `:qa` — reuse its all-slots dirty check
-            // (skips explorer scratch buffers, same as `:qa`) instead of
-            // exiting unconditionally, so an accidental Ctrl-C never drops
-            // unsaved work.
-            // `quit_all(false)` shows the same E37 message `:qa` does and
-            // leaves `exit_requested` false when any buffer is dirty;
-            // `:qa!` / `:wqa` remain available to force the exit.
-            self.quit_all(false);
-            if self.exit_requested {
-                return KeyOutcome::Break;
-            }
-            return KeyOutcome::Continue;
-        }
+        self.feed_key(key, Origin::Typed)
+    }
 
-        // ── Hop / easymotion overlay (#197) ──────────────────────
-        // Must run BEFORE all other overlay checks so hop owns every key
-        // while active. Any non-char key cancels (Esc explicitly, others
-        // via the None path in hop_handle_key).
-        if self.hop.is_some() {
-            match key.key {
-                KeyCode::Esc => self.hop_handle_key(None, true),
-                KeyCode::Char(c)
-                    if key.modifiers == KeyModifiers::NONE
-                        || key.modifiers == KeyModifiers::SHIFT =>
-                {
-                    self.hop_handle_key(Some(c), false)
+    /// The body of [`App::feed_key`]: `typed` is `origin == Origin::Typed`.
+    fn feed_key_inner(&mut self, key: KeyEvent, origin: Origin, typed: bool) -> KeyOutcome {
+        if typed {
+            if key.key == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                if self.command_field.is_some() {
+                    self.command_field = None;
+                    self.command_prompt_origin = Origin::Typed;
+                    self.completion = None;
+                    self.command_completion_range = None;
+                    self.restore_previewed_theme();
+                    return KeyOutcome::Continue;
                 }
-                _ => self.hop_handle_key(None, true),
+                if self.search_field.is_some() {
+                    self.cancel_search_prompt();
+                    return KeyOutcome::Continue;
+                }
+                // <C-c> in the cmdline window closes it.
+                if self.is_cmdline_win_focused() {
+                    self.close_cmdline_window();
+                    return KeyOutcome::Continue;
+                }
+                // Bare <C-c> exits like `:qa` — reuse its all-slots dirty check
+                // (skips explorer scratch buffers, same as `:qa`) instead of
+                // exiting unconditionally, so an accidental Ctrl-C never drops
+                // unsaved work.
+                // `quit_all(false)` shows the same E37 message `:qa` does and
+                // leaves `exit_requested` false when any buffer is dirty;
+                // `:qa!` / `:wqa` remain available to force the exit.
+                self.quit_all(false);
+                if self.exit_requested {
+                    return KeyOutcome::Break;
+                }
+                return KeyOutcome::Continue;
             }
-            return KeyOutcome::Continue;
-        }
 
-        // ── BLAME mode ────────────────────────────────────────────
-        // BLAME is now an FSM-owned read-only view (`Editor::view_mode`). The
-        // engine handles every transition out of it natively: `Esc` (hjkl-vim
-        // normal dispatch), mode-entering keys (i/v/… via the mode funnels),
-        // and mouse-drag-into-Visual (the visual bridge) all auto-exit BLAME.
-        // No host-side key interception or per-tick invariant is needed.
+            // ── Hop / easymotion overlay (#197) ──────────────────────
+            // Must run BEFORE all other overlay checks so hop owns every key
+            // while active. Any non-char key cancels (Esc explicitly, others
+            // via the None path in hop_handle_key).
+            if self.hop.is_some() {
+                match key.key {
+                    KeyCode::Esc => self.hop_handle_key(None, true),
+                    KeyCode::Char(c)
+                        if key.modifiers == KeyModifiers::NONE
+                            || key.modifiers == KeyModifiers::SHIFT =>
+                    {
+                        self.hop_handle_key(Some(c), false)
+                    }
+                    _ => self.hop_handle_key(None, true),
+                }
+                return KeyOutcome::Continue;
+            }
 
-        // Dismiss the start screen on any non-Ctrl-C keypress and
-        // let the key fall through to normal handling so `:`,
-        // `/`, `i`, etc. take effect on the same press.
-        if self.start_screen.is_some() {
-            self.start_screen = None;
-        }
+            // ── BLAME mode ────────────────────────────────────────────
+            // BLAME is now an FSM-owned read-only view (`Editor::view_mode`). The
+            // engine handles every transition out of it natively: `Esc` (hjkl-vim
+            // normal dispatch), mode-entering keys (i/v/… via the mode funnels),
+            // and mouse-drag-into-Visual (the visual bridge) all auto-exit BLAME.
+            // No host-side key interception or per-tick invariant is needed.
 
-        // Any keypress clears the which-key popup immediately. The
-        // prefix resolution branches below call note_prefix_set() again
-        // when chaining into a sub-prefix, which re-arms the timer.
-        self.which_key_active = false;
+            // Dismiss the start screen on any non-Ctrl-C keypress and
+            // let the key fall through to normal handling so `:`,
+            // `/`, `i`, etc. take effect on the same press.
+            if self.start_screen.is_some() {
+                self.start_screen = None;
+            }
 
-        // ── Info popup dismissal ──────────────────────────────────
-        if self.info_popup.is_some() {
-            self.info_popup = None;
-            return KeyOutcome::Continue;
+            // Any keypress clears the which-key popup immediately. The
+            // prefix resolution branches below call note_prefix_set() again
+            // when chaining into a sub-prefix, which re-arms the timer.
+            self.which_key_active = false;
+
+            // ── Info popup dismissal ──────────────────────────────────
+            if self.info_popup.is_some() {
+                self.info_popup = None;
+                return KeyOutcome::Continue;
+            }
         }
 
         // ── Crash-recovery prompt (issue #185) ───────────────────
@@ -135,21 +173,23 @@ impl App {
             return KeyOutcome::Continue;
         }
 
-        // ── Hover popup dismissal (Phase 5 mouse support) ─────────
-        if self.hover_popup.is_some() {
-            self.hover_popup = None;
-            self.hover_timer = None;
-            // fall through — key still takes effect
-        }
-
-        // ── Context menu keyboard navigation (Phase 2, Round A) ───
-        if self.context_menu.is_some() {
-            let consumed = self.handle_context_menu_key(key.clone());
-            if consumed {
-                return KeyOutcome::Continue;
+        if typed {
+            // ── Hover popup dismissal (Phase 5 mouse support) ─────────
+            if self.hover_popup.is_some() {
+                self.hover_popup = None;
+                self.hover_timer = None;
+                // fall through — key still takes effect
             }
-            // Any non-nav key dismisses the menu and falls through.
-            self.context_menu = None;
+
+            // ── Context menu keyboard navigation (Phase 2, Round A) ───
+            if self.context_menu.is_some() {
+                let consumed = self.handle_context_menu_key(key.clone());
+                if consumed {
+                    return KeyOutcome::Continue;
+                }
+                // Any non-nav key dismisses the menu and falls through.
+                self.context_menu = None;
+            }
         }
 
         // ── Explorer git-discard confirm ──────────────────────────
@@ -162,12 +202,39 @@ impl App {
         // A macro holds what is typed into a prompt and its `<CR>`, as vim's
         // does, or `@q` replays only the key that opened it.
         if self.prompt_is_open() {
-            self.record_prompt_key(key.clone());
+            if typed {
+                self.record_prompt_key(key.clone());
+            }
             self.feed_open_prompt(key);
             if self.exit_requested {
                 return KeyOutcome::Break;
             }
             return KeyOutcome::Continue;
+        }
+
+        if !typed {
+            // Non-typed keys skipped the typed-only UI and overlay paths: they
+            // answer an open prompt above and then take the chord route. A
+            // visual-mode `:` still opens the command line with the range, as
+            // it does for a typed key.
+            if key.key == KeyCode::Char(':')
+                && key.modifiers == KeyModifiers::NONE
+                && matches!(
+                    self.active_editor().vim_mode(),
+                    VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
+                )
+            {
+                self.exit_visual_mode();
+                self.open_command_prompt_with("'<,'>");
+                return KeyOutcome::Continue;
+            }
+            if self.route_chord_key_from(key, origin) {
+                if self.exit_requested {
+                    return KeyOutcome::Break;
+                }
+                return KeyOutcome::Continue;
+            }
+            return KeyOutcome::FallThrough;
         }
 
         // ── Picker overlay ────────────────────────────────────────

@@ -11,8 +11,21 @@ impl App {
     ///
     /// The table itself is [`Self::dispatch_action_table`]; this wrapper keeps
     /// existing callers on the `run` seam.
+    #[cfg(test)]
     pub fn dispatch_action(&mut self, action: crate::keymap_actions::AppAction, count: u32) {
-        let _ = self.run_action(action, count.max(1) as usize, Origin::Internal);
+        self.dispatch_action_from(action, count, Origin::Internal);
+    }
+
+    /// Dispatch a key action on behalf of `origin`: a typed key's keymap
+    /// action still runs as [`Origin::Internal`], while a key a mapping
+    /// replayed runs as [`Origin::Mapping`].
+    pub(super) fn dispatch_action_from(
+        &mut self,
+        action: crate::keymap_actions::AppAction,
+        count: u32,
+        origin: Origin,
+    ) {
+        let _ = self.run_action(action, count.max(1) as usize, origin);
     }
 
     /// `QuitOrClose` — vim's `<C-w>q` is `:quit`, so it takes the same path,
@@ -171,6 +184,7 @@ impl App {
     /// Replayed events are stored in `out_replay` (never `None`-cleared).
     ///
     /// This is a thin shim over [`dispatch_keymap_in_mode`] fixed to Normal mode.
+    #[cfg(test)]
     pub fn dispatch_keymap(
         &mut self,
         km_ev: hjkl_keymap::KeyEvent,
@@ -201,7 +215,12 @@ impl App {
     ) -> bool {
         use hjkl_keymap::KeyResolve;
         let now = std::time::Instant::now();
-        match self.app_keymap.feed(mode, km_ev, now) {
+        let resolve = if self.suppress_user_maps {
+            self.app_keymap.feed_builtin(mode, km_ev, now)
+        } else {
+            self.app_keymap.feed(mode, km_ev, now)
+        };
+        match resolve {
             KeyResolve::Pending => {
                 self.note_prefix_set();
                 true

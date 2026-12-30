@@ -79,7 +79,7 @@ impl App {
     /// global `app_keymap` trie) and falls through to the engine on `Unbound`.
     /// This handles `<leader>e`, `<C-w>l`, and single-key engine motions
     /// without re-entering step 2b (the explorer keymap).
-    fn replay_explorer_unbound(&mut self, events: Vec<hjkl_keymap::KeyEvent>) {
+    fn replay_explorer_unbound(&mut self, events: Vec<hjkl_keymap::KeyEvent>, origin: Origin) {
         for ev in events {
             if self.pending_state.is_some() || self.active_editor().is_chord_pending() {
                 // A chord is in flight — send the key through the full routing
@@ -88,14 +88,21 @@ impl App {
                 // skipped automatically, preventing re-entry into the explorer
                 // keymap.
                 let ct_ev = hjkl_keymap_tui::to_ttyr(&ev);
-                if !self.route_chord_key(ct_ev.clone()) {
+                if !self.route_chord_key_from(ct_ev.clone(), origin) {
                     hjkl_vim_tui::handle_key(self.active_editor_mut(), &ct_ev);
                 }
             } else {
                 // No chord in flight — go through the global app_keymap trie
                 // directly (skips step 2b; explorer keymap not consulted again).
                 let mut replay = Vec::new();
-                if !self.dispatch_keymap(ev, self.pending_count.peek().max(1), &mut replay) {
+                let count = self.pending_count.peek().max(1);
+                if !self.dispatch_keymap_in_mode(
+                    ev,
+                    count,
+                    &mut replay,
+                    hjkl_vim::Mode::Normal,
+                    origin,
+                ) {
                     self.replay_to_engine(&replay);
                 }
             }
@@ -281,7 +288,7 @@ impl App {
     ///   2. Non-Normal trie dispatch (mode != Normal AND pending_state.is_none())
     ///   3. Normal-mode keymap dispatch (mode == Normal AND pending_state.is_none())
     ///
-    /// Out of scope (run BEFORE this method in event_loop.rs):
+    /// Out of scope (run BEFORE this method in key_route.rs):
     ///   - command-field overlay (`self.command_field.is_some()`)
     ///   - search-field overlay (`self.search_field.is_some()`)
     ///   - picker overlay (`self.picker.is_some()`)
@@ -314,7 +321,7 @@ impl App {
             self.pending_state,
             Some(hjkl_vim::PendingState::PlayMacroTarget { .. })
         );
-        let consumed = self.route_chord_key_inner(key.clone());
+        let consumed = self.route_chord_key_inner(key.clone(), Origin::Internal);
         // Recorder hook: append the consumed key to the active macro recording
         // (if any) so replays reproduce the same sequence. Skip:
         //   1. When not consumed (key was not processed).
@@ -342,9 +349,22 @@ impl App {
         consumed
     }
 
+    /// Route a key on behalf of `origin` without the typed-key recorder hook.
+    ///
+    /// Used by [`App::feed_key`] for non-typed origins (mapping replay today,
+    /// RPC input later); typed keys keep [`Self::route_chord_key`] and its
+    /// macro recorder.
+    pub(crate) fn route_chord_key_from(
+        &mut self,
+        key: ttyr::event::KeyEvent,
+        origin: Origin,
+    ) -> bool {
+        self.route_chord_key_inner(key, origin)
+    }
+
     /// Inner implementation of `route_chord_key`. Returns `true` if the key
     /// was consumed. The public wrapper adds the recorder hook on top.
-    fn route_chord_key_inner(&mut self, key: ttyr::event::KeyEvent) -> bool {
+    fn route_chord_key_inner(&mut self, key: ttyr::event::KeyEvent, origin: Origin) -> bool {
         use hjkl_vim::{
             Key as VimKey,
             Outcome,
@@ -416,89 +436,100 @@ impl App {
                         match ch {
                             // Phase 6.4: `gv` — reenter last visual selection.
                             'v' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::ReenterLastVisual,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             // Phase 6.4: `g*` / `g#` — word search without whole-word anchors.
                             '*' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::WordSearch {
                                         forward: true,
                                         whole_word: false,
                                         count: count as u32,
                                     },
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             '#' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::WordSearch {
                                         forward: false,
                                         whole_word: false,
                                         count: count as u32,
                                     },
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             // `gb` — toggle the read-only git BLAME view/mode.
                             'b' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::GitBlameLine,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             't' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::Tabnext,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             'T' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::Tabprev,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             'd' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::LspGotoDef,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             'D' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::LspGotoDecl,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             'r' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::LspGotoRef,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             'i' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::LspGotoImpl,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
                             'y' => {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::LspGotoTypeDef,
                                     count as u32,
+                                    origin,
                                 );
                                 return true;
                             }
@@ -532,12 +563,13 @@ impl App {
                                 mode,
                                 VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
                             ) {
-                                self.dispatch_action(
+                                self.dispatch_action_from(
                                     crate::keymap_actions::AppAction::VisualOp {
                                         op,
                                         count: count as u32,
                                     },
                                     count as u32,
+                                    origin,
                                 );
                             } else {
                                 self.pending_state = Some(hjkl_vim::PendingState::AfterOp {
@@ -842,8 +874,7 @@ impl App {
             // `take_or`. Mirrors the Normal-mode dispatch in step (3) below.
             let count = self.pending_count.peek().max(1);
             let mut replay: Vec<hjkl_keymap::KeyEvent> = Vec::new();
-            let consumed =
-                self.dispatch_keymap_in_mode(km_ev, count, &mut replay, km_mode, Origin::Internal);
+            let consumed = self.dispatch_keymap_in_mode(km_ev, count, &mut replay, km_mode, origin);
             if consumed {
                 self.sync_after_engine_mutation();
                 return true;
@@ -881,7 +912,7 @@ impl App {
                 }
                 KeyResolve::Match(binding) => {
                     self.clear_prefix_state();
-                    self.dispatch_action(binding.action, count);
+                    self.dispatch_action_from(binding.action, count, origin);
                     self.sync_after_engine_mutation();
                     return true;
                 }
@@ -890,7 +921,7 @@ impl App {
                     // app_keymap / engine path so that multi-key engine
                     // chords (gg, ge, …) and global app chords (<leader>e,
                     // <C-w>l, …) work correctly from the explorer.
-                    self.replay_explorer_unbound(events);
+                    self.replay_explorer_unbound(events, origin);
                     self.sync_after_engine_mutation();
                     return true;
                 }
@@ -898,7 +929,7 @@ impl App {
         }
 
         // (3) Normal-mode keymap dispatch — only the trie step; count-prefix
-        // buffering and engine-pending bypass run in event_loop.rs before this
+        // buffering and engine-pending bypass run in key_route.rs before this
         // call and set up the correct state for dispatch_keymap to read.
         if self.pending_state.is_none()
             && self.active_editor().vim_mode() == hjkl_engine::VimMode::Normal
@@ -908,7 +939,13 @@ impl App {
             if !engine_pending {
                 let count = self.pending_count.peek().max(1);
                 let mut replay: Vec<hjkl_keymap::KeyEvent> = Vec::new();
-                let consumed = self.dispatch_keymap(km_ev, count, &mut replay);
+                let consumed = self.dispatch_keymap_in_mode(
+                    km_ev,
+                    count,
+                    &mut replay,
+                    hjkl_vim::Mode::Normal,
+                    origin,
+                );
                 if !consumed {
                     if !self.pending_count.is_empty() {
                         self.flush_pending_count_to_engine();

@@ -76,9 +76,10 @@ impl App {
                         recursive,
                         condition: None,
                     };
-                    // Re-parse to get canonical Chord, then add_chord.
+                    // Re-parse to get canonical Chord, then add as a user mapping
+                    // so a non-recursive replay can ignore it.
                     if let Ok(chord) = hjkl_keymap::Chord::parse(&notation, leader) {
-                        self.app_keymap.add_chord(km_mode, chord, binding);
+                        self.app_keymap.add_user_chord(km_mode, chord, binding);
                     }
                     // Record for listing (de-dup by mode+lhs).
                     self.user_keymap_records
