@@ -2853,8 +2853,12 @@ impl App {
             AppAction::LspGotoImpl => self.lsp_goto_implementation(),
             AppAction::LspGotoTypeDef => self.lsp_goto_type_definition(),
             AppAction::LspHover => self.lsp_hover(),
-            AppAction::DiagNext => self.dispatch_ex("lnext"),
-            AppAction::DiagPrev => self.dispatch_ex("lprev"),
+            AppAction::DiagNext => {
+                self.dispatch_ex("lnext");
+            }
+            AppAction::DiagPrev => {
+                self.dispatch_ex("lprev");
+            }
             AppAction::DiagNextError => self.lnext_severity(Some(super::DiagSeverity::Error)),
             AppAction::DiagPrevError => self.lprev_severity(Some(super::DiagSeverity::Error)),
             _ => {}

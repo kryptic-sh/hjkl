@@ -20,7 +20,9 @@ use super::disk_baseline::{
 use super::explorer_reconcile::is_same_file;
 use super::{
     App,
+    BusMark,
     DiskState,
+    Outcome,
     ex_host_cmds,
 };
 
@@ -262,9 +264,18 @@ impl crate::set_tokens::SetHost for App {
 
 impl App {
     /// Execute an ex command string (without the leading `:`) and settle.
-    pub(crate) fn dispatch_ex(&mut self, cmd: &str) {
+    ///
+    /// The returned [`Outcome`] reports the messages the command pushed, its
+    /// error and whether it asked to exit; the bus itself is left untouched.
+    /// The bus history is a ring capped at `hjkl_holler::DEFAULT_HISTORY_CAP`,
+    /// so a command that pushes more messages than the cap loses the earliest
+    /// ones from its outcome.
+    pub(crate) fn dispatch_ex(&mut self, cmd: &str) -> Outcome {
+        let mark = BusMark::take(&self.bus);
+        let was_exit = self.exit_requested;
         self.dispatch_ex_inner(cmd);
         self.settle();
+        Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
     }
 
     fn dispatch_ex_inner(&mut self, cmd: &str) {

@@ -1273,10 +1273,18 @@ fn no_close_path_leaves_a_dock_as_the_last_window() {
 
     type ClosePath = (&'static str, fn(&mut App));
     let paths: Vec<ClosePath> = vec![
-        (":q", |a| a.dispatch_ex("q")),
-        (":q!", |a| a.dispatch_ex("q!")),
-        (":close", |a| a.dispatch_ex("close")),
-        (":only", |a| a.dispatch_ex("only")),
+        (":q", |a| {
+            a.dispatch_ex("q");
+        }),
+        (":q!", |a| {
+            a.dispatch_ex("q!");
+        }),
+        (":close", |a| {
+            a.dispatch_ex("close");
+        }),
+        (":only", |a| {
+            a.dispatch_ex("only");
+        }),
         ("<C-w>c", |a| a.close_focused_window()),
         ("<C-w>q", |a| a.dispatch_action(AppAction::QuitOrClose, 1)),
         ("<C-w>o", |a| a.only_focused_window()),

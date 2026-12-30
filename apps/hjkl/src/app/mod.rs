@@ -69,6 +69,7 @@ pub mod keymap_build;
 pub mod lsp_glue;
 pub mod mappings_dispatch;
 pub mod mouse;
+mod outcome;
 mod pending_actions;
 mod picker_glue;
 mod prompt;
@@ -87,6 +88,10 @@ pub mod window;
 use crate::completion::Completion;
 use hjkl_info_popup::InfoPopup;
 
+pub use outcome::{
+    BusMark,
+    Outcome,
+};
 pub use types::BufferFeatures;
 pub use types::{
     BufKind,
@@ -2904,7 +2909,9 @@ impl App {
             MenuActionKind::Copy => self.menu_copy(),
             MenuActionKind::Cut => self.menu_cut(),
             MenuActionKind::Paste => self.menu_paste(),
-            MenuActionKind::TabClose => self.dispatch_ex("tabclose"),
+            MenuActionKind::TabClose => {
+                self.dispatch_ex("tabclose");
+            }
             MenuActionKind::TabCloseOthers => self.do_tabonly(),
             MenuActionKind::TabCloseRight => self.close_tabs_to_right(),
             MenuActionKind::TabCloseLeft => self.close_tabs_to_left(),
@@ -2928,7 +2935,9 @@ impl App {
             MenuActionKind::OpenFilePicker => self.open_picker(),
             // ── Split-border menu actions ─────────────────────────────────────
             MenuActionKind::WindowEqualize => self.equalize_layout(),
-            MenuActionKind::WindowClose => self.dispatch_ex("close"),
+            MenuActionKind::WindowClose => {
+                self.dispatch_ex("close");
+            }
             // ── Picker overlay menu actions ───────────────────────────────────
             MenuActionKind::PickerOpen => self.picker_accept(),
             MenuActionKind::PickerOpenSplit => self.picker_open_in_split(),
