@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-31
+
 ### Added
 
 - `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and `E21_BLAME_VIEW`, so
@@ -1204,7 +1206,8 @@ re-entering the engine FSM.
 
 - Standalone `LICENSE`, `.gitignore`, and `ci.yml` workflow at the repo root.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.1...HEAD
+[0.50.1]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...v0.50.1
 [0.50.0]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.47.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.47.0

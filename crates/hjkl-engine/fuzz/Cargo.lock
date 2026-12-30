@@ -575,7 +575,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hjkl-bonsai"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "ahash",
  "anyhow",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-buffer"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "regex",
  "ropey",
@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-engine"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "bitflags 2.13.3",
  "hjkl-buffer",
@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-engine-tui"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "hjkl-buffer",
  "hjkl-engine",
@@ -645,7 +645,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-fs"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "hjkl-xdg",
  "ignore",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-keymap"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "bitflags 2.13.3",
  "thiserror 2.0.27",
@@ -663,7 +663,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-lang"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "anyhow",
  "hjkl-bonsai",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-theme"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-vim"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "hjkl-buffer",
  "hjkl-engine",
@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "hjkl-vim-tui"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "hjkl-buffer",
  "hjkl-engine",
@@ -703,14 +703,14 @@ dependencies = [
 
 [[package]]
 name = "hjkl-vim-types"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "ropey",
 ]
 
 [[package]]
 name = "hjkl-xdg"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "dirs",
  "thiserror 2.0.27",

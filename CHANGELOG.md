@@ -8,6 +8,8 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-31
+
 ### Added
 
 - `hjkl-ex`: `Needs`, `needs_of`, `read_needs`, `shell_filter_needs` and
@@ -62,13 +64,19 @@ patch bumps.
 - Editing commands on a `nomodifiable` buffer or in the blame view now report
   `E21` instead of silently doing nothing or applying the change: `:s`, `:sort`,
   `:m`, `:d`, `:j`, `:>`, `:<`, `:retab`, `:comment`, `:uncomment`, `:put`,
-  `:normal`, `:g`/`:v`, `:&`, `:r`, `[range]!cmd`, `:undo`, `:redo` and `U`; LSP
+  `:normal`, `:g`/`:v`, `:&`, `:r`, `[range]!cmd`, `:undo` and `:redo`; LSP
   workspace edits and formats are refused the same way and push no undo entry.
-  `Editor::restore` and `apply_substitute` also refuse for library callers.
-- Shell-disabled modes refuse `:grep`, `:lgrep`, `:make`, `:lmake` and the `=`
-  external formatter before they spawn, with the `shell commands are disabled`
-  message; `:!` and `:r !cmd` keep their text, and an empty command now reports
-  the refusal too. Restricted modes no longer spawn the formatter at all.
+  `Editor::restore` and `apply_substitute` also refuse for library callers. The
+  `u`, `<C-r>` and `U` keys now leave such a buffer unchanged too, without a
+  message; `:earlier`/`:later` still travel on a `nomodifiable` buffer and
+  refuse only in the blame view.
+- Shell-disabled modes refuse `:grep`, `:lgrep`, `:make`, `:lmake`, `:!`,
+  `[range]!cmd` and `:r !cmd` before any handler runs, with the
+  `shell commands are disabled in this mode …` message that `:!` and `:r !cmd`
+  printed before the needs gate took the check; an empty `:!` or `:r !` now
+  reports the refusal too. The `=` external formatter is refused with the
+  message `:rg` and the git hunk commands print, so `=` falls back to the dumb
+  indent.
 - Status messages that already carry a vim error code no longer get a second
   `E: ` prefix (`E: E21: …` became `E21: …`).
 - `=`/`==`/`=motion` refuse with E21 on a `nomodifiable` buffer or in the blame
@@ -82,6 +90,9 @@ patch bumps.
 - `:checktime` under the confined filesystem policy now refuses an escaping
   active buffer name up front, so the whole command is skipped instead of
   reporting that slot and checking the others.
+- `<C-w>x`/`<C-w>r`/`<C-w>R` and `<C-w>T` now refuse in the command-line window
+  with `E11`, as `<C-w>o` already did; the git file-history picker refuses an
+  escaping active buffer name under the confined filesystem policy.
 - `|` now separates commands as in vim: `:w | q` writes and quits instead of
   writing a file named `| q`, `:set nu | set rnu` runs both, and a failing
   command stops the rest of the line. Commands that take the rest of the line
@@ -92,11 +103,12 @@ patch bumps.
   register; `:e#`, `:e%`, `:w%`, `:r%` and `:cfile%` still expand.
 - `:set background=light nu` applies both settings instead of rejecting the rest
   of the line as the background value.
-- `:s///c` from a caller with nobody to answer (`-c`, `:cdo`, `@:`, RPC, a
-  mapping) now reports `E: :s///c needs a prompt, which this caller cannot show`
+- `:s///c` from a caller with nobody to answer (`-c`, `:cdo`, `@:`, an RPC
+  command) now reports `E: :s///c needs a prompt, which this caller cannot show`
   and leaves the buffer unchanged instead of opening a prompt.
-- Mouse input is ignored while a prompt is open (command line, search, filter,
-  substitute-confirm, disk-change, recovery and git-discard prompts).
+- Mouse input is ignored while a prompt or the info popup is open (command line,
+  search, filter, substitute-confirm, disk-change, recovery and git-discard
+  prompts).
 - A non-interactive session leaves a buffer unchanged and warns when its file
   changes on disk (`:e!` reloads); `:checktime` and fs-watch warnings are now
   Warn severity rather than Info.
@@ -7267,7 +7279,8 @@ the editor side.
   `hjkl-editor`, and `hjkl-ratatui` names on crates.io. No public API.
 - `MIGRATION.md` — extraction plan and design rationale.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.1...HEAD
+[0.50.1]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...v0.50.1
 [0.50.0]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/kryptic-sh/hjkl/compare/v0.47.0...v0.48.0

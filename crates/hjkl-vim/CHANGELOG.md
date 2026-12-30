@@ -1197,7 +1197,7 @@ hjkl_vim::feed_input(&mut editor, planned);
 - Initial release: `Mode` enum extracted from `apps/hjkl::keymap::HjklMode`.
   Future phases will land the vim FSM here.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.1...HEAD
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.46.0]: https://github.com/kryptic-sh/hjkl/compare/v0.45.1...v0.46.0
 [0.45.1]: https://github.com/kryptic-sh/hjkl/compare/v0.45.0...v0.45.1

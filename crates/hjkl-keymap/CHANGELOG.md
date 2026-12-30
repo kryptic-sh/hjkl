@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-31
+
 ### Added
 
 - `Keymap::add_user_chord(mode, chord, binding)` — registers a user mapping that
@@ -173,7 +175,8 @@ suitable enum (or other type) works out of the box.
 - `Binding<A>` — `action: A`, `desc: String`, `recursive: bool` (reserved).
 - `KeymapError` — `Parse(ChordParseError)`, `EmptyChord`.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.1...HEAD
+[0.50.1]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...v0.50.1
 [0.3.0]: https://github.com/kryptic-sh/hjkl-keymap/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kryptic-sh/hjkl-keymap/releases/tag/v0.2.0
 [0.1.4]: https://github.com/kryptic-sh/hjkl-keymap/releases/tag/v0.1.4

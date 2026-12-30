@@ -8,6 +8,8 @@ patch bumps.
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-31
+
 ### Added
 
 - `Needs`, `needs_of`, `read_needs`, `shell_filter_needs`,
@@ -154,7 +156,8 @@ patch bumps.
   `:delm[arks]`, `:cd`, `:pwd`, `:fold*`, `:%`, `:#`, `:<cword>` expansion +
   filename modifiers.
 
-[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hjkl/compare/v0.50.1...HEAD
+[0.50.1]: https://github.com/kryptic-sh/hjkl/compare/v0.50.0...v0.50.1
 [0.50.0]: https://github.com/kryptic-sh/hjkl/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/kryptic-sh/hjkl/compare/v0.48.0...v0.49.0
 [0.45.0]: https://github.com/kryptic-sh/hjkl/compare/v0.40.0...v0.45.0
