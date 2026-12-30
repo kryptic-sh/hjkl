@@ -364,7 +364,7 @@ impl App {
                 _ => None,
             };
             if let Some(ck) = kind {
-                self.pending_state = None;
+                self.finish_pending_state();
                 self.open_cmdline_window(ck, None);
                 return true;
             }
@@ -386,7 +386,7 @@ impl App {
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::ReplaceChar { ch, count }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         self.active_editor_mut().replace_char_at(ch, count);
                         self.sync_after_engine_mutation();
                         return true;
@@ -397,13 +397,13 @@ impl App {
                         till,
                         count,
                     }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         self.active_editor_mut().find_char(ch, forward, till, count);
                         self.sync_after_engine_mutation();
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::AfterGChord { ch, count }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         // App-level g-prefix actions dispatched before falling
                         // through to the engine.
                         match ch {
@@ -538,6 +538,9 @@ impl App {
                                     count1: count,
                                     inner_count: 0,
                                 });
+                                // The chained operator is a fresh pending chord:
+                                // re-arm the which-key timer cleared on commit.
+                                self.note_prefix_set();
                             }
                             return true;
                         }
@@ -547,7 +550,7 @@ impl App {
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::AfterZChord { ch, count }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         // All z-chords delegate directly to the engine.
                         self.active_editor_mut().after_z(ch, count);
                         self.sync_after_engine_mutation();
@@ -558,7 +561,7 @@ impl App {
                         motion_key,
                         total_count,
                     }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         // Filter with motion (!<motion>): resolve the row range, then
                         // open the filter prompt so the user can type the shell command.
                         if op == hjkl_vim::OperatorKind::Filter {
@@ -608,7 +611,7 @@ impl App {
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpDouble { op, total_count }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         // Filter (!!): open the filter prompt for the current line range.
                         // `!!` filters `total_count` lines starting at the cursor.
                         if op == hjkl_vim::OperatorKind::Filter {
@@ -659,7 +662,7 @@ impl App {
                         inner,
                         total_count,
                     }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         // AutoIndent text-obj (=ap, =i{, etc): dry-run text-object
                         // range query, then submit the async formatter if applicable.
                         let used_formatter = op == hjkl_vim::OperatorKind::AutoIndent && {
@@ -698,7 +701,7 @@ impl App {
                         ch,
                         total_count,
                     }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         // AutoIndent g-motion (=gg, =gj, etc): dry-run g-motion range
                         // query, then submit the async formatter if applicable.
                         let used_formatter = op == hjkl_vim::OperatorKind::AutoIndent && {
@@ -738,7 +741,7 @@ impl App {
                         till,
                         total_count,
                     }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         self.active_editor_mut().apply_op_find(
                             super::event_loop::op_kind_to_operator(op),
                             ch,
@@ -758,7 +761,7 @@ impl App {
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpMark { op, ch, linewise }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         self.active_editor_mut().apply_op_mark(
                             super::event_loop::op_kind_to_operator(op),
                             ch,
@@ -776,24 +779,24 @@ impl App {
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::SetPendingRegister { reg }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         self.active_editor_mut().set_pending_register(reg);
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::SetMark { ch }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         self.active_editor_mut().set_mark_at_cursor(ch);
                         // No sync needed — set_mark_at_cursor does not move cursor.
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkLine { ch }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         let jump = self.active_editor_mut().try_goto_mark_line(ch);
                         self.apply_mark_jump(jump, true);
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkChar { ch }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         let jump = self.active_editor_mut().try_goto_mark_char(ch);
                         self.apply_mark_jump(jump, false);
                         return true;
@@ -804,16 +807,16 @@ impl App {
                         // the recording by QChord's pending-count reset path;
                         // this register-char is also a bookkeeping key (it names
                         // the register, not a replay action), so the recorder hook
-                        // below must skip it. We set pending_state = None before
+                        // below must skip it. We clear pending_state before
                         // returning so the hook sees None and skips naturally.
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         self.active_editor_mut().start_macro_record(reg);
                         // Do NOT call the recorder hook here — the register char is
                         // bookkeeping, not a recorded keystroke. Return immediately.
                         return true;
                     }
                     Outcome::Commit(hjkl_vim::EngineCmd::PlayMacro { reg, count }) => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         if reg == ':' {
                             // `@:` — repeat last ex command. App-side storage,
                             // NOT routed through engine.play_macro (which would
@@ -833,7 +836,7 @@ impl App {
                         return true;
                     }
                     Outcome::Cancel => {
-                        self.pending_state = None;
+                        self.finish_pending_state();
                         return true;
                     }
                     Outcome::Forward => {

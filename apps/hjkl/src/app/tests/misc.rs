@@ -346,6 +346,97 @@ fn poll_timeout_tracks_the_start_screen() {
     );
 }
 
+/// A resolved pending chord must drop the which-key prefix timer; otherwise
+/// its deadline sits in the past and `compute_poll_timeout` collapses to zero,
+/// spinning the event loop until the next keypress.
+#[test]
+fn resolved_pending_chord_clears_which_key_timer() {
+    for chord in ["yy", "dd", "gg", "fa", "zz"] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        seed_numbered_lines(&mut app, 5);
+        app.start_screen = None;
+        // A zero delay makes the leaked deadline already past, so the poll
+        // timeout collapses to 0 deterministically.
+        app.which_key_delay = Duration::ZERO;
+        let keys: Vec<KeyEvent> = chord.chars().map(ck).collect();
+        macro_key_seq(&mut app, &keys);
+        assert!(
+            app.pending_prefix_at.is_none(),
+            "`{chord}` resolved but left the which-key prefix timer armed"
+        );
+        assert!(
+            app.compute_poll_timeout() >= Duration::from_millis(100),
+            "`{chord}` must drop back to the 120 ms base cadence, got {:?}",
+            app.compute_poll_timeout()
+        );
+    }
+
+    // Control: `x` resolves as an app-keymap match and leaves no timer.
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_numbered_lines(&mut app, 5);
+    app.start_screen = None;
+    macro_key_seq(&mut app, &[ck('x')]);
+    assert!(
+        app.pending_prefix_at.is_none(),
+        "`x` must leave no which-key timer"
+    );
+    assert!(
+        app.compute_poll_timeout() >= Duration::from_millis(100),
+        "`x` must return to the 120 ms base cadence, got {:?}",
+        app.compute_poll_timeout()
+    );
+}
+
+/// A g-prefixed case operator chains into the `AfterOp` reducer; the chained
+/// chord must arm the which-key timer just as a bare `c` does.
+#[test]
+fn g_prefix_case_operator_chains_into_a_pending_which_key_chord() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_numbered_lines(&mut app, 5);
+    app.start_screen = None;
+    macro_key_seq(&mut app, &[ck('g'), ck('c')]);
+    assert!(
+        matches!(
+            app.pending_state,
+            Some(hjkl_vim::PendingState::AfterOp {
+                op: hjkl_vim::OperatorKind::Comment,
+                ..
+            })
+        ),
+        "`gc` must leave the comment operator pending, got {:?}",
+        app.pending_state
+    );
+    assert!(
+        app.pending_prefix_at.is_some(),
+        "`gc` chained into a pending chord without arming the which-key timer"
+    );
+    assert!(
+        !app.active_which_key_prefix().is_empty(),
+        "a pending `gc` chord must expose which-key entries"
+    );
+}
+
+/// A stale which-key prefix timestamp with no chord pending must not collapse
+/// the poll timeout to zero.
+#[test]
+fn stale_which_key_prefix_without_a_chord_keeps_the_idle_cadence() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.start_screen = None;
+    app.which_key_enabled = true;
+    app.which_key_active = false;
+    app.pending_state = None;
+    app.pending_prefix_at = Some(std::time::Instant::now() - Duration::from_secs(1));
+    assert!(
+        app.active_which_key_prefix().is_empty(),
+        "precondition: no chord is pending"
+    );
+    let timeout = app.compute_poll_timeout();
+    assert!(
+        timeout >= Duration::from_millis(100),
+        "with no chord pending the base 120 ms cadence must hold, got {timeout:?}"
+    );
+}
+
 // Splash tick advancement is now wall-clock driven inside `hjkl-splash`
 // (see its own unit tests); apps/hjkl just constructs the splash and
 // renders it. No tick assertions live here.

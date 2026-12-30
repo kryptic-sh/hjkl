@@ -425,14 +425,18 @@ impl App {
     /// Compute how long to wait for the next event.
     ///
     /// Normally 120 ms (splash animation cadence), but shortened to the soonest
-    /// of (a) which-key popup deadline, (b) chord-timeout deadline (Ambiguous →
-    /// timeout_resolve), (c) active indent-flash so each 75 ms phase paints.
+    /// of (a) which-key popup deadline while a chord is pending, (b) chord-timeout
+    /// deadline (Ambiguous → timeout_resolve), (c) active indent-flash so each
+    /// 75 ms phase paints.
     pub(crate) fn compute_poll_timeout(&self) -> Duration {
         let base = Duration::from_millis(120);
         let now = std::time::Instant::now();
         let mut t = base;
         if let Some(prefix_at) = self.pending_prefix_at {
-            if self.which_key_enabled && !self.which_key_active {
+            if self.which_key_enabled
+                && !self.which_key_active
+                && !self.active_which_key_prefix().is_empty()
+            {
                 let deadline = prefix_at + self.which_key_delay;
                 t = t.min(deadline.saturating_duration_since(now));
             }

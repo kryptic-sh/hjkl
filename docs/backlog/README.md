@@ -52,7 +52,6 @@ deletes its file and its line.
 - [Tab-bar clicks ignore the filetype icon](tab-bar-click-ranges.md)
 - [Text objects and sentence motions: gaps against vim](text-object-gaps.md)
 - [`home_dir()` in `hjkl-xdg`, then its own repository](xdg-home-dir.md)
-- [A yank or delete keeps a core busy](yank-cpu-spin.md)
 
 ## Libraries and robustness
 

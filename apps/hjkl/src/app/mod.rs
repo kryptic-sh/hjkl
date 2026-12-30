@@ -3257,6 +3257,15 @@ impl App {
         self.which_key_active = false;
     }
 
+    /// Drop a resolved `PendingState` chord together with the which-key prefix
+    /// timer. The timer belongs to the pending chord and is dropped with it;
+    /// any stale timestamp is ignored by `compute_poll_timeout`'s pending-chord
+    /// guard.
+    pub(crate) fn finish_pending_state(&mut self) {
+        self.pending_state = None;
+        self.clear_prefix_state();
+    }
+
     /// True when a chord is mid-flight across any of the three pending owners:
     /// the app keymap trie, the app-side `pending_state` FSM, or the engine's
     /// own pending chord.
