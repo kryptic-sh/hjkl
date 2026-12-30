@@ -65,6 +65,7 @@ pub mod explorer_reconcile;
 mod fs_watch;
 pub mod git_hunks;
 pub mod hop;
+mod key_route;
 pub mod keymap;
 pub mod keymap_build;
 pub mod lsp_glue;

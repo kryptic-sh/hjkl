@@ -1407,7 +1407,7 @@ impl App {
 
     /// `:qa[!]` — quit all. Blocks when any slot is dirty unless `force`.
     ///
-    /// `pub(crate)` so `event_loop.rs`'s bare `<C-c>` handler can reuse the
+    /// `pub(crate)` so `key_route.rs`'s bare `<C-c>` handler can reuse the
     /// exact same all-slots dirty check and E37 message instead of exiting
     /// unconditionally (see the doc comment at that call site).
     pub(crate) fn quit_all(&mut self, force: bool) {
