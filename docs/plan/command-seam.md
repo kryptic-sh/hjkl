@@ -127,10 +127,12 @@ beside the one it introduces.
       `OnlyFocusedWindow`'s E11 refusal moved to `action_needs` too, and the
       scroll/drag/gutter/dock/buffer-line mouse arms stay direct (no seam entry
       exists for them).
-  - **C6c.** Prompt policy: `Origin` decides whether a prompt can be shown
-    (waits on
-    [the prompt-policy decision](../backlog/prompt-policy-decision.md)), mouse
-    gated during prompts, `:cdo` stops or reports on a prompt.
+  - **C6c.** Prompt policy: `Origin` decides whether a prompt can be shown,
+    mouse gated during prompts, `:cdo` reports on a prompt. Decided by the owner
+    2026-12-30: a command that needs a prompt its origin cannot show (`Script`,
+    `Internal`, `Rpc`; `Mapping` cannot prompt until C8) reports an error and
+    leaves the buffer unchanged; `pending_disk_change` in a non-interactive
+    session stays pending with a warning.
 - **C7. Headless and embed on `App`.**
 - **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
   the same route as typed keys, prompts included.
