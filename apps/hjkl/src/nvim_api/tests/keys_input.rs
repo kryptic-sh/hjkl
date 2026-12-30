@@ -142,6 +142,76 @@ fn test_nvim_exec2_returns_dict() {
     }
 }
 
+// ── nvim_command error reporting ─────────────────────────────────────
+
+/// `nvim_command` must answer with an RPC error when the command failed: an
+/// unknown command and a `:w` on an unnamed buffer are both failures.
+#[test]
+fn nvim_command_reports_command_errors() {
+    let mut app = build_app(None).unwrap();
+
+    let resp = call(
+        &mut app,
+        "nvim_command",
+        vec![Value::from("definitely_not_a_command")],
+    );
+    let msg = match &resp[2] {
+        Value::Array(a) => a[1].as_str().unwrap_or_default().to_string(),
+        other => panic!("expected an error array, got {other:?}"),
+    };
+    assert!(
+        msg.contains("E492"),
+        "unknown command must report E492, got: {msg:?}"
+    );
+
+    let resp = call(&mut app, "nvim_command", vec![Value::from("w")]);
+    let msg = match &resp[2] {
+        Value::Array(a) => a[1].as_str().unwrap_or_default().to_string(),
+        other => panic!("expected an error array for failing :w, got {other:?}"),
+    };
+    assert!(
+        msg.contains("E32"),
+        "unnamed :w must report E32, got: {msg:?}"
+    );
+
+    let resp = call(&mut app, "nvim_command", vec![Value::from("set number")]);
+    assert_eq!(resp[2], Value::Nil, "a successful command must not error");
+    assert!(
+        app.active_editor().settings().number,
+        "the successful command must still run"
+    );
+}
+
+// ── nvim_exec2 stops on exit ────────────────────────────────────────
+
+/// `nvim_exec2` stops at the first line that asks for exit: the lines after
+/// `:q` must not run.
+#[test]
+fn nvim_exec2_stops_after_quit() {
+    let mut app = build_app(None).unwrap();
+    let before = app.active_editor().settings().shiftwidth;
+
+    let mut out: Vec<u8> = Vec::new();
+    let mut quit = false;
+    dispatch(
+        &mut app,
+        &mut quit,
+        "nvim_exec2",
+        &Value::Array(vec![Value::from("q\nset shiftwidth=9"), Value::Nil]),
+        &mut out,
+        1,
+    )
+    .expect("dispatch error");
+    let resp = decode_response(&out);
+    assert_ok(resp);
+    assert!(quit, "exec2 must report the quit to the run loop");
+    assert_eq!(
+        app.active_editor().settings().shiftwidth,
+        before,
+        "the line after :q must not run"
+    );
+}
+
 // ── nvim_feedkeys ─────────────────────────────────────────────────────
 
 #[test]
@@ -240,6 +310,27 @@ fn test_nvim_set_keymap_noremap_and_del() {
         vec![Value::from("n"), Value::from("Q")],
     );
     assert_ok(del_resp);
+}
+
+/// Deleting a mapping that does not exist reports the dispatcher's E31 error
+/// over RPC instead of answering success.
+#[test]
+fn nvim_del_keymap_missing_mapping_reports_error() {
+    let mut app = build_app(None).unwrap();
+
+    let resp = call(
+        &mut app,
+        "nvim_del_keymap",
+        vec![Value::from("n"), Value::from("zzz")],
+    );
+    let msg = match &resp[2] {
+        Value::Array(a) => a[1].as_str().unwrap_or_default().to_string(),
+        other => panic!("expected an error array, got {other:?}"),
+    };
+    assert!(
+        msg.contains("E31"),
+        "deleting a missing mapping must report E31, got: {msg:?}"
+    );
 }
 
 #[test]

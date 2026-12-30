@@ -406,6 +406,62 @@ fn record_macro_a_j_motion_replay_plays() {
     );
 }
 
+/// A replayed macro stops feeding keys as soon as a fed key asks the app to
+/// exit: the `:set number` after `:q!` must not run.
+#[test]
+fn macro_replay_stops_when_a_key_requests_exit() {
+    let mut app = App::new(None, false, None, None).unwrap();
+
+    // Record `qa:q!<CR>:set number<CR>q`. The harness keeps going after `:q!`
+    // sets the exit flag, so recording captures the whole sequence.
+    macro_key_seq(
+        &mut app,
+        &[
+            ck('q'),
+            ck('a'),
+            ck(':'),
+            ck('q'),
+            ck('!'),
+            key(KeyCode::Enter),
+            ck(':'),
+            ck('s'),
+            ck('e'),
+            ck('t'),
+            ck(' '),
+            ck('n'),
+            ck('u'),
+            ck('m'),
+            ck('b'),
+            ck('e'),
+            ck('r'),
+            key(KeyCode::Enter),
+            ck('q'),
+        ],
+    );
+    assert!(!app.active_editor().is_recording_macro());
+    assert!(
+        app.active_editor().settings().number,
+        "precondition: recording ran :set number"
+    );
+
+    // Reset what the recording itself changed, so the replay's effect is the
+    // only thing measured.
+    app.exit_requested = false;
+    app.dispatch_ex("set nonumber");
+    assert!(!app.active_editor().settings().number);
+
+    macro_key_seq(&mut app, &[ck('@'), ck('a')]);
+
+    assert!(
+        app.exit_requested,
+        "the replayed :q! must still request exit"
+    );
+    assert!(
+        !app.active_editor().settings().number,
+        ":set number after :q! must not run during replay"
+    );
+}
+
 #[test]
 fn record_macro_a_insert_text_esc_motion_replays_full() {
     // Repro for: qa A test <Esc> 0 j q  → @a should re-execute the entire

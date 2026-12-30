@@ -32,6 +32,12 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// Whether the command produced an error.
+    #[cfg(test)]
+    pub fn is_error(&self) -> bool {
+        self.error.is_some()
+    }
+
     /// The command's error message, if it produced one.
     pub fn error_text(&self) -> Option<&str> {
         self.error.as_deref()

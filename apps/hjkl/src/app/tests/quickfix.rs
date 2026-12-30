@@ -511,6 +511,100 @@ fn cfdo_runs_once_per_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Build a quickfix list with one entry in each of two temp files.
+fn two_file_quickfix_list(
+    tag: &str,
+) -> (
+    App,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    let dir = std::env::temp_dir().join(format!("hjkl_{tag}_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file_a = dir.join("a.txt");
+    let file_b = dir.join("b.txt");
+    std::fs::write(&file_a, "alpha\nbeta\n").unwrap();
+    std::fs::write(&file_b, "uno\ndos\n").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.quickfix.set(vec![
+        QfEntry {
+            path: file_a.clone(),
+            row: 0,
+            col: 0,
+            kind: QfKind::Grep,
+            message: "a0".into(),
+        },
+        QfEntry {
+            path: file_b.clone(),
+            row: 0,
+            col: 0,
+            kind: QfKind::Grep,
+            message: "b0".into(),
+        },
+    ]);
+    (app, dir, file_a, file_b)
+}
+
+#[test]
+fn cdo_stops_when_the_command_requests_exit() {
+    let (mut app, dir, file_a, file_b) = two_file_quickfix_list("cdo_exit");
+
+    app.handle_quickfix_command(QfCommand::Do {
+        cmd: "q".to_string(),
+        per_file: false,
+    });
+
+    assert!(app.exit_requested, ":q must request exit");
+    assert_eq!(
+        app.quickfix.cursor(),
+        0,
+        ":cdo must stop on the entry whose command requested exit"
+    );
+    assert_eq!(
+        app.active().filename.as_deref(),
+        Some(file_a.as_path()),
+        "the first file stays current"
+    );
+    assert!(
+        !app.slots
+            .iter()
+            .any(|s| s.filename.as_deref() == Some(file_b.as_path())),
+        "the second file must never be opened"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cdo_continues_after_a_failing_command() {
+    let (mut app, dir, file_a, file_b) = two_file_quickfix_list("cdo_error");
+
+    app.handle_quickfix_command(QfCommand::Do {
+        cmd: "definitely_not_a_command".to_string(),
+        per_file: false,
+    });
+
+    assert_eq!(
+        app.quickfix.cursor(),
+        1,
+        ":cdo must still visit the next entry after a failing command"
+    );
+    assert_eq!(
+        app.active().filename.as_deref(),
+        Some(file_b.as_path()),
+        "the second file must be opened after the failing command"
+    );
+    assert!(
+        app.slots
+            .iter()
+            .any(|s| s.filename.as_deref() == Some(file_a.as_path())),
+        "the first file stays open"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ── :colder / :cnewer list-stack tests (#261 Phase 5b) ──────────────────────
 
 /// Helper: populate quickfix via Expr (non-append) with a given `%l:%c:%m` line.
