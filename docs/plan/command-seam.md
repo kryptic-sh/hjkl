@@ -1,6 +1,6 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5, C6a and C6b1 done; C6b2–C6b3, C6c and
+**Status: in progress (2026-12-30): C1–C5, C6a and C6b1–C6b2 done; C6b3, C6c and
 C7–C9 remain.** Asked by the owner after a review found bugs that had one cause:
 each place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
@@ -115,7 +115,10 @@ beside the one it introduces.
       through `run_action(ExplorerActivate)`. Done 2026-12-30.
     - **C6b2.** Menu actions through `run` (the trailing `self.settle()` goes);
       decide whether actions get a needs check so the shell/file guards in
-      `open_grep_picker` and `git_hunks` can drop, or keep them and say so.
+      `open_grep_picker` and `git_hunks` can drop, or keep them and say so. Done
+      2026-12-30: `Command::Menu` and `run_menu_action`, `action_needs` /
+      `menu_needs` reuse the table's `Needs`, and the menu-path guards dropped;
+      see `docs/backlog/action-needs-coverage.md` for what is still unwalked.
     - **C6b3.** The remaining mouse action arms (tab close, middle-click tab,
       border double-click, Ctrl+click goto-def) and the `:make` test rewrite so
       the `quickfix.rs` shell guards can drop. Timers dispatch nothing new today
