@@ -8,7 +8,10 @@ use crate::app::command_table::{
     self as table,
     BarRule,
     ExpandRule,
+    Needs,
     RangeRule,
+    ShellRule,
+    SpecialRule,
 };
 
 #[test]
@@ -285,6 +288,165 @@ fn table_abbreviations_resolve_to_the_expected_names() {
     }
 }
 
+/// Every table entry declares exactly the needs it has. One row per entry: a
+/// new entry without a row fails, and a row naming no entry fails.
+#[test]
+fn every_entry_declares_the_needs_it_has() {
+    let none = Needs::NONE;
+    let window = Needs {
+        window: true,
+        ..Needs::NONE
+    };
+    let file = Needs {
+        file: true,
+        ..Needs::NONE
+    };
+    let shell_out = Needs {
+        shell: ShellRule::ShellOut,
+        ..Needs::NONE
+    };
+    let shell_out_and_file = Needs {
+        shell: ShellRule::ShellOut,
+        file: true,
+        ..Needs::NONE
+    };
+    let expected: &[(&str, Needs)] = &[
+        // App entries.
+        ("write", none),
+        ("write!", none),
+        ("wall", none),
+        ("wall!", none),
+        // `:qall` declines non-blank args and falls through to `hjkl-ex`
+        // (`qall_handler` ignores them), so its E37 check stays in `quit_all`
+        // until argument validation lives in the table.
+        ("qall", none),
+        ("qall!", none),
+        ("wqall", none),
+        ("wqall!", none),
+        ("xall", none),
+        ("xall!", none),
+        ("x", none),
+        ("x!", none),
+        ("set", none),
+        ("b#", none),
+        ("debug", none),
+        ("LspDiagnostics", none),
+        ("map", none),
+        ("noremap", none),
+        ("nm", none),
+        ("nmap", none),
+        ("nnoremap", none),
+        ("nunmap", none),
+        ("nmapclear", none),
+        ("vmap", none),
+        ("vnoremap", none),
+        ("vunmap", none),
+        ("vmapclear", none),
+        ("xmap", none),
+        ("xnoremap", none),
+        ("xunmap", none),
+        ("xmapclear", none),
+        ("imap", none),
+        ("inoremap", none),
+        ("iunmap", none),
+        ("imapclear", none),
+        ("omap", none),
+        ("onoremap", none),
+        ("ounmap", none),
+        ("omapclear", none),
+        ("cmap", none),
+        ("cnoremap", none),
+        ("cunmap", none),
+        ("cmapclear", none),
+        ("tmap", none),
+        ("tnoremap", none),
+        ("tunmap", none),
+        ("tmapclear", none),
+        ("unmap", none),
+        ("mapclear", none),
+        // Host entries.
+        ("tabnext", none),
+        ("split", window),
+        ("vsplit", window),
+        ("close", none),
+        ("tabnew", none),
+        ("tabprevious", none),
+        ("tabclose", none),
+        ("tabmove", none),
+        (
+            "only",
+            Needs {
+                special: SpecialRule::NotCmdlineWindow,
+                ..Needs::NONE
+            },
+        ),
+        ("bnext", none),
+        ("bprevious", none),
+        ("bfirst", none),
+        ("blast", none),
+        ("buffers", none),
+        ("clipboard", none),
+        ("picker", none),
+        ("rg", shell_out),
+        ("b", none),
+        ("bpicker", none),
+        ("checktime", none),
+        ("DiffOrig", file),
+        ("diffthis", none),
+        ("diffsplit", none),
+        ("diffoff", none),
+        ("vnew", window),
+        ("new", window),
+        ("tabfirst", none),
+        ("tablast", none),
+        ("tabonly", none),
+        ("tabs", none),
+        ("resize", none),
+        ("vertical", none),
+        ("Rename", none),
+        ("LspFormat", none),
+        ("GitDiff", file),
+        ("GitStage", shell_out_and_file),
+        ("GitRevert", shell_out_and_file),
+        ("GitUnstage", shell_out_and_file),
+        // `:GitBlame`'s unreadable-name guard fires only when blame is turned
+        // on, so it stays in `toggle_blame_column`.
+        ("GitBlame", none),
+        ("LspCodeAction", none),
+        ("LspInfo", none),
+        (
+            "Anvil",
+            Needs {
+                shell: ShellRule::ShellCommands,
+                ..Needs::NONE
+            },
+        ),
+        ("notifications", none),
+        ("syntax", none),
+        ("colorscheme", none),
+    ];
+
+    let mut rows: std::collections::HashMap<&str, Needs> = std::collections::HashMap::new();
+    for (name, needs) in expected {
+        assert!(
+            rows.insert(name, *needs).is_none(),
+            "duplicate needs row for `{name}`"
+        );
+    }
+    for spec in table::entries() {
+        let Some(needs) = rows.remove(spec.name) else {
+            panic!("`{}` has no needs row", spec.name);
+        };
+        assert_eq!(spec.needs, needs, "`{}` needs changed", spec.name);
+    }
+    let mut stale: Vec<&&str> = rows.keys().collect();
+    stale.sort_unstable();
+    assert!(
+        stale.is_empty(),
+        "needs rows name no table entry: {stale:?}"
+    );
+}
+
 #[test]
 fn table_rule_fields_are_declared() {
     let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
@@ -297,11 +459,6 @@ fn table_rule_fields_are_declared() {
         assert_eq!(spec.range, expected_range, "`{}`", spec.name);
         assert_eq!(spec.bar, BarRule::Splits, "`{}`", spec.name);
         assert_eq!(spec.expand, ExpandRule::Args, "`{}`", spec.name);
-        assert!(
-            !spec.needs.shell && !spec.needs.file && !spec.needs.modifiable && !spec.needs.window,
-            "`{}` needs nothing yet",
-            spec.name
-        );
         assert!(
             spec.min_prefix > 0 && spec.min_prefix <= spec.name.len(),
             "`{}` has min_prefix {} for a {} letter name",

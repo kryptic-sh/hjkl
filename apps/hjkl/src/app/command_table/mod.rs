@@ -2,9 +2,9 @@
 //!
 //! Every ex command the app itself handles has an entry here: its name, exact
 //! aliases, abbreviation prefix length, argument kind and choices, and the
-//! rules the seam plans to enforce (range, bar, argument expansion, needs —
-//! declared now, enforced by later slices). Dispatch resolves a command word
-//! through [`lookup`], and the handler runs it; completion reads the same
+//! rules dispatch enforces (range, needs) or the seam plans to enforce (bar,
+//! argument expansion). Dispatch resolves a command word through [`lookup`],
+//! enforces its [`Needs`], and the handler runs it; completion reads the same
 //! lookup through [`resolve`] (the table first, then the registries the table
 //! does not carry yet) and [`completion_names`].
 //!
@@ -98,33 +98,75 @@ pub enum ExpandRule {
     Args,
 }
 
-/// What a command needs from the editor before it can run. Declared for the
-/// checks that will move out of the handlers into dispatch; nothing enforces
-/// it yet, so every entry carries [`Needs::NONE`].
+/// What a command needs from the editor before it can run.
+///
+/// Declared for the dispatch gate that enforces them: the checks run in field
+/// order and each one emits the exact error its handler used to push.
 #[allow(
     dead_code,
-    reason = "the flags are declared for later enforcement and read by the table tests"
+    reason = "the fields are declared for the dispatch gate and read by the table tests"
 )]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct Needs {
-    /// Spawns a shell or another external process.
-    pub shell: bool,
-    /// Reads or writes a file.
+    /// When shell-outs are disabled, which refusal message the command prints
+    /// (see [`ShellRule`]).
+    pub shell: ShellRule,
+    /// Reads the active buffer's file by name: dispatch refuses with the
+    /// `resolve_read_path` error when the name escapes the fs policy
+    /// (`App::refuse_unreadable_name`: no-op for an unnamed buffer). Path
+    /// arguments and write-path confinement stay in the handlers.
     pub file: bool,
-    /// Changes buffer content, so the buffer must be modifiable.
+    /// Changes the active buffer: dispatch refuses with E21 when
+    /// `'modifiable'` is off, or when the read-only blame view is active
+    /// (`App::refuse_unmodifiable`).
     pub modifiable: bool,
-    /// Needs an editor window rather than a special dock buffer.
+    /// Whether the command may run in a special window (see [`SpecialRule`]).
+    pub special: SpecialRule,
+    /// Discards unsaved changes: dispatch refuses with E37 naming the first
+    /// dirty non-special buffer (`App::refuse_unsaved_changes`). Commands that
+    /// save first (`:wq`, `:x`) keep their check in the handler.
+    pub unsaved: bool,
+    /// Acts on a window: dispatch reroutes focus off a dock or the
+    /// command-line window with `App::focus_editor_window_for_open` before the
+    /// handler runs. A reroute, never a refusal.
     pub window: bool,
 }
 
 impl Needs {
     /// Nothing required beyond an open editor.
     pub const NONE: Self = Self {
-        shell: false,
+        shell: ShellRule::None,
         file: false,
         modifiable: false,
+        special: SpecialRule::Any,
+        unsaved: false,
         window: false,
     };
+}
+
+/// What a command does when shell-outs are disabled
+/// ([`hjkl_engine::policy::shell_disabled`]).
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ShellRule {
+    /// Spawns no process.
+    None,
+    /// Spawns a process; refused with the app's shell-out message
+    /// (`App::refuse_without_shell`).
+    ShellOut,
+    /// Spawns a process; refused with the plugin manager's shell-policy
+    /// message, on the bus as `E: …`.
+    ShellCommands,
+}
+
+/// Whether the command runs in a special window or refuses there.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum SpecialRule {
+    /// Runs with any window focused; a dock or the command-line window is the
+    /// command's own business (`:close` closes the dock, `:split` reroutes).
+    Any,
+    /// Refuses with E11 while the command-line window has focus. A focused
+    /// dock is not a refusal — the handler keeps its own no-op (`:only`).
+    NotCmdlineWindow,
 }
 
 /// What an app-side handler did with one invocation.
@@ -147,7 +189,7 @@ pub type Handler = fn(&mut App, &str, Origin, Option<hjkl_ex::LineRange>) -> Han
     not(test),
     allow(
         dead_code,
-        reason = "bar and needs are declared for later enforcement and read by the table tests"
+        reason = "bar is declared for the `|` parser and read by the table tests"
     )
 )]
 pub struct CommandSpec {

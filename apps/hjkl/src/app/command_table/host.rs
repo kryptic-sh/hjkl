@@ -19,17 +19,40 @@ use super::{
     Handler,
     Needs,
     RangeRule,
+    ShellRule,
+    SpecialRule,
     split_word,
 };
 
 /// One host entry: no range, `|` splits, `%`/`#` expand, and no declared
-/// needs yet.
+/// needs.
 const fn spec(
     name: &'static str,
     aliases: &'static [&'static str],
     min_prefix: usize,
     arg: ArgKind,
     arg_choices: &'static [&'static str],
+    handler: Handler,
+) -> CommandSpec {
+    spec_needs(
+        name,
+        aliases,
+        min_prefix,
+        arg,
+        arg_choices,
+        Needs::NONE,
+        handler,
+    )
+}
+
+/// One host entry that declares [`Needs`].
+const fn spec_needs(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    min_prefix: usize,
+    arg: ArgKind,
+    arg_choices: &'static [&'static str],
+    needs: Needs,
     handler: Handler,
 ) -> CommandSpec {
     CommandSpec {
@@ -41,7 +64,7 @@ const fn spec(
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
-        needs: Needs::NONE,
+        needs,
         handler,
     }
 }
@@ -779,8 +802,30 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
     // Phase 4a
     spec("tabnext", &["tabn"], 4, ArgKind::None, &[], tabnext),
     // Phase 4b
-    spec("split", &["sp"], 2, ArgKind::Path, &[], split),
-    spec("vsplit", &["vsp"], 2, ArgKind::Path, &[], vsplit),
+    spec_needs(
+        "split",
+        &["sp"],
+        2,
+        ArgKind::Path,
+        &[],
+        Needs {
+            window: true,
+            ..Needs::NONE
+        },
+        split,
+    ),
+    spec_needs(
+        "vsplit",
+        &["vsp"],
+        2,
+        ArgKind::Path,
+        &[],
+        Needs {
+            window: true,
+            ..Needs::NONE
+        },
+        vsplit,
+    ),
     spec("close", &["clo"], 3, ArgKind::None, &[], close),
     spec(
         "tabnew",
@@ -800,7 +845,18 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
     ),
     spec("tabclose", &["tabc"], 4, ArgKind::None, &[], tabclose),
     spec("tabmove", &[], 4, ArgKind::Raw, &[], tabmove),
-    spec("only", &["on"], 2, ArgKind::None, &[], only),
+    spec_needs(
+        "only",
+        &["on"],
+        2,
+        ArgKind::None,
+        &[],
+        Needs {
+            special: SpecialRule::NotCmdlineWindow,
+            ..Needs::NONE
+        },
+        only,
+    ),
     // Phase 4c
     spec("bnext", &["bn"], 2, ArgKind::None, &[], bnext),
     spec(
@@ -817,23 +873,62 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
     spec("clipboard", &[], 4, ArgKind::None, &[], clipboard),
     // Phase 4d2
     spec("picker", &[], 6, ArgKind::None, &[], picker),
-    spec("rg", &[], 2, ArgKind::Raw, &[], rg),
+    // `:rg` runs a grep program through the picker's source.
+    spec_needs(
+        "rg",
+        &[],
+        2,
+        ArgKind::Raw,
+        &[],
+        Needs {
+            shell: ShellRule::ShellOut,
+            ..Needs::NONE
+        },
+        rg,
+    ),
     spec("b", &[], 1, ArgKind::View, &[], b),
     spec("bpicker", &[], 6, ArgKind::None, &[], bpicker),
     spec("checktime", &[], 5, ArgKind::None, &[], checktime),
-    spec(
+    // `:DiffOrig` reads the active buffer's file by name.
+    spec_needs(
         "DiffOrig",
         &[],
         "DiffOrig".len(),
         ArgKind::None,
         &[],
+        Needs {
+            file: true,
+            ..Needs::NONE
+        },
         diff_orig,
     ),
     spec("diffthis", &[], 5, ArgKind::None, &[], diffthis),
     spec("diffsplit", &[], 5, ArgKind::Path, &[], diffsplit),
     spec("diffoff", &[], 5, ArgKind::None, &[], diffoff),
-    spec("vnew", &[], 4, ArgKind::None, &[], vnew),
-    spec("new", &[], 3, ArgKind::None, &[], new),
+    spec_needs(
+        "vnew",
+        &[],
+        4,
+        ArgKind::None,
+        &[],
+        Needs {
+            window: true,
+            ..Needs::NONE
+        },
+        vnew,
+    ),
+    spec_needs(
+        "new",
+        &[],
+        3,
+        ArgKind::None,
+        &[],
+        Needs {
+            window: true,
+            ..Needs::NONE
+        },
+        new,
+    ),
     spec(
         "tabfirst",
         &["tabrewind", "tabr"],
@@ -850,38 +945,61 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
     spec("vertical", &["vert"], 4, ArgKind::Raw, &[], vertical),
     spec("Rename", &[], 6, ArgKind::Raw, &[], rename),
     spec("LspFormat", &["Format"], 9, ArgKind::None, &[], lsp_format),
-    spec(
+    // The git commands read the active buffer's file by name; Stage, Unstage
+    // and Revert also run `git apply`.
+    spec_needs(
         "GitDiff",
         &[],
         "GitDiff".len(),
         ArgKind::None,
         &[],
+        Needs {
+            file: true,
+            ..Needs::NONE
+        },
         git_diff,
     ),
-    spec(
+    spec_needs(
         "GitStage",
         &[],
         "GitStage".len(),
         ArgKind::None,
         &[],
+        Needs {
+            shell: ShellRule::ShellOut,
+            file: true,
+            ..Needs::NONE
+        },
         git_stage,
     ),
-    spec(
+    spec_needs(
         "GitRevert",
         &[],
         "GitRevert".len(),
         ArgKind::None,
         &[],
+        Needs {
+            shell: ShellRule::ShellOut,
+            file: true,
+            ..Needs::NONE
+        },
         git_revert,
     ),
-    spec(
+    spec_needs(
         "GitUnstage",
         &[],
         "GitUnstage".len(),
         ArgKind::None,
         &[],
+        Needs {
+            shell: ShellRule::ShellOut,
+            file: true,
+            ..Needs::NONE
+        },
         git_unstage,
     ),
+    // `:GitBlame`'s unreadable-name guard fires only when blame is turned on,
+    // so it stays in `toggle_blame_column` rather than at the gate.
     spec(
         "GitBlame",
         &[],
@@ -899,12 +1017,18 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
         lsp_code_action,
     ),
     spec("LspInfo", &[], 7, ArgKind::None, &[], lsp_info),
-    spec(
+    // `:Anvil` installs run package-manager build scripts: shell-out in
+    // disguise, gated on the shell policy like `:!` and `:make`.
+    spec_needs(
         "Anvil",
         &[],
         5,
         ArgKind::Enum,
         &["install", "uninstall", "update"],
+        Needs {
+            shell: ShellRule::ShellCommands,
+            ..Needs::NONE
+        },
         anvil,
     ),
     spec(
