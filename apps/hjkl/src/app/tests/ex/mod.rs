@@ -5,6 +5,7 @@ use super::*;
 mod anvil;
 mod buffers;
 mod colorscheme;
+mod command_table;
 mod disk_changes;
 mod eol;
 mod expansion;

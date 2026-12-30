@@ -11,8 +11,8 @@ use crate::save::{
     confine_save_path,
     save_file_durable,
 };
-use crate::set_tokens::SetLine;
 
+use super::command_table;
 use super::disk_baseline::{
     DiskBaseline,
     OnDisk,
@@ -99,16 +99,10 @@ fn strip_trailing_ws_preserving_breaks(s: &str) -> String {
 
 /// Supplemental ex-command NAMES for the `:` completion popup (issue #307).
 ///
-/// These commands EXECUTE via bespoke intercepts and are NOT in either ex
-/// registry, so command-name completion never surfaces them. We inject them as
-/// completion-only candidates (they resolve to `ArgKind::None` — no typed-arg
-/// completion here, which is fine).
-///
-/// KEEP IN SYNC with the two dispatch sites that own these names:
-///   - the `:map`-family verbs accepted by `keymap::parse_mode_groups`
-///     (executed in `mappings_dispatch.rs::try_handle_runtime_map`), and
-///   - the app-intercepted command names matched directly in `dispatch_ex`
-///     below (`:b#`, `:debug`) that no registry knows about.
+/// These commands are the app's own — the `:map` family and `:b#` / `:debug` —
+/// and live in `command_table`, not in either registry, so command-name
+/// completion lists them from here until C4c moves completion onto the table.
+/// The table's names must keep covering this list (a test checks it).
 ///
 /// Names that ARE registered (`:set`, `:write`, `:wall`, `:qall`, `:wqall`, …)
 /// are intentionally excluded — completion already lists them. `:set mouse`
@@ -306,12 +300,12 @@ impl App {
             let raw_owned = raw.to_string();
             Self::push_history(&mut self.ex_history, &raw_owned);
         }
-        self.dispatch_ex_inner(cmd);
+        self.dispatch_ex_inner(cmd, origin);
         self.settle();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
     }
 
-    fn dispatch_ex_inner(&mut self, cmd: &str) {
+    fn dispatch_ex_inner(&mut self, cmd: &str, origin: Origin) {
         let raw = cmd.trim();
         if raw.is_empty() {
             return;
@@ -344,10 +338,13 @@ impl App {
                     .map(|c| c.name.to_string())
                     .unwrap_or(name)
             };
+            let table_skips = command_table::lookup(&canon)
+                .is_some_and(|spec| spec.expand == command_table::ExpandRule::None);
             if matches!(
                 canon.as_str(),
                 "substitute" | "global" | "vglobal" | "normal"
-            ) {
+            ) || table_skips
+            {
                 raw.to_string()
             } else {
                 let ctx = build_expand_context(self);
@@ -358,10 +355,6 @@ impl App {
         // Shadow both `raw` and `cmd` so all dispatch arms see the expanded text.
         let raw = cmd_expanded.as_str();
         let cmd = raw;
-
-        if self.try_handle_runtime_map(raw) {
-            return;
-        }
 
         // Resolve abbreviations via hjkl-ex registry (replaces legacy
         // ex::canonical_command_name). Splits the first word, resolves it
@@ -388,155 +381,27 @@ impl App {
             }
         };
 
-        // App-level `:set mouse` / `:set nomouse` / `:set mouse=<flags>` /
-        // `:set explorer.open=…` / `:set endofline` — host-owned state, not
-        // engine options (hjkl's option registry rejects them), so the host
-        // intercepts these tokens here via the shared `set_tokens` pass.
-        // [`crate::set_tokens::SetHost`] for `App` applies what each token
-        // means in TUI mode; residual tokens (if any) flow through to the
-        // engine as a rebuilt `:set ...` line so combined forms like
-        // `:set nu nomouse` work.
-        let rebuilt: String;
-        let intercepted: Option<SetLine> = cmd.strip_prefix("set ").map(|body| {
-            let body = body.trim();
-            if body.is_empty() {
-                SetLine::PassThrough
-            } else {
-                crate::set_tokens::intercept_set_tokens(body, self)
-            }
-        });
-        let cmd: &str = match intercepted {
-            None | Some(SetLine::PassThrough) => cmd,
-            Some(SetLine::Swallow) => return,
-            Some(SetLine::Rebuild(line)) => {
-                rebuilt = line;
-                &rebuilt
-            }
-        };
-
-        // `:perf` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-
-        // stays inline: :set background= reloads theme + recomputes; intricate enough to justify legacy intercept.
-        if let Some(rest) = cmd.strip_prefix("set background=") {
-            match rest.trim() {
-                "dark" => {
-                    self.apply_colorscheme("dark");
-                    self.bus.info("background=dark");
-                    return;
-                }
-                "light" => {
-                    self.apply_colorscheme("light");
-                    self.bus.info("background=light");
-                    return;
-                }
-                other => {
-                    self.bus
-                        .error(format!("E: unknown background value: {other}"));
-                    return;
-                }
-            }
-        }
-
-        // `:colorscheme [name]` / `:colo` — migrated to the host registry
-        // (ex_host_cmds.rs `ColorschemeCmd`). `:set background=` above still
-        // calls `apply_colorscheme` directly.
-
-        // `:picker` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-        // `:rg [pattern]` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-        // `:b [num|name]` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-
-        // Multi-buffer commands — canonical names from COMMAND_NAMES table.
-        // NOTE: bnext, bprevious/bNext, bfirst, blast, buffers/ls/files, clipboard,
-        // bpicker, b <arg> are handled by HostCmd impls in ex_host_cmds.rs (Phase 4c/4d2).
-        // `:x` is `:wq`, except that it writes only a modified buffer.
-        if matches!(cmd.split(' ').next(), Some("x" | "x!")) {
-            self.handle_ex_effect(ExEffect::Quit {
-                force: cmd.starts_with("x!"),
-                save: self.active_is_dirty(),
-            });
-            return;
-        }
-        // NOTE: wall/qall/qall!/wqall/wqall! are KEPT here — hjkl-ex returns
-        // single-buffer Save/Quit effects which diverge from the app's write_all /
-        // quit_all semantics that iterate all slots or set exit_requested directly.
-        match cmd {
-            // TODO(4c): `:b#` cannot be migrated — split_name_args treats the
-            // trailing `#` as an arg, so the resolved name is never "b#".
-            // Leave this legacy arm in place until parse::split_name_args is
-            // extended to accept a trailing `#` for buffer commands.
-            "b#" => {
-                self.buffer_alt();
-                return;
-            }
-            "wall" | "wall!" => {
-                self.write_all(cmd.ends_with('!'));
-                return;
-            }
-            "qall" => {
-                self.quit_all(false);
-                return;
-            }
-            "qall!" => {
-                self.quit_all(true);
-                return;
-            }
-            "wqall" | "xall" => {
-                self.write_quit_all(false);
-                return;
-            }
-            "wqall!" | "xall!" => {
-                self.write_quit_all(true);
-                return;
-            }
-            // `:debug` — toggle global debug mode (catch-all diagnostic flag).
-            // `:debug on` / `:debug off` set it explicitly. Currently the
-            // explorer reads it to render its raw buffer (no glyph overlay).
-            "debug" => {
-                self.debug_mode = !self.debug_mode;
-                self.bus.info(format!(
-                    "debug mode {}",
-                    if self.debug_mode { "on" } else { "off" }
-                ));
-                return;
-            }
-            "debug on" => {
-                self.debug_mode = true;
-                self.bus.info("debug mode on");
-                return;
-            }
-            "debug off" => {
-                self.debug_mode = false;
-                self.bus.info("debug mode off");
-                return;
-            }
-            _ => {}
-        }
-
-        // `:checktime` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
-
-        // `:write[!]` — intercept before the engine to carry `!` to the save.
-        if cmd == "write"
-            || cmd == "write!"
-            || cmd.starts_with("write ")
-            || cmd.starts_with("write!")
+        // The app's command table: one lookup decides the app-side commands
+        // (and the `:map` family). A handler that does not claim this
+        // invocation (e.g. `:wall foo`, which never matched the old whole-line
+        // arm) falls through to the host registry and `hjkl-ex` below.
+        if let Some(spec) = command_table::lookup(command_table::word_of(cmd))
+            && matches!(
+                (spec.handler)(self, cmd, origin),
+                command_table::Handled::Done
+            )
         {
-            let force = cmd == "write!" || cmd.starts_with("write!");
-            let path_arg = if let Some(rest) = cmd.strip_prefix("write!") {
-                rest.trim()
-            } else if let Some(rest) = cmd.strip_prefix("write ") {
-                rest.trim()
-            } else {
-                ""
-            };
-            let target = if path_arg.is_empty() {
-                None
-            } else {
-                Some(PathBuf::from(path_arg))
-            };
-            self.do_save(target, force);
             return;
         }
 
+        self.dispatch_ex_fallthrough(cmd);
+    }
+
+    /// The rest of ex dispatch for commands the app table does not claim: the
+    /// host registry, then `hjkl-ex`, then [`Self::handle_ex_effect`]. A table
+    /// handler's [`command_table::Handled::FallThrough`] path (and the `:set`
+    /// residual line after host-token interception) lands here too.
+    pub(super) fn dispatch_ex_fallthrough(&mut self, cmd: &str) {
         // `:sp[lit]` / `:vsp[lit]` — migrated to Phase 4b host registry (ex_host_cmds.rs).
         // `:vnew` — migrated to Phase 4d2 host registry (ex_host_cmds.rs).
         // `:close` / `:only` — migrated to Phase 4b host registry (ex_host_cmds.rs).
@@ -1473,7 +1338,7 @@ impl App {
     /// `:wa[!]` — write every changed buffer; `force` writes past the guards of
     /// [`Self::save_slot`]. Returns `false` when a changed buffer was not
     /// written, each one reported.
-    fn write_all(&mut self, force: bool) -> bool {
+    pub(super) fn write_all(&mut self, force: bool) -> bool {
         let mut written = 0usize;
         let mut failed = 0usize;
         for i in 0..self.slots.len() {
@@ -1606,7 +1471,7 @@ impl App {
 
     /// `:wqa[!]` / `:xa[!]` — write every changed buffer, then quit unless one
     /// was not written.
-    fn write_quit_all(&mut self, force: bool) {
+    pub(super) fn write_quit_all(&mut self, force: bool) {
         if self.write_all(force) {
             self.quit_all(false);
         }

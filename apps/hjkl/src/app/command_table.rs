@@ -1,0 +1,622 @@
+//! The app's one command table and its lookup.
+//!
+//! Every ex command the app itself handles has an entry here: its name, exact
+//! aliases, abbreviation prefix length, argument kind, and the rules the seam
+//! plans to enforce (range, bar, argument expansion, needs — declared now,
+//! enforced by later slices). Dispatch resolves a command word through
+//! [`lookup`], and the handler runs it; the same lookup is what completion
+//! will read once completion moves onto the table.
+//!
+//! The table owns the names the app used to match by hand in
+//! `ex_dispatch.rs` — including the ones the [`hjkl_ex`] registry also carries
+//! for headless and embed use (`write`, `wall`, `qall`, `wqall`, `xall`, `x`,
+//! `set`). The app entry wins by lookup; names the table does not carry still
+//! go to the host registry and then `hjkl_ex::try_dispatch`.
+//!
+//! A handler gets the whole expanded command line (trimmed) and returns
+//! [`Handled::FallThrough`] when the invocation is not the shape the app used
+//! to intercept (for example `:wall foo`, which never matched the old
+//! whole-line `match cmd` arm). Dispatch then continues with the host
+//! registry and the `hjkl-ex` registry, keeping the old precedence exactly.
+
+use std::path::PathBuf;
+
+use hjkl_ex::ArgKind;
+
+use crate::set_tokens::SetLine;
+
+use super::{
+    App,
+    Origin,
+};
+
+/// Whether a leading range is allowed on the command. Declared for the host
+/// commands C4b moves onto the table; every app entry here is
+/// [`RangeRule::None`] and range handling stays in the `hjkl-ex` fallback.
+#[expect(dead_code, reason = "declared for C4b; no entry carries it yet")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum RangeRule {
+    /// No leading range.
+    None,
+    /// A leading range is accepted but not required.
+    Optional,
+    /// The command needs a leading range.
+    Required,
+}
+
+/// Where a `|` after the command goes (vim's `:help :bar`). Declared for C9,
+/// which will split `|`-separated lines; nothing reads it yet.
+#[expect(dead_code, reason = "declared for C9; no entry carries it yet")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum BarRule {
+    /// `|` ends this command and starts the next one on the line.
+    Splits,
+    /// `|` is part of this command's argument and never splits it.
+    InArgument,
+}
+
+/// Whether `%`, `#` and `<cword>` expand in the command's argument.
+///
+/// The `ExpandRule::None` names today are the hard-coded deny-list
+/// (`substitute`, `global`, `vglobal`, `normal`), none of which is an app
+/// entry; every entry here takes [`ExpandRule::Args`]. `dispatch_ex_inner`
+/// honours both the table rule and the deny-list, so behaviour is unchanged
+/// until C9 moves the gate fully onto the table.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ExpandRule {
+    /// The argument is literal.
+    None,
+    /// `%`, `#`, `<cword>` and `<cWORD>` expand in the argument.
+    Args,
+}
+
+/// What a command needs from the editor before it can run. Declared for C5,
+/// which moves the checks out of the handlers into dispatch; nothing enforces
+/// it yet, so every entry carries [`Needs::NONE`].
+#[allow(
+    dead_code,
+    reason = "the flags are declared for C5 and read by the table tests"
+)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct Needs {
+    /// Spawns a shell or another external process.
+    pub shell: bool,
+    /// Reads or writes a file.
+    pub file: bool,
+    /// Changes buffer content, so the buffer must be modifiable.
+    pub modifiable: bool,
+    /// Needs an editor window rather than a special dock buffer.
+    pub window: bool,
+}
+
+impl Needs {
+    /// Nothing required beyond an open editor.
+    pub const NONE: Self = Self {
+        shell: false,
+        file: false,
+        modifiable: false,
+        window: false,
+    };
+}
+
+/// What an app-side handler did with one invocation.
+pub enum Handled {
+    /// The handler ran the command (any messages went to the bus).
+    Done,
+    /// The invocation is not the shape the app intercepts; dispatch continues
+    /// with the host registry and `hjkl-ex`.
+    FallThrough,
+}
+
+/// One entry of the app's command table.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "arg, range, bar and needs are read by the table tests and enforced by C4b/C5/C9"
+    )
+)]
+pub struct CommandSpec {
+    /// Canonical command name.
+    pub name: &'static str,
+    /// Exact alternate spellings (vim aliases such as `wa` for `wall`).
+    pub aliases: &'static [&'static str],
+    /// Shortest prefix that resolves to this entry. Matches the `hjkl-ex`
+    /// registry's value for every name the two share, so an abbreviation
+    /// resolves the same way either side of the lookup.
+    pub min_prefix: usize,
+    /// What kind of argument the command takes.
+    pub arg: ArgKind,
+    /// Whether a leading range is allowed (C4b).
+    pub range: RangeRule,
+    /// How a `|` after the command is treated (C9).
+    pub bar: BarRule,
+    /// Whether `%`/`#`/`<cword>` expand in the argument (C9 gates on it).
+    pub expand: ExpandRule,
+    /// What the command needs (C5 enforces it).
+    pub needs: Needs,
+    /// Runs the command with the whole expanded, canonicalised line.
+    pub handler: fn(&mut App, &str, Origin) -> Handled,
+}
+
+/// Split `line` into the command word and the rest of the line, the separator
+/// kept with the rest.
+///
+/// The word runs to the first whitespace, except that an alphabetic word
+/// followed by `!` and more glued text splits right after the `!`
+/// (`write!foo` → `("write!", "foo")`), matching how `hjkl-ex` splits a
+/// trailing `!` off a command name.
+pub fn split_word(line: &str) -> (&str, &str) {
+    let end = line.find(char::is_whitespace).unwrap_or(line.len());
+    let token = &line[..end];
+    if let Some(bang) = token.find('!')
+        && bang > 0
+        && bang + 1 < token.len()
+        && token[..bang].bytes().all(|b| b.is_ascii_alphabetic())
+    {
+        return (&line[..=bang], &line[bang + 1..]);
+    }
+    (&line[..end], &line[end..])
+}
+
+/// The command word of `line`, as [`lookup`] wants it.
+pub fn word_of(line: &str) -> &str {
+    split_word(line).0
+}
+
+/// Resolve `word` to a table entry.
+///
+/// Priority is the same as `hjkl_ex::Registry::resolve`:
+/// 1. exact match against a name;
+/// 2. exact match against an alias;
+/// 3. unambiguous prefix of a name, input length at least `min_prefix`.
+pub fn lookup(word: &str) -> Option<&'static CommandSpec> {
+    if word.is_empty() {
+        return None;
+    }
+    if let Some(spec) = entries().iter().find(|s| s.name == word) {
+        return Some(spec);
+    }
+    if let Some(spec) = entries().iter().find(|s| s.aliases.contains(&word)) {
+        return Some(spec);
+    }
+    let mut candidates = entries()
+        .iter()
+        .filter(|s| s.name.starts_with(word) && word.len() >= s.min_prefix);
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first)
+}
+
+/// Every entry of the table, in declaration order.
+pub fn entries() -> &'static [CommandSpec] {
+    TABLE
+}
+
+static TABLE: &[CommandSpec] = &[
+    CommandSpec {
+        name: "write",
+        aliases: &[],
+        min_prefix: 1,
+        arg: ArgKind::Path,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: write,
+    },
+    CommandSpec {
+        name: "write!",
+        aliases: &["w!"],
+        min_prefix: 6,
+        arg: ArgKind::Path,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: write_force,
+    },
+    CommandSpec {
+        name: "wall",
+        aliases: &["wa"],
+        min_prefix: 2,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: wall,
+    },
+    CommandSpec {
+        name: "wall!",
+        aliases: &["wa!"],
+        min_prefix: 5,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: wall_force,
+    },
+    CommandSpec {
+        name: "qall",
+        aliases: &["qa"],
+        min_prefix: 2,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: qall,
+    },
+    CommandSpec {
+        name: "qall!",
+        aliases: &["qa!"],
+        min_prefix: 3,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: qall_force,
+    },
+    CommandSpec {
+        name: "wqall",
+        aliases: &["wqa"],
+        min_prefix: 3,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: wqall,
+    },
+    CommandSpec {
+        name: "wqall!",
+        aliases: &["wqa!"],
+        min_prefix: 5,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: wqall_force,
+    },
+    CommandSpec {
+        name: "xall",
+        aliases: &["xa"],
+        min_prefix: 2,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: wqall,
+    },
+    CommandSpec {
+        name: "xall!",
+        aliases: &["xa!"],
+        min_prefix: 5,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: wqall_force,
+    },
+    CommandSpec {
+        name: "x",
+        aliases: &["xi", "xit"],
+        min_prefix: 1,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: x,
+    },
+    CommandSpec {
+        name: "x!",
+        aliases: &["xi!", "xit!"],
+        min_prefix: 2,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: x_force,
+    },
+    CommandSpec {
+        name: "set",
+        aliases: &[],
+        min_prefix: 2,
+        arg: ArgKind::Setting,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: set,
+    },
+    CommandSpec {
+        name: "b#",
+        aliases: &[],
+        min_prefix: 2,
+        arg: ArgKind::None,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: buffer_alt,
+    },
+    CommandSpec {
+        name: "debug",
+        aliases: &[],
+        min_prefix: 5,
+        arg: ArgKind::Enum,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: debug,
+    },
+    // The `:map` family — parsed by `keymap::parse_runtime_map_command`, which
+    // accepts these exact verbs only (no abbreviations). `min_prefix` equals
+    // the name length so the shared lookup never prefix-matches one.
+    map_verb("map", 3),
+    map_verb("noremap", 7),
+    map_verb("nm", 2),
+    map_verb("nmap", 4),
+    map_verb("nnoremap", 8),
+    map_verb("nunmap", 6),
+    map_verb("nmapclear", 9),
+    map_verb("vmap", 4),
+    map_verb("vnoremap", 8),
+    map_verb("vunmap", 6),
+    map_verb("vmapclear", 9),
+    map_verb("xmap", 4),
+    map_verb("xnoremap", 8),
+    map_verb("xunmap", 6),
+    map_verb("xmapclear", 9),
+    map_verb("imap", 4),
+    map_verb("inoremap", 8),
+    map_verb("iunmap", 6),
+    map_verb("imapclear", 9),
+    map_verb("omap", 4),
+    map_verb("onoremap", 8),
+    map_verb("ounmap", 6),
+    map_verb("omapclear", 9),
+    map_verb("cmap", 4),
+    map_verb("cnoremap", 8),
+    map_verb("cunmap", 6),
+    map_verb("cmapclear", 9),
+    map_verb("tmap", 4),
+    map_verb("tnoremap", 8),
+    map_verb("tunmap", 6),
+    map_verb("tmapclear", 9),
+    map_verb("unmap", 5),
+    map_verb("mapclear", 8),
+];
+
+/// A `:map`-family entry: exact name only, no aliases, raw key-notation args.
+const fn map_verb(name: &'static str, min_prefix: usize) -> CommandSpec {
+    CommandSpec {
+        name,
+        aliases: &[],
+        min_prefix,
+        arg: ArgKind::Raw,
+        range: RangeRule::None,
+        bar: BarRule::Splits,
+        expand: ExpandRule::Args,
+        needs: Needs::NONE,
+        handler: map,
+    }
+}
+
+/// Whether the line carries no arguments after the command word.
+fn arg_is_blank(line: &str) -> bool {
+    split_word(line).1.is_empty()
+}
+
+/// Whether the line carries no arguments, or only space-separated ones (the
+/// old `x` arm split on `' '`, so a tab sent the line to `hjkl-ex` instead).
+fn arg_is_blank_or_space_led(line: &str) -> bool {
+    let args = split_word(line).1;
+    args.is_empty() || args.starts_with(' ')
+}
+
+/// `:write [path]` — the app's `do_save` path (a path writes to that file).
+fn write(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    // The old write arm took `:`write``, `:`write`` followed by a space, and
+    // `:`write!``; a tab after `write` fell through to `hjkl-ex`. Keep that.
+    if !args.is_empty() && !args.starts_with(' ') {
+        return Handled::FallThrough;
+    }
+    save_to(app, args.trim(), false);
+    Handled::Done
+}
+
+/// `:write! [path]`.
+fn write_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    save_to(app, args.trim(), true);
+    Handled::Done
+}
+
+/// Run the app's save with an optional target path.
+fn save_to(app: &mut App, path: &str, force: bool) {
+    let target = if path.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(path))
+    };
+    app.do_save(target, force);
+}
+
+/// `:wa[ll]` — write every changed buffer.
+fn wall(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank(line) {
+        return Handled::FallThrough;
+    }
+    app.write_all(false);
+    Handled::Done
+}
+
+/// `:wa[ll]!`.
+fn wall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank(line) {
+        return Handled::FallThrough;
+    }
+    app.write_all(true);
+    Handled::Done
+}
+
+/// `:qa[ll]` — quit all without writing.
+fn qall(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank(line) {
+        return Handled::FallThrough;
+    }
+    app.quit_all(false);
+    Handled::Done
+}
+
+/// `:qa[ll]!`.
+fn qall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank(line) {
+        return Handled::FallThrough;
+    }
+    app.quit_all(true);
+    Handled::Done
+}
+
+/// `:wqa[ll]` / `:xa[ll]` — write every changed buffer, then quit.
+fn wqall(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank(line) {
+        return Handled::FallThrough;
+    }
+    app.write_quit_all(false);
+    Handled::Done
+}
+
+/// `:wqa[ll]!` / `:xa[ll]!`.
+fn wqall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank(line) {
+        return Handled::FallThrough;
+    }
+    app.write_quit_all(true);
+    Handled::Done
+}
+
+/// `:x[it]` — write the buffer only when it is modified, then quit.
+fn x(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank_or_space_led(line) {
+        return Handled::FallThrough;
+    }
+    let save = app.active_is_dirty();
+    app.handle_ex_effect(hjkl_ex::ExEffect::Quit { force: false, save });
+    Handled::Done
+}
+
+/// `:x[it]!`.
+fn x_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank_or_space_led(line) {
+        return Handled::FallThrough;
+    }
+    let save = app.active_is_dirty();
+    app.handle_ex_effect(hjkl_ex::ExEffect::Quit { force: true, save });
+    Handled::Done
+}
+
+/// `:b#` — switch to the previously active buffer.
+fn buffer_alt(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if !arg_is_blank(line) {
+        return Handled::FallThrough;
+    }
+    app.buffer_alt();
+    Handled::Done
+}
+
+/// `:debug [on|off]` — toggle or set the global debug flag.
+fn debug(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    match split_word(line).1 {
+        "" => {
+            app.debug_mode = !app.debug_mode;
+            app.bus.info(format!(
+                "debug mode {}",
+                if app.debug_mode { "on" } else { "off" }
+            ));
+        }
+        " on" => {
+            app.debug_mode = true;
+            app.bus.info("debug mode on");
+        }
+        " off" => {
+            app.debug_mode = false;
+            app.bus.info("debug mode off");
+        }
+        _ => return Handled::FallThrough,
+    }
+    Handled::Done
+}
+
+/// `:set ...` — host-owned tokens, then `background=`, then the engine's
+/// `:set` (which persists a clean apply back to the config file).
+fn set(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    let (_word, args) = split_word(line);
+    // Only a space after `set` reached the old `set ` interception; bare
+    // `:set` (the engine lists options) and tab-separated forms did not.
+    if !args.starts_with(' ') {
+        return Handled::FallThrough;
+    }
+    let body = args[1..].trim();
+    let intercepted = if body.is_empty() {
+        SetLine::PassThrough
+    } else {
+        crate::set_tokens::intercept_set_tokens(body, app)
+    };
+    let rebuilt: String;
+    let cmd: &str = match intercepted {
+        SetLine::PassThrough => line,
+        SetLine::Swallow => return Handled::Done,
+        SetLine::Rebuild(rebuilt_line) => {
+            rebuilt = rebuilt_line;
+            &rebuilt
+        }
+    };
+    if apply_set_background(app, cmd) {
+        return Handled::Done;
+    }
+    app.dispatch_ex_fallthrough(cmd);
+    Handled::Done
+}
+
+/// Handle `:set background=dark|light`, reporting an error for anything else.
+/// Returns `true` when the prefix matched (all three outcomes claim the line).
+fn apply_set_background(app: &mut App, cmd: &str) -> bool {
+    let Some(rest) = cmd.strip_prefix("set background=") else {
+        return false;
+    };
+    match rest.trim() {
+        "dark" => {
+            app.apply_colorscheme("dark");
+            app.bus.info("background=dark");
+        }
+        "light" => {
+            app.apply_colorscheme("light");
+            app.bus.info("background=light");
+        }
+        other => {
+            app.bus
+                .error(format!("E: unknown background value: {other}"));
+        }
+    }
+    true
+}
+
+/// A `:map`-family verb — the parser reads the whole line itself.
+fn map(app: &mut App, line: &str, _origin: Origin) -> Handled {
+    if app.try_handle_runtime_map(line) {
+        Handled::Done
+    } else {
+        Handled::FallThrough
+    }
+}

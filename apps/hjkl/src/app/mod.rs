@@ -48,6 +48,7 @@ use std::collections::HashSet;
 
 mod buffer_ops;
 pub mod chord_routing;
+mod command_table;
 mod confirm_substitute;
 pub mod count_prefix;
 mod diff;
