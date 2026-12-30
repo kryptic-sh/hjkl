@@ -60,6 +60,137 @@ fn no_prefix_resolves_to_a_different_entry() {
     }
 }
 
+/// A table word that `hjkl-ex` also resolves exactly must resolve to the same
+/// canonical command on both sides: no host alias can silently shadow a
+/// different `hjkl-ex` command.
+#[test]
+fn table_and_ex_registry_agree_on_shared_spellings() {
+    let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
+    for spec in table::entries() {
+        for word in std::iter::once(spec.name).chain(spec.aliases.iter().copied()) {
+            if let Some(ex) = reg.resolve(word) {
+                assert_eq!(
+                    ex.name, spec.name,
+                    "`{word}` is table `{}` but hjkl-ex `{}`",
+                    spec.name, ex.name
+                );
+            }
+        }
+    }
+}
+
+/// Every host command that moved off the host registry (since deleted) kept
+/// its name, aliases, abbreviation minimum, argument kind and choices, less the
+/// five location-list shadows that were removed.
+#[test]
+fn the_table_carries_every_moved_host_command() {
+    use hjkl_ex::ArgKind;
+    type OldHost = (
+        &'static str,
+        &'static [&'static str],
+        usize,
+        ArgKind,
+        &'static [&'static str],
+    );
+    let old: &[OldHost] = &[
+        ("tabnext", &["tabn"], 4, ArgKind::None, &[]),
+        ("split", &["sp"], 2, ArgKind::Path, &[]),
+        ("vsplit", &["vsp"], 2, ArgKind::Path, &[]),
+        ("close", &["clo"], 3, ArgKind::None, &[]),
+        ("tabnew", &["tabedit", "tabe"], 4, ArgKind::Path, &[]),
+        ("tabprevious", &["tabN", "tabNext"], 4, ArgKind::None, &[]),
+        ("tabclose", &["tabc"], 4, ArgKind::None, &[]),
+        ("tabmove", &[], 4, ArgKind::Raw, &[]),
+        ("only", &["on"], 2, ArgKind::None, &[]),
+        ("bnext", &["bn"], 2, ArgKind::None, &[]),
+        ("bprevious", &["bp", "bNext"], 2, ArgKind::None, &[]),
+        ("bfirst", &["bf"], 2, ArgKind::None, &[]),
+        ("blast", &["bl"], 2, ArgKind::None, &[]),
+        ("buffers", &["ls", "files"], 2, ArgKind::None, &[]),
+        ("clipboard", &[], 4, ArgKind::None, &[]),
+        ("picker", &[], 6, ArgKind::None, &[]),
+        ("rg", &[], 2, ArgKind::Raw, &[]),
+        ("b", &[], 1, ArgKind::View, &[]),
+        ("bpicker", &[], 6, ArgKind::None, &[]),
+        ("checktime", &[], 5, ArgKind::None, &[]),
+        ("DiffOrig", &[], 8, ArgKind::None, &[]),
+        ("diffthis", &[], 5, ArgKind::None, &[]),
+        ("diffsplit", &[], 5, ArgKind::Path, &[]),
+        ("diffoff", &[], 5, ArgKind::None, &[]),
+        ("vnew", &[], 4, ArgKind::None, &[]),
+        ("new", &[], 3, ArgKind::None, &[]),
+        ("tabfirst", &["tabrewind", "tabr"], 4, ArgKind::None, &[]),
+        ("tablast", &[], 4, ArgKind::None, &[]),
+        ("tabonly", &["tabo"], 4, ArgKind::None, &[]),
+        ("tabs", &[], 4, ArgKind::None, &[]),
+        ("resize", &[], 6, ArgKind::Raw, &[]),
+        ("vertical", &["vert"], 4, ArgKind::Raw, &[]),
+        ("Rename", &[], 6, ArgKind::Raw, &[]),
+        ("LspFormat", &["Format"], 9, ArgKind::None, &[]),
+        ("GitDiff", &[], 7, ArgKind::None, &[]),
+        ("GitStage", &[], 8, ArgKind::None, &[]),
+        ("GitRevert", &[], 9, ArgKind::None, &[]),
+        ("GitUnstage", &[], 10, ArgKind::None, &[]),
+        ("GitBlame", &[], 8, ArgKind::None, &[]),
+        ("LspCodeAction", &["CodeAction"], 13, ArgKind::None, &[]),
+        ("LspInfo", &[], 7, ArgKind::None, &[]),
+        (
+            "Anvil",
+            &[],
+            5,
+            ArgKind::Enum,
+            &["install", "uninstall", "update"],
+        ),
+        ("notifications", &["notif"], 5, ArgKind::None, &[]),
+        (
+            "syntax",
+            &[],
+            3,
+            ArgKind::Enum,
+            &["disable", "enable", "off", "on"],
+        ),
+        ("colorscheme", &[], 4, ArgKind::Colorscheme, &[]),
+    ];
+    for &(name, aliases, min_prefix, arg, choices) in old {
+        let spec = table::lookup(name).unwrap_or_else(|| panic!("`{name}` missing from table"));
+        assert_eq!(spec.name, name, "canonical name for `{name}`");
+        assert_eq!(spec.aliases, aliases, "`{name}` aliases");
+        assert_eq!(spec.min_prefix, min_prefix, "`{name}` min_prefix");
+        assert_eq!(spec.arg, arg, "`{name}` argument kind");
+        assert_eq!(spec.arg_choices, choices, "`{name}` argument choices");
+        for alias in aliases {
+            let found = table::lookup(alias).unwrap_or_else(|| panic!("alias `{alias}` missing"));
+            assert_eq!(
+                found.name, name,
+                "alias `{alias}` resolves to `{}`",
+                found.name
+            );
+        }
+    }
+}
+
+#[test]
+fn lsp_diagnostics_is_resolvable_and_unshadowed() {
+    let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
+    for word in ["LspDiagnostics", "LspDiag", "LspD"] {
+        let spec = table::lookup(word).unwrap_or_else(|| panic!("`{word}` must resolve"));
+        assert_eq!(spec.name, "LspDiagnostics");
+        let resolved = table::resolve(word).unwrap_or_else(|| panic!("`{word}` must resolve"));
+        assert_eq!(resolved.name, "LspDiagnostics");
+    }
+    for word in ["LspFormat", "LspInfo", "LspCodeAction"] {
+        assert_eq!(
+            table::lookup(word).map(|spec| spec.name),
+            Some(word),
+            "`{word}` must keep its own entry"
+        );
+    }
+    assert!(
+        reg.resolve("LspDiagnostics").is_none(),
+        ":LspDiagnostics is app-only; hjkl-ex must not carry it"
+    );
+}
+
 #[test]
 fn table_abbreviations_resolve_to_the_expected_names() {
     for (word, name) in [
@@ -594,4 +725,107 @@ fn ex_only_names_still_dispatch_through_the_ex_registry() {
 
     let lines = rope_to_lines_vec(&app.active_editor().buffer().rope());
     assert_eq!(lines, vec!["omega", "alpha"]);
+}
+
+/// `RangeRule::Optional` routes a ranged line to the table handler, not the
+/// `hjkl-ex` `x`/`wq` handler: `:%x` on an unmodified named buffer quits
+/// without writing (the app `x` saves only when dirty), whereas the old
+/// fall-through saved unconditionally and refused to quit on a changed file.
+#[test]
+fn percent_range_x_quits_unmodified_without_writing() {
+    let td = tempfile::tempdir().unwrap();
+    let path = td.path().join("range.txt");
+    std::fs::write(&path, "old\n").unwrap();
+
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    assert!(!app.is_dirty(0));
+    std::fs::write(&path, "external\n").unwrap();
+
+    app.dispatch_ex("%x");
+
+    assert!(app.exit_requested, ":%x on an unmodified buffer must quit");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "external\n",
+        ":%x must not write an unmodified buffer"
+    );
+}
+
+/// Pins the pre-table fall-through: a range on a `RangeRule::None` entry does
+/// not claim the line, so `%wall` still saves only the active buffer through
+/// `hjkl-ex`. This is the base behaviour, not a vim-parity claim.
+#[test]
+fn percent_range_on_a_no_range_command_still_falls_through() {
+    let td = tempfile::tempdir().unwrap();
+    let a = td.path().join("a.txt");
+    let b = td.path().join("b.txt");
+    std::fs::write(&a, "a\n").unwrap();
+    std::fs::write(&b, "b\n").unwrap();
+    let mut app = App::new(Some(a.clone()), false, None, None).unwrap();
+    seed_buffer(&mut app, "new a");
+    app.dispatch_ex(&format!("e {}", b.display()));
+    seed_buffer(&mut app, "new b");
+
+    app.dispatch_ex("%wall");
+
+    assert_eq!(
+        std::fs::read_to_string(&b).unwrap(),
+        "new b\n",
+        "the fallthrough saves the active buffer"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&a).unwrap(),
+        "a\n",
+        "the app's write_all did not run"
+    );
+    assert!(app.is_dirty(0));
+}
+
+/// Pins the pre-table fall-through past the app's host-token interception:
+/// `:set` declares no range, so `%set mouse` goes to `hjkl-ex`, which does not
+/// apply the app's `mouse` token (the bare `:set mouse` does).
+#[test]
+fn percent_range_on_set_falls_through_past_host_tokens() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("set nomouse");
+    assert!(!app.mouse_flags.normal);
+
+    app.dispatch_ex("%set mouse");
+
+    assert!(
+        !app.mouse_flags.normal,
+        "the app set handler must not claim a ranged :set"
+    );
+}
+
+/// Pins the pre-table fall-through: a leading range on a host command with
+/// `RangeRule::None` does not reach the host entry, so `%split` falls to
+/// `hjkl-ex`, which does not know `split` and reports E492 without splitting.
+#[test]
+fn percent_range_on_a_host_command_falls_through() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "hello");
+    let before = app.layout().leaves().len();
+
+    app.dispatch_ex("%split");
+
+    assert_eq!(app.layout().leaves().len(), before);
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(msg.contains("E492"), "expected E492, got: {msg}");
+}
+
+/// Pins the pre-table behaviour: a malformed range is left to the `hjkl-ex`
+/// tail, which reports it and runs nothing.
+#[test]
+fn invalid_range_is_reported_and_runs_nothing() {
+    let (mut app, td) = app_with_file("a\nb\nc\n");
+    let path = td.path().join("sed_compat.txt");
+    seed_buffer(&mut app, "changed\nb\nc");
+
+    app.dispatch_ex("3,2write");
+
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(msg.contains("E493"), "expected E493, got: {msg}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\nb\nc\n");
+    assert!(app.is_dirty(0));
 }

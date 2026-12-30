@@ -478,6 +478,52 @@ fn colon_lopen_uses_the_location_list() {
 }
 
 #[test]
+fn colon_notifications_lists_the_empty_ring() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("notifications");
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(
+        msg.contains("(no notifications)"),
+        ":notifications must report an empty ring, got: {msg}"
+    );
+}
+
+#[test]
+fn colon_rename_without_a_name_prints_usage() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("Rename");
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(
+        msg.contains("usage: :Rename <newname>"),
+        ":Rename with no argument must print usage, got: {msg}"
+    );
+}
+
+#[test]
+fn colon_lsp_info_is_reachable_from_the_command_line() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("LspInfo");
+    let content = app
+        .info_popup
+        .as_ref()
+        .map(|p| p.content.as_str())
+        .unwrap_or_default();
+    assert!(
+        content.contains("LSP: disabled"),
+        ":LspInfo must show the disabled state, got: {content}"
+    );
+}
+
+#[test]
+fn colon_tabprevious_full_name_via_the_table() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("tabnew");
+    assert_eq!(app.active_tab, 1);
+    app.dispatch_ex("tabprevious");
+    assert_eq!(app.active_tab, 0);
+}
+
+#[test]
 fn colon_resize() {
     // Horizontal split: dispatch `resize +5` must grow the focused window.
     let mut app = App::new(None, false, None, None).unwrap();
