@@ -1,8 +1,9 @@
 # One seam for every command
 
-**Status: planned (2026-12-26).** Asked by the owner after a review found bugs
-that had one cause: each place that runs a command does its own checks before it
-and its own cleanup after it, and some forget a step.
+**Status: in progress (2026-12-30): C1 done; C2–C9 remain.** Asked by the owner
+after a review found bugs that had one cause: each place that runs a command
+does its own checks before it and its own cleanup after it, and some forget a
+step.
 
 ## Where it stands
 
@@ -60,6 +61,7 @@ beside the one it introduces.
 - **C1. Settle.** One function replaces the four cleanups and the partial copies
   in `Substituted`, `finish_confirm_substitute`, `do_put_register`, the LSP edit
   and format paths and `nvim_set_current_line`. It runs after ex commands too.
+  Done 2026-12-30.
 - **C2. Outcome.** `dispatch_ex` returns it. `-c`, `:cdo`, mapping and macro
   replay and `nvim_exec2` stop on exit; `nvim_command` reports an error.
 - **C3. Origin.** Only typed commands enter history and `@:`. Internal callers
