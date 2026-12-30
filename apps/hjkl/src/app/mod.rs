@@ -2108,6 +2108,13 @@ impl App {
             return false;
         };
 
+        // A formatter is a process, and can run code from the project's
+        // config: refused under the shell policy like every other shell-out,
+        // with the message `:rg` and the git hunk commands print.
+        if self.refuse_without_shell() {
+            return false;
+        }
+
         // Gate on "can we launch this binary?" — a spawn-only probe, NOT
         // `probe_tool` (which additionally requires `--version` to exit 0).
         // Some tools/wrappers print their version to stderr or exit non-zero

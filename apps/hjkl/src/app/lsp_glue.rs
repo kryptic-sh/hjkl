@@ -2088,6 +2088,27 @@ impl App {
 
     // ── WorkspaceEdit application ─────────────────────────────────────────
 
+    /// The E21 refusal for editing slot `idx`, or `None` when it may be
+    /// edited: `'modifiable'` is off, or a window showing the slot is in the
+    /// read-only blame view. The focused slot reads its live editor's
+    /// `modifiable`; another slot reads its settings template, which `:set`
+    /// keeps in step. The blame overlay is per window, so any window showing
+    /// the slot refuses, not just the focused one.
+    pub(crate) fn slot_unmodifiable_reason(&self, idx: usize) -> Option<&'static str> {
+        let modifiable = if idx == self.focused_slot_idx() {
+            self.active_editor().is_modifiable()
+        } else {
+            self.slots[idx].settings().modifiable
+        };
+        if !modifiable {
+            return Some(hjkl_engine::E21_NOMODIFIABLE);
+        }
+        self.windows_for_slot(idx)
+            .into_iter()
+            .any(|wid| self.window_editor(wid).view_mode() == hjkl_engine::ViewMode::Blame)
+            .then_some(hjkl_engine::E21_BLAME_VIEW)
+    }
+
     /// Apply a `WorkspaceEdit` to the open slots (and open new ones as needed).
     /// Returns the count of files changed on success, or an error string.
     ///
@@ -2268,6 +2289,11 @@ impl App {
             });
             if edits.is_empty() {
                 continue;
+            }
+            // A `nomodifiable` buffer or the blame view refuses the edit, as
+            // every other mutation does: E21, no undo entry, no change.
+            if let Some(reason) = self.slot_unmodifiable_reason(slot_idx) {
+                return Err(reason.to_string());
             }
             // One undo step per touched slot for the whole batch.
             self.push_undo_for_slot(slot_idx);
@@ -2523,6 +2549,12 @@ impl App {
             let eb = (b.range.end.line, b.range.end.character);
             eb.cmp(&ea)
         });
+        // A `nomodifiable` buffer or the blame view refuses the format: E21,
+        // no change and no undo entry.
+        if let Some(reason) = self.slot_unmodifiable_reason(slot_idx) {
+            self.bus.error(reason);
+            return;
+        }
         // One undo step for the whole format.
         self.push_undo_for_slot(slot_idx);
 

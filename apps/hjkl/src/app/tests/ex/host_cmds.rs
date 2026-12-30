@@ -791,3 +791,55 @@ fn external_format_toml_installs_worker_result() {
         "taplo must reformat `x=1` → `x = 1`, got: {out:?}"
     );
 }
+
+/// `=`'s formatter is a subprocess, so the shell policy refuses it: in
+/// `--embed` / `--nvim-api` / `--headless` without `--allow-shell`
+/// `submit_external_format` reports the shell-out refusal and returns `false`
+/// (the `=` fallback runs the dumb indent instead).
+#[test]
+fn external_format_is_refused_while_shell_out_is_disabled() {
+    let td = tempfile::tempdir().unwrap();
+    let path = td.path().join("k.toml");
+    std::fs::write(&path, "[a]\nx=1\n").unwrap();
+    let mut app = App::new(Some(path), false, None, None).unwrap();
+    seed_buffer(&mut app, "[a]\nx=1\n");
+    let before = rope_to_lines_vec(&app.active_editor().buffer().rope());
+
+    let submitted =
+        hjkl_engine::policy::with_shell_disabled_for_test(|| app.submit_external_format(None));
+
+    assert!(
+        !submitted,
+        "the formatter must be refused while shell-out is disabled"
+    );
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        before,
+        "a refused formatter must not touch the buffer"
+    );
+}
+
+/// The same buffer with the policy permissive is not refused: the formatter
+/// is either submitted (tool installed) or reported missing — never the
+/// shell-out refusal. `external_format_toml_installs_worker_result` covers
+/// the submit-and-install case when taplo is on `PATH`.
+#[test]
+fn external_format_is_not_refused_while_shell_out_is_allowed() {
+    let td = tempfile::tempdir().unwrap();
+    let path = td.path().join("k.toml");
+    std::fs::write(&path, "[a]\nx=1\n").unwrap();
+    let mut app = App::new(Some(path), false, None, None).unwrap();
+    seed_buffer(&mut app, "[a]\nx=1\n");
+
+    app.submit_external_format(None);
+
+    assert_ne!(
+        app.bus.last_body_or_empty(),
+        "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)",
+        "the enabled path must not report the shell refusal"
+    );
+}

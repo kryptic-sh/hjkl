@@ -2346,6 +2346,203 @@ fn format_response_notifies_lsp_and_is_one_undo_step() {
     }
 }
 
+/// A format response for a `nomodifiable` buffer is refused with E21: nothing
+/// changes and no undo entry is pushed.
+#[test]
+fn format_response_is_refused_on_a_nomodifiable_buffer() {
+    let path = std::env::temp_dir().join("hjkl_format_refused_noma.txt");
+    std::fs::write(&path, "fn foo(){}\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    let buf_id = app.active().buffer_id as hjkl_lsp::BufferId;
+    app.dispatch_ex("set nomodifiable");
+
+    let edits: Vec<lsp_types::TextEdit> = vec![lsp_types::TextEdit {
+        range: lsp_types::Range {
+            start: lsp_types::Position {
+                line: 0,
+                character: 9,
+            },
+            end: lsp_types::Position {
+                line: 0,
+                character: 9,
+            },
+        },
+        new_text: " ".to_string(),
+    }];
+    let val = serde_json::to_value(&edits).unwrap();
+    let pending = LspPendingRequest::Format {
+        buffer_id: buf_id,
+        range: None,
+        encoding: hjkl_lsp::PositionEncoding::Utf8,
+    };
+    app.handle_lsp_response(pending, Ok(val));
+
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "E21: Cannot make changes, 'modifiable' is off"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["fn foo(){}".to_string()],
+        "a refused format must leave the buffer unchanged"
+    );
+    assert_eq!(
+        app.active_editor().undo_stack_len(),
+        0,
+        "a refused format must push no undo entry"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The read-only blame view refuses a format response the same way.
+#[test]
+fn format_response_is_refused_in_the_blame_view() {
+    let path = std::env::temp_dir().join("hjkl_format_refused_blame.txt");
+    std::fs::write(&path, "fn foo(){}\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    let buf_id = app.active().buffer_id as hjkl_lsp::BufferId;
+    app.active_editor_mut().enter_blame();
+
+    let edits: Vec<lsp_types::TextEdit> = vec![lsp_types::TextEdit {
+        range: lsp_types::Range {
+            start: lsp_types::Position {
+                line: 0,
+                character: 0,
+            },
+            end: lsp_types::Position {
+                line: 0,
+                character: 2,
+            },
+        },
+        new_text: "fn".to_string(),
+    }];
+    let val = serde_json::to_value(&edits).unwrap();
+    let pending = LspPendingRequest::Format {
+        buffer_id: buf_id,
+        range: None,
+        encoding: hjkl_lsp::PositionEncoding::Utf8,
+    };
+    app.handle_lsp_response(pending, Ok(val));
+
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "E21: Cannot make changes in the read-only blame view"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["fn foo(){}".to_string()],
+        "a refused format must leave the blame view unchanged"
+    );
+    assert_eq!(
+        app.active_editor().undo_stack_len(),
+        0,
+        "a refused format must push no undo entry"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A workspace edit aimed at a `nomodifiable` buffer is refused with E21: the
+/// buffer is unchanged and no undo entry is pushed.
+#[test]
+#[allow(clippy::mutable_key_type)]
+fn workspace_edit_is_refused_on_a_nomodifiable_buffer() {
+    let path = std::env::temp_dir().join("hjkl_ws_edit_refused_noma.txt");
+    std::fs::write(&path, "hello world\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    app.dispatch_ex("set nomodifiable");
+
+    let uri = file_url(&path);
+    let edit = make_workspace_edit(&uri, 0, 6, 0, 11, "rust");
+    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+
+    assert_eq!(
+        result,
+        Err("E21: Cannot make changes, 'modifiable' is off".to_string())
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["hello world".to_string()],
+        "a refused workspace edit must leave the buffer unchanged"
+    );
+    assert_eq!(
+        app.active_editor().undo_stack_len(),
+        0,
+        "a refused workspace edit must push no undo entry"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The read-only blame view refuses a workspace edit with its own E21 text.
+#[test]
+#[allow(clippy::mutable_key_type)]
+fn workspace_edit_is_refused_in_the_blame_view() {
+    let path = std::env::temp_dir().join("hjkl_ws_edit_refused_blame.txt");
+    std::fs::write(&path, "hello world\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    app.active_editor_mut().enter_blame();
+
+    let uri = file_url(&path);
+    let edit = make_workspace_edit(&uri, 0, 6, 0, 11, "rust");
+    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+
+    assert_eq!(
+        result,
+        Err("E21: Cannot make changes in the read-only blame view".to_string())
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["hello world".to_string()],
+        "a refused workspace edit must leave the blame view unchanged"
+    );
+    assert_eq!(
+        app.active_editor().undo_stack_len(),
+        0,
+        "a refused workspace edit must push no undo entry"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A split showing the same slot in the blame view refuses a workspace edit
+/// even while the focused window is not in blame.
+#[test]
+#[allow(clippy::mutable_key_type)]
+fn workspace_edit_is_refused_when_another_split_is_in_blame() {
+    let path = std::env::temp_dir().join("hjkl_ws_edit_refused_split_blame.txt");
+    std::fs::write(&path, "hello world\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    app.dispatch_ex("split");
+    let focused = app.focused_window();
+    let other = app
+        .windows_for_slot(0)
+        .into_iter()
+        .find(|w| *w != focused)
+        .expect("split shows the same slot in a second window");
+    app.window_editors
+        .get_mut(&other)
+        .expect("the second window has an editor")
+        .set_view_mode(hjkl_engine::ViewMode::Blame);
+    assert_eq!(
+        app.active_editor().view_mode(),
+        hjkl_engine::ViewMode::Normal,
+        "precondition: the focused window is not in blame"
+    );
+
+    let uri = file_url(&path);
+    let edit = make_workspace_edit(&uri, 0, 6, 0, 11, "rust");
+    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+
+    assert_eq!(
+        result,
+        Err("E21: Cannot make changes in the read-only blame view".to_string())
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["hello world".to_string()],
+        "a refused workspace edit must leave the buffer unchanged"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
 #[test]
 fn code_action_response_empty_sets_status() {
     let mut app = App::new(None, false, None, None).unwrap();
