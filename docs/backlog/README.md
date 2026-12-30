@@ -16,7 +16,6 @@ deletes its file and its line.
 - [`gj` / `gk` keep the whole-line column](gj-gk-screen-column.md)
 - [Grammar loading does not recover](grammar-loading.md)
 - [Decisions the kitty keyboard plan needs](kitty-plan-decisions.md)
-- [What `:lopen` and the diagnostics picker should be named](lopen-diagnostics-picker.md)
 - [`:normal` and macros decode key notation](macro-key-notation.md)
 - [Two modeline scanners that differ](modeline-scanner.md)
 - [Neovim 0.13 fails eight corpus tiers](neovim-013-corpus.md)

@@ -75,8 +75,9 @@ beside the one it introduces.
   - **C4a.** The table and lookup, the app-side string arms, duplicates unique.
     Done 2026-12-30.
   - **C4b.** Host commands onto the table with a range; the `:l*` location-list
-    fix. Waits on
-    [the `:lopen` naming decision](../backlog/lopen-diagnostics-picker.md).
+    fix. Decided 2026-12-30: `:lopen`/`:lnext`/`:lprev`/`:lfirst`/`:llast` are
+    vim's location-list commands, and the diagnostics picker moves to a
+    hjkl-only `:LspDiagnostics`.
   - **C4c.** Completion reads the table (including `:debug`'s `on`/`off`
     choices, which have no field yet). Done 2026-12-30.
 - **C5. Needs.** Shell, file, modifiable, special-buffer and unsaved-changes
