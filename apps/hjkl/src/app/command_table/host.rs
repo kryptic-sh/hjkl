@@ -878,7 +878,20 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
     ),
     spec("b", &[], 1, ArgKind::View, &[], b),
     spec("bpicker", &[], 6, ArgKind::None, &[], bpicker),
-    spec("checktime", &[], 5, ArgKind::None, &[], checktime),
+    // `:checktime` reads the active buffer's file by name (`checktime_slot`
+    // calls `resolve_read_path`), so dispatch refuses an escaping name first.
+    spec_needs(
+        "checktime",
+        &[],
+        5,
+        ArgKind::None,
+        &[],
+        Needs {
+            file: true,
+            ..Needs::NONE
+        },
+        checktime,
+    ),
     // `:DiffOrig` reads the active buffer's file by name.
     spec_needs(
         "DiffOrig",

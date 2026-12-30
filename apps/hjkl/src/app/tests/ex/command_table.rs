@@ -390,7 +390,9 @@ fn every_entry_declares_the_needs_it_has() {
         ("rg", shell_out),
         ("b", none),
         ("bpicker", none),
-        ("checktime", none),
+        // `:checktime` resolves the active buffer's file name (`checktime_slot`
+        // reads it back from disk), so it declares the file need.
+        ("checktime", file),
         ("DiffOrig", file),
         ("diffthis", none),
         ("diffsplit", none),
@@ -1191,4 +1193,26 @@ fn a_command_without_needs_still_runs_its_handler() {
     let mut app = App::new(None, false, None, None).unwrap();
     app.dispatch_ex("debug on");
     assert!(app.debug_mode, "`:debug on` must still reach its handler");
+}
+
+/// Under the confined filesystem policy `:checktime` refuses an escaping
+/// active buffer name at the dispatch gate with the `resolve_read_path`
+/// message, before its handler runs.
+#[test]
+fn checktime_refuses_an_escaping_buffer_name_under_the_confined_policy() {
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("escape.txt");
+    std::fs::write(&path, "one\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+
+    hjkl_engine::policy::with_fs_restricted_for_test(|| app.dispatch_ex("checktime"));
+
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        format!(
+            "{}: path {} is outside the working directory (blocked in RPC mode)",
+            path.display(),
+            path.display()
+        )
+    );
 }
