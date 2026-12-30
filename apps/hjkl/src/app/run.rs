@@ -129,11 +129,14 @@ impl App {
 
     /// Execute an ex command line for `origin` and settle.
     ///
-    /// Only an origin whose [`Origin::records_history`] is true (typed
-    /// commands) records `last_ex_command` (the `@:` target), the `":`
-    /// register and the ex history; an empty command records nothing. The
-    /// returned [`Outcome`] reports the messages the command pushed, its
-    /// error and whether it asked to exit; the bus itself is left untouched.
+    /// The line is split on unescaped `|` first (vim's `:help :bar`, through
+    /// `ex_dispatch::split_ex_line`) and each command runs in order until one
+    /// pushes an error or asks the app to exit. Only an origin whose
+    /// [`Origin::records_history`] is true (typed commands) records
+    /// `last_ex_command` (the `@:` target), the `":` register and the ex
+    /// history, once for the raw line; an empty command records nothing. The
+    /// returned [`Outcome`] reports the messages the line pushed, its error
+    /// and whether it asked to exit; the bus itself is left untouched.
     fn run_ex(&mut self, cmd: &str, origin: Origin) -> Outcome {
         let mark = BusMark::take(&self.bus);
         let was_exit = self.exit_requested;
@@ -152,7 +155,20 @@ impl App {
             let raw_owned = raw.to_string();
             Self::push_history(&mut self.ex_history, &raw_owned);
         }
-        self.dispatch_ex_inner(cmd, origin);
+        // Split the line on unescaped `|` (vim's `:help :bar`) and run each
+        // command in order inside this one outcome envelope. A segment that
+        // pushes an error or asks the app to exit stops the rest of the line,
+        // as vim does; the check goes through `Outcome::capture` so a
+        // repeated identical error that collapses into the bus's tail entry
+        // still counts.
+        for segment in super::ex_dispatch::split_ex_line(raw) {
+            let before = BusMark::take(&self.bus);
+            self.dispatch_ex_inner(segment, origin);
+            let pushed = Outcome::capture(&self.bus, before, false);
+            if pushed.error.is_some() || (!was_exit && self.exit_requested) {
+                break;
+            }
+        }
         self.settle();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
     }

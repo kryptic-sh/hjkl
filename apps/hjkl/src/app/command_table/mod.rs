@@ -2,8 +2,8 @@
 //!
 //! Every ex command the app itself handles has an entry here: its name, exact
 //! aliases, abbreviation prefix length, argument kind and choices, and the
-//! rules dispatch enforces (range, needs) or the seam plans to enforce (bar,
-//! argument expansion). Dispatch resolves a command word through [`lookup`],
+//! rules dispatch enforces (bar, range, needs) or the seam plans to enforce
+//! (argument expansion). Dispatch resolves a command word through [`lookup`],
 //! enforces its [`Needs`], and the handler runs it; completion reads the same
 //! lookup through [`resolve`] (the table first, then the registries the table
 //! does not carry yet) and [`completion_names`].
@@ -69,19 +69,14 @@ impl RangeRule {
     }
 }
 
-/// Where a `|` after the command goes (vim's `:help :bar`). Declared for the
-/// parser that will split `|`-separated lines; nothing reads it yet.
-#[expect(
-    dead_code,
-    reason = "declared for `|` parsing; no entry carries it yet"
-)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum BarRule {
-    /// `|` ends this command and starts the next one on the line.
-    Splits,
-    /// `|` is part of this command's argument and never splits it.
-    InArgument,
-}
+/// Where a `|` after the command goes (vim's `:help :bar`).
+///
+/// The type lives in `hjkl-ex` so the app table and the `hjkl-ex` registry
+/// share one rule type; the ex splitter ([`split_ex_line`]) reads this rule
+/// for the commands the table owns.
+///
+/// [`split_ex_line`]: super::ex_dispatch::split_ex_line
+pub use hjkl_ex::BarRule;
 
 /// Whether `%`, `#` and `<cword>` expand in the command's argument.
 ///
@@ -230,13 +225,6 @@ pub enum Handled {
 pub type Handler = fn(&mut App, &str, Origin, Option<hjkl_ex::LineRange>) -> Handled;
 
 /// One entry of the app's command table.
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "bar is declared for the `|` parser and read by the table tests"
-    )
-)]
 pub struct CommandSpec {
     /// Canonical command name.
     pub name: &'static str,

@@ -217,34 +217,63 @@ fn ex_error_text(msg: &str) -> String {
     }
 }
 
+/// The `|` rule for a command `word` with `args`: the app table first, then
+/// the `hjkl-ex` registry's [`hjkl_ex::bar_rule`] on the resolved canonical
+/// name (a special form or unknown word goes to `bar_rule` raw). Each command
+/// table stays the one source of its own rule.
+fn classify_bar_rule(word: &str, args: &str) -> hjkl_ex::BarRule {
+    if let Some(spec) = command_table::lookup(word) {
+        return spec.bar;
+    }
+    match command_table::resolve(word) {
+        Some(cmd) => hjkl_ex::bar_rule(cmd.name, args),
+        None => hjkl_ex::bar_rule(word, args),
+    }
+}
+
+/// Split an ex line on unescaped `|` into the commands vim would run from it
+/// (vim's `:help :bar`), each classified by the app table and the `hjkl-ex`
+/// registry.
+pub(super) fn split_ex_line(line: &str) -> Vec<&str> {
+    hjkl_ex::split_commands(line, &classify_bar_rule)
+}
+
 impl App {
-    /// Execute an ex command string (without the leading `:`) as a typed
+    /// Execute an ex command line (without the leading `:`) as a typed
     /// command, and settle.
     ///
-    /// The returned [`Outcome`] reports the messages the command pushed, its
-    /// error and whether it asked to exit; the bus itself is left untouched.
+    /// The line may hold several `|`-separated commands (vim's `:help :bar`):
+    /// [`split_ex_line`] splits it first and each command runs in order,
+    /// stopping after the first error or exit request. The returned
+    /// [`Outcome`] reports the messages the commands pushed, the last error
+    /// and whether the line asked to exit; the bus itself is left untouched.
     /// The bus history is a ring capped at `hjkl_holler::DEFAULT_HISTORY_CAP`,
-    /// so a command that pushes more messages than the cap loses the earliest
+    /// so a line that pushes more messages than the cap loses the earliest
     /// ones from its outcome.
     ///
     /// This is the default-origin wrapper for [`Self::dispatch_ex_from`]:
     /// being a typed command, it records `last_ex_command`, the `":`
-    /// register and the ex history.
+    /// register and the ex history once for the raw line.
     pub(crate) fn dispatch_ex(&mut self, cmd: &str) -> Outcome {
         self.dispatch_ex_from(cmd, Origin::Typed)
     }
 
-    /// Execute an ex command string (without the leading `:`) on behalf of
+    /// Execute an ex command line (without the leading `:`) on behalf of
     /// `origin` and settle.
     ///
-    /// Only an origin whose [`Origin::records_history`] is true (typed
-    /// commands) records `last_ex_command` (the `@:` target), the `":`
-    /// register and the ex history; an empty command records nothing. The
-    /// returned [`Outcome`] is as in [`Self::dispatch_ex`].
+    /// The line is split on unescaped `|` first (see [`split_ex_line`]) and
+    /// every segment runs through [`Self::dispatch_ex_inner`] in order. Only
+    /// an origin whose [`Origin::records_history`] is true (typed commands)
+    /// records `last_ex_command` (the `@:` target), the `":` register and the
+    /// ex history, once for the raw line; an empty command records nothing.
+    /// The returned [`Outcome`] is as in [`Self::dispatch_ex`].
     pub(crate) fn dispatch_ex_from(&mut self, cmd: &str, origin: Origin) -> Outcome {
         self.run(Command::Ex(cmd), origin)
     }
 
+    /// Run one `|`-free command segment through the app table, the `hjkl-ex`
+    /// registry and the effect handler. [`split_ex_line`] has already cut the
+    /// segment out of the line.
     pub(super) fn dispatch_ex_inner(&mut self, cmd: &str, origin: Origin) {
         let raw = cmd.trim();
         if raw.is_empty() {
