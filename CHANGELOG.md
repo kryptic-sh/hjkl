@@ -16,6 +16,12 @@ patch bumps.
 
 ### Fixed
 
+- `nvim_command`, `nvim_exec2`, `nvim_set_keymap` and `nvim_del_keymap` now
+  report an RPC error when the command failed instead of answering success.
+  `nvim_exec2` stops at the first line that errors or asks to exit; `:cdo` and
+  `:cfdo` stop on an exit request (a failing command still continues, as in
+  vim), and macro, `@:` and mapping replay stop feeding keys once one asks to
+  exit.
 - Every edit path now ends in one `settle`, which asks each buffer what changed
   since it last settled: ex commands settle before the next key, `:s///c` and
   LSP format tell the language server, and `:put` and LSP format make one undo
