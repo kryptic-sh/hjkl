@@ -574,6 +574,74 @@ async fn nvim_api_anvil_install_is_refused_without_allow_shell() {
     let _ = child.wait().await;
 }
 
+/// The needs gate refuses shell and file needs before the handler, with the
+/// exact messages the handlers printed, and checks shell before file: `:Anvil`
+/// keeps its E:-prefixed plugin-manager message, `:rg` and the git hunk
+/// commands print the shared shell-out message, and `:GitDiff` (file only)
+/// prints the outside-cwd refusal.
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_needs_gate_refuses_shell_and_file_needs() {
+    let (root, outside) = root_and_outside();
+    let secret_path = outside.path().join("secret.txt");
+
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api_in(root.path())
+        .await
+        .expect("spawn hjkl --nvim-api");
+
+    let err = nvim
+        .command("Anvil update")
+        .await
+        .expect_err(":Anvil must be refused without --allow-shell");
+    assert_eq!(
+        command_error_message(*err),
+        "E: shell commands are disabled in this mode (pass --allow-shell to enable)"
+    );
+
+    let err = nvim
+        .command("rg needle")
+        .await
+        .expect_err(":rg must be refused without --allow-shell");
+    assert_eq!(
+        command_error_message(*err),
+        "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)"
+    );
+
+    // Rename the buffer outside the cwd: the git hunk commands declare both
+    // shell and file, and the gate checks shell first.
+    nvim.command(":e ok.txt").await.expect(":e ok.txt");
+    let buf = nvim.get_current_buf().await.expect("get_current_buf");
+    buf.set_name(secret_path.to_str().unwrap())
+        .await
+        .expect("nvim_buf_set_name outside cwd");
+
+    for cmd in ["GitStage", "GitUnstage", "GitRevert"] {
+        let Err(err) = nvim.command(cmd).await else {
+            panic!(":{cmd} must be refused");
+        };
+        assert_eq!(
+            command_error_message(*err),
+            "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)",
+            ":{cmd} must refuse at the shell check first"
+        );
+    }
+
+    let err = nvim
+        .command("GitDiff")
+        .await
+        .expect_err(":GitDiff must be refused for an outside-cwd buffer name");
+    assert_eq!(
+        command_error_message(*err),
+        format!(
+            "{}: path {} is outside the working directory (blocked in RPC mode)",
+            secret_path.display(),
+            secret_path.display()
+        )
+    );
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
 /// RPC read cap: a client that can grow a file in the working
 /// directory past the cap must not force an equal-sized allocation by
 /// reloading it. `:e <file>` on an already-open slot reloads through
@@ -982,6 +1050,15 @@ async fn expect_command_error(nvim: &Neovim<Compat<ChildStdin>>, cmd: &str) {
         nvim.command(cmd).await.is_err(),
         ":{cmd} must return an RPC error, not success"
     );
+}
+
+/// The Neovim error message of a refused `nvim_command` — the command's last
+/// bus error, as `nvim_command` reports it.
+fn command_error_message(err: nvim_rs::error::CallError) -> String {
+    match err {
+        nvim_rs::error::CallError::NeovimError(_, msg) => msg,
+        other => panic!("expected a Neovim error, got {other:?}"),
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

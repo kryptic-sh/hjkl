@@ -783,6 +783,49 @@ fn wall_with_an_argument_still_falls_through_to_the_ex_registry() {
     assert!(app.is_dirty(0));
 }
 
+/// `:qall foo` declines in the table handler (non-blank args) and falls
+/// through to `hjkl-ex`'s `:qall`, which ignores the args: on a dirty
+/// multi-window session it closes the focused window without the E37 a dirty
+/// `:qall` gives. Pinned so the table's `:qall` keeps `Needs::NONE` until
+/// argument validation lives in the table.
+#[test]
+fn qall_with_an_argument_still_falls_through_to_the_ex_registry() {
+    let (mut app, _td) = app_with_file("alpha");
+    app.dispatch_ex("split");
+    assert_eq!(
+        app.layout().leaves().len(),
+        2,
+        "precondition: two windows to close one of"
+    );
+    edit_slot(&mut app, 0);
+    assert!(app.is_dirty(0), "precondition: a dirty buffer");
+
+    app.dispatch_ex("qall foo");
+
+    assert_eq!(
+        app.layout().leaves().len(),
+        1,
+        "`:qall foo` falls through and closes the focused window"
+    );
+    assert!(
+        !app.exit_requested,
+        "`:qall foo` closes a window, it does not quit"
+    );
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(
+        !msg.contains("E37"),
+        "`:qall foo` must not refuse E37 at the gate, got: {msg}"
+    );
+
+    app.dispatch_ex("qall");
+    assert!(
+        !app.exit_requested,
+        "plain `:qall` on a dirty buffer must refuse"
+    );
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(msg.contains("E37"), "expected E37, got: {msg}");
+}
+
 #[test]
 fn b_hash_reaches_the_table_and_reports_a_lone_buffer() {
     let mut app = App::new(None, false, None, None).unwrap();
@@ -985,4 +1028,164 @@ fn invalid_range_is_reported_and_runs_nothing() {
     assert!(msg.contains("E493"), "expected E493, got: {msg}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\nb\nc\n");
     assert!(app.is_dirty(0));
+}
+
+// ── The dispatch needs gate ──────────────────────────────────────────────────
+//
+// These tests call `Needs::refuse` directly, so they pin each rule's message
+// and order. Dispatch-level enforcement is covered for `:Anvil` today (via
+// the `--nvim-api` tests); the other rules' dispatch coverage arrives as
+// their handlers' duplicate guards go (C5b/C5c).
+
+/// The modifiable need refuses with the exact E21 messages `:put` prints,
+/// one per reason, and passes a modifiable buffer. No table entry declares
+/// `modifiable` yet; `:put` still keeps this guard until C5b.
+#[test]
+fn modifiable_need_refuses_with_the_exact_e21_messages() {
+    let (mut app, _td) = app_with_file("alpha");
+    let gate = Needs {
+        modifiable: true,
+        ..Needs::NONE
+    };
+    assert!(
+        !gate.refuse(&mut app),
+        "a modifiable buffer passes the gate"
+    );
+
+    app.dispatch_ex("set nomodifiable");
+    assert!(gate.refuse(&mut app), "nomodifiable must be refused");
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "E21: Cannot make changes, 'modifiable' is off"
+    );
+
+    app.dispatch_ex("set modifiable");
+    app.active_editor_mut().enter_blame();
+    assert!(gate.refuse(&mut app), "the blame view must be refused");
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "E21: Cannot make changes in the read-only blame view"
+    );
+}
+
+/// The unsaved need refuses with the exact E37 `quit_all` prints. `:qall`
+/// declares no need (it declines non-blank args and falls through), so plain
+/// `:qall` refuses through `quit_all`.
+#[test]
+fn unsaved_need_refuses_with_the_exact_e37() {
+    let (mut app, _td) = app_with_file("alpha");
+    let gate = Needs {
+        unsaved: true,
+        ..Needs::NONE
+    };
+    assert!(!gate.refuse(&mut app), "a clean buffer passes the gate");
+
+    edit_focused(&mut app);
+    let name = app.active().filename.clone().unwrap().display().to_string();
+    let expected =
+        format!("E37: No write since last change for buffer \"{name}\" (add ! to override)");
+    assert!(gate.refuse(&mut app), "a dirty buffer must be refused");
+    assert_eq!(app.bus.last_body_or_empty(), expected);
+
+    app.dispatch_ex("qall");
+    assert!(!app.exit_requested, "a refused :qall must not exit");
+    assert_eq!(app.bus.last_body_or_empty(), expected);
+}
+
+/// The special need refuses the command-line window with E11, and `:only`
+/// there leaves the layout open. `only_focused_window` keeps its own guard
+/// for its `<C-w>o` caller, so `:only` refuses through that too.
+#[test]
+fn special_need_refuses_the_cmdline_window_with_e11() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    let gate = Needs {
+        special: SpecialRule::NotCmdlineWindow,
+        ..Needs::NONE
+    };
+    assert!(!gate.refuse(&mut app), "an editor window passes the gate");
+
+    app.open_cmdline_window(crate::app::CmdLineKind::Ex, None);
+    assert!(
+        app.is_cmdline_win_focused(),
+        "precondition: the command-line window has focus"
+    );
+    assert!(
+        gate.refuse(&mut app),
+        "the command-line window must be refused"
+    );
+    assert_eq!(app.bus.last_body_or_empty(), crate::app::window::E11);
+
+    let leaves_before = app.layout().leaves().len();
+    app.dispatch_ex("only");
+    assert!(
+        app.cmdline_win.is_some(),
+        "a refused :only must leave the command-line window open"
+    );
+    assert_eq!(app.layout().leaves().len(), leaves_before);
+    assert_eq!(app.bus.last_body_or_empty(), crate::app::window::E11);
+}
+
+/// The special need never refuses a focused dock: `:only` there stays the
+/// existing no-op instead of collapsing the editor splits behind it.
+#[test]
+fn special_need_leaves_a_dock_alone() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("sp");
+    app.dispatch_ex("sp");
+    let leaves_before = app.regular_leaf_count();
+    assert_eq!(leaves_before, 3, "precondition: three regular leaves");
+    app.toggle_explorer();
+    assert!(
+        app.explorer_buf_focused(),
+        "precondition: the dock has focus"
+    );
+
+    app.dispatch_ex("only");
+
+    assert!(
+        app.tabs[app.active_tab].left_dock.is_some(),
+        "the dock must survive :only"
+    );
+    assert!(app.explorer_buf_focused(), "focus must stay in the dock");
+    assert_eq!(
+        app.regular_leaf_count(),
+        leaves_before,
+        ":only from a dock must not collapse the regular splits behind it"
+    );
+}
+
+/// The window need reroutes focus to the editor window before the handler —
+/// a reroute, not a refusal. `do_split` keeps its own reroute for its
+/// picker/explorer/key callers.
+#[test]
+fn window_need_reroutes_off_a_dock() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.toggle_explorer();
+    assert!(
+        app.explorer_buf_focused(),
+        "precondition: the dock has focus"
+    );
+
+    let gate = Needs {
+        window: true,
+        ..Needs::NONE
+    };
+    assert!(!gate.refuse(&mut app), "a reroute must not refuse");
+
+    assert!(
+        !app.explorer_buf_focused(),
+        "the gate must move focus to the editor window"
+    );
+    assert!(
+        app.tabs[app.active_tab].left_dock.is_some(),
+        "the dock stays open"
+    );
+}
+
+/// A command that declares no needs still runs its handler.
+#[test]
+fn a_command_without_needs_still_runs_its_handler() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("debug on");
+    assert!(app.debug_mode, "`:debug on` must still reach its handler");
 }
