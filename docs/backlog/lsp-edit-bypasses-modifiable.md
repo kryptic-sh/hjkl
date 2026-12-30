@@ -8,6 +8,9 @@ slot with `BufferEdit::replace_range` and push undo unconditionally, with no
 `nomodifiable` buffer is modified by an LSP edit or format, and the undo entry
 is pushed even when nothing may change.
 
-The `Needs` slice of [the command seam plan](../plan/command-seam.md) (C5) moves
-the modifiable check into the command table; this path should use the same check
-once it exists, or share the refusal helper now.
+The `Needs` gate now exists in dispatch and shares `App::refuse_unmodifiable`;
+these two paths should call it before editing (C5b of
+[the command seam plan](../plan/command-seam.md)), so a `nomodifiable` buffer or
+the blame view is not modified and no undo entry is pushed for a refused edit.
+`restore`-based commands (`:s`, `:sort`, `:m`, `:>`) bypass
+`Editor::refuse_edit` the same way and should use the same refusal.
