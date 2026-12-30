@@ -26,9 +26,11 @@ use ttyr::reader::Reader;
 
 use super::{
     App,
+    Origin,
     STATUS_LINE_HEIGHT,
     prompt_cursor_shape,
 };
+use crate::keymap_actions::AppAction;
 use crate::render;
 
 /// How long the mouse must rest on a Code zone before the LSP hover RPC fires.
@@ -1391,10 +1393,14 @@ impl App {
                             {
                                 // Move the explorer window editor cursor to the
                                 // clicked row (#151 Phase D), then activate: toggle
-                                // a dir's fold or open/focus a file.
+                                // a dir's fold or open/focus a file. Activation
+                                // lands on the run seam, which settles for it.
                                 self.set_explorer_window_cursor(doc_row, 0, None);
-                                self.explorer_activate();
-                                self.sync_after_engine_mutation_deferred();
+                                let _ = self.run_action(
+                                    AppAction::ExplorerActivate,
+                                    1,
+                                    Origin::Internal,
+                                );
                             }
                             return MouseOutcome::Continue;
                         }
