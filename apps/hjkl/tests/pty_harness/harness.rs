@@ -274,7 +274,8 @@ impl TerminalSession {
         // Render assertions require styles regardless of the runner's ambient
         // preference. NO_COLOR suppresses the software cursor and icon colors.
         cmd.env_remove("NO_COLOR");
-        cmd.env("HJKL_LOG", "off");
+        // `init_tracing` reads RUST_LOG (via EnvFilter::try_from_default_env).
+        cmd.env("RUST_LOG", "off");
         cmd.env("TERM", "xterm-256color");
         // Fresh per-session config dir (see the `config_dir` field doc) —
         // `hjkl` writes runtime state (dock resize, explorer.open) back into
@@ -284,10 +285,14 @@ impl TerminalSession {
         cmd.env("XDG_CONFIG_HOME", config_dir.path());
         let cache_dir = tempfile::tempdir().expect("e2e cache tempdir");
         cmd.env("XDG_CACHE_HOME", cache_dir.path());
-        // Point XDG_STATE_HOME (where the cross-session cursor store lives) at
-        // the same per-session tempdir as the cache — different app subdirs, no
-        // collision — so real ~/.local/state is never touched by e2e runs.
+        // Point XDG_STATE_HOME (the cross-session cursor store) and
+        // XDG_DATA_HOME (`init_tracing` writes
+        // `<XDG_DATA_HOME>/hjkl/logs/hjkl.log`) at the same per-session
+        // tempdir as the cache — different leaf dirs under `<tempdir>/hjkl` —
+        // so real ~/.local/state and ~/.local/share are never touched by e2e
+        // runs.
         cmd.env("XDG_STATE_HOME", cache_dir.path());
+        cmd.env("XDG_DATA_HOME", cache_dir.path());
 
         for arg in extra_args {
             cmd.arg(arg);
@@ -526,8 +531,8 @@ impl TerminalSession {
         // Render assertions require styles regardless of the runner's ambient
         // preference. NO_COLOR suppresses the software cursor and icon colors.
         cmd.env_remove("NO_COLOR");
-        // Suppress logging noise in test output.
-        cmd.env("HJKL_LOG", "off");
+        // `init_tracing` reads RUST_LOG (via EnvFilter::try_from_default_env).
+        cmd.env("RUST_LOG", "off");
         cmd.env("TERM", "xterm-256color");
         // Fresh per-session config dir — see the `config_dir` field doc.
         // Deterministic AND isolated: no real user config leaks in, and no
@@ -552,6 +557,9 @@ impl TerminalSession {
             "XDG_STATE_HOME",
             state_home.unwrap_or_else(|| cache_dir.path()),
         );
+        // `init_tracing` writes `<XDG_DATA_HOME>/hjkl/logs/hjkl.log`, so keep
+        // XDG_DATA_HOME on this session's cache tempdir too.
+        cmd.env("XDG_DATA_HOME", cache_dir.path());
 
         // Pre-seed a user config at the XDG path so a `--clean` test can
         // prove the flag actually IGNORES it (and a non-clean control can
