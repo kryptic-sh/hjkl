@@ -18,6 +18,8 @@ use hjkl_engine::{
 use super::{
     App,
     BufferSlot,
+    Origin,
+    run::Command,
 };
 use crate::picker_sources::{
     FileSourceWithOpen,
@@ -211,7 +213,7 @@ impl App {
         };
         self.close_picker();
         if let crate::picker::PickerEvent::Select(action) = event {
-            self.dispatch_picker_action(action);
+            let _ = self.run(Command::Picker(action), Origin::Internal);
         }
     }
 
@@ -297,12 +299,12 @@ impl App {
             }
             crate::picker::PickerEvent::Select(action) => {
                 self.close_picker();
-                self.dispatch_picker_action(action);
+                let _ = self.run(Command::Picker(action), Origin::Internal);
             }
         }
     }
 
-    pub(crate) fn dispatch_picker_action(&mut self, action: crate::picker::PickerAction) {
+    pub(super) fn dispatch_picker_action(&mut self, action: crate::picker::PickerAction) {
         let boxed = match action {
             crate::picker::PickerAction::Custom(b) => b,
             crate::picker::PickerAction::None => return,
@@ -332,10 +334,10 @@ impl App {
                 self.focus_editor_window_for_open();
                 let s = path.to_string_lossy().to_string();
                 self.do_edit(&s, false);
-                // goto_line is 1-based and clamps to buffer length.
+                // goto_line is 1-based and clamps to buffer length; the run
+                // seam's trailing settle records the moved viewport.
                 if line > 0 {
                     self.active_editor_mut().goto_line(line as usize);
-                    self.sync_after_engine_mutation();
                 }
             }
             AppAction::ShowCommit(sha) => self.do_show_commit(&sha),
@@ -347,7 +349,6 @@ impl App {
             AppAction::StashDrop(idx) => self.do_stash_drop(idx),
             AppAction::JumpToRowCol(row, col) => {
                 self.active_editor_mut().jump_cursor(row, col);
-                self.sync_after_engine_mutation();
             }
             AppAction::ApplyCodeAction(idx) => {
                 // Take the action from pending_code_actions by index.

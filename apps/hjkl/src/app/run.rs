@@ -1,4 +1,5 @@
-//! The command seam: every ex line and key action runs through [`App::run`].
+//! The command seam: every ex line, key action and picker action runs
+//! through [`App::run`].
 //!
 //! `run` takes a [`Command`] and the [`Origin`] that asked for it, executes
 //! it, settles and reports an [`Outcome`]:
@@ -8,11 +9,14 @@
 //!     outcome.
 //!   - [`Command::Action`] runs the app-action table through
 //!     [`App::run_action`], which captures, settles deferred and reports.
+//!   - [`Command::Picker`] runs a picker action through
+//!     [`App::run_picker_action`], which does the same for the picker path.
 //!
 //! [`App::format_or_auto_indent`] lives here too: the shared way the `=`
 //! family runs the external formatter or its fallback.
 
 use crate::keymap_actions::AppAction;
+use crate::picker::PickerAction;
 
 use super::{
     App,
@@ -33,6 +37,8 @@ pub enum Command<'a> {
         /// The requested repeat count; clamped to at least one.
         count: usize,
     },
+    /// A picker action picked from a picker overlay.
+    Picker(PickerAction),
 }
 
 impl App {
@@ -41,6 +47,7 @@ impl App {
         match command {
             Command::Ex(cmd) => self.run_ex(cmd, origin),
             Command::Action { action, count } => self.run_action(action, count, origin),
+            Command::Picker(action) => self.run_picker_action(action, origin),
         }
     }
 
@@ -95,6 +102,24 @@ impl App {
         let mark = BusMark::take(&self.bus);
         let was_exit = self.exit_requested;
         self.dispatch_action_table(action, count.max(1));
+        self.settle_deferred();
+        Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
+    }
+
+    /// Run one picker action with `origin`, settle deferred and report what it
+    /// pushed.
+    ///
+    /// Settling is deferred for the same reason as [`Self::run_action`]: the
+    /// event loop flushes `pending_recompute` before drawing, and an arm whose
+    /// own work already settled synchronously leaves nothing new to queue.
+    ///
+    /// `origin` is carried for the prompt policy, which is not decided yet;
+    /// a picker action records no history.
+    fn run_picker_action(&mut self, action: PickerAction, origin: Origin) -> Outcome {
+        let _ = origin;
+        let mark = BusMark::take(&self.bus);
+        let was_exit = self.exit_requested;
+        self.dispatch_picker_action(action);
         self.settle_deferred();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
     }
