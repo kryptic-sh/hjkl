@@ -1,11 +1,12 @@
 //! The app's one command table and its lookup.
 //!
 //! Every ex command the app itself handles has an entry here: its name, exact
-//! aliases, abbreviation prefix length, argument kind, and the rules the seam
-//! plans to enforce (range, bar, argument expansion, needs — declared now,
-//! enforced by later slices). Dispatch resolves a command word through
-//! [`lookup`], and the handler runs it; the same lookup is what completion
-//! will read once completion moves onto the table.
+//! aliases, abbreviation prefix length, argument kind and choices, and the
+//! rules the seam plans to enforce (range, bar, argument expansion, needs —
+//! declared now, enforced by later slices). Dispatch resolves a command word
+//! through [`lookup`], and the handler runs it; completion reads the same
+//! lookup through [`resolve`] (the table first, then the registries the table
+//! does not carry yet) and [`completion_names`].
 //!
 //! The table owns the names the app used to match by hand in
 //! `ex_dispatch.rs` — including the ones the [`hjkl_ex`] registry also carries
@@ -31,9 +32,12 @@ use super::{
 };
 
 /// Whether a leading range is allowed on the command. Declared for the host
-/// commands C4b moves onto the table; every app entry here is
+/// commands moving onto the table; every app entry here is
 /// [`RangeRule::None`] and range handling stays in the `hjkl-ex` fallback.
-#[expect(dead_code, reason = "declared for C4b; no entry carries it yet")]
+#[expect(
+    dead_code,
+    reason = "declared for commands moving onto the table; no entry carries it yet"
+)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum RangeRule {
     /// No leading range.
@@ -44,9 +48,12 @@ pub enum RangeRule {
     Required,
 }
 
-/// Where a `|` after the command goes (vim's `:help :bar`). Declared for C9,
-/// which will split `|`-separated lines; nothing reads it yet.
-#[expect(dead_code, reason = "declared for C9; no entry carries it yet")]
+/// Where a `|` after the command goes (vim's `:help :bar`). Declared for the
+/// parser that will split `|`-separated lines; nothing reads it yet.
+#[expect(
+    dead_code,
+    reason = "declared for `|` parsing; no entry carries it yet"
+)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum BarRule {
     /// `|` ends this command and starts the next one on the line.
@@ -61,7 +68,7 @@ pub enum BarRule {
 /// (`substitute`, `global`, `vglobal`, `normal`), none of which is an app
 /// entry; every entry here takes [`ExpandRule::Args`]. `dispatch_ex_inner`
 /// honours both the table rule and the deny-list, so behaviour is unchanged
-/// until C9 moves the gate fully onto the table.
+/// until expansion is gated fully on the table.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ExpandRule {
     /// The argument is literal.
@@ -70,12 +77,12 @@ pub enum ExpandRule {
     Args,
 }
 
-/// What a command needs from the editor before it can run. Declared for C5,
-/// which moves the checks out of the handlers into dispatch; nothing enforces
+/// What a command needs from the editor before it can run. Declared for the
+/// checks that will move out of the handlers into dispatch; nothing enforces
 /// it yet, so every entry carries [`Needs::NONE`].
 #[allow(
     dead_code,
-    reason = "the flags are declared for C5 and read by the table tests"
+    reason = "the flags are declared for later enforcement and read by the table tests"
 )]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Needs {
@@ -113,7 +120,7 @@ pub enum Handled {
     not(test),
     allow(
         dead_code,
-        reason = "arg, range, bar and needs are read by the table tests and enforced by C4b/C5/C9"
+        reason = "range, bar and needs are declared for later enforcement and read by the table tests"
     )
 )]
 pub struct CommandSpec {
@@ -127,13 +134,15 @@ pub struct CommandSpec {
     pub min_prefix: usize,
     /// What kind of argument the command takes.
     pub arg: ArgKind,
-    /// Whether a leading range is allowed (C4b).
+    /// Fixed choices for an [`ArgKind::Enum`] argument (e.g. `:debug on`).
+    pub arg_choices: &'static [&'static str],
+    /// Whether a leading range is allowed.
     pub range: RangeRule,
-    /// How a `|` after the command is treated (C9).
+    /// How a `|` after the command is treated.
     pub bar: BarRule,
-    /// Whether `%`/`#`/`<cword>` expand in the argument (C9 gates on it).
+    /// Whether `%`/`#`/`<cword>` expand in the argument.
     pub expand: ExpandRule,
-    /// What the command needs (C5 enforces it).
+    /// What the command needs.
     pub needs: Needs,
     /// Runs the command with the whole expanded, canonicalised line.
     pub handler: fn(&mut App, &str, Origin) -> Handled,
@@ -192,12 +201,66 @@ pub fn entries() -> &'static [CommandSpec] {
     TABLE
 }
 
+/// The `hjkl-ex` builtin registry — built once. The tail of [`resolve`] for the
+/// names the app table does not carry yet; see `docs/plan/command-seam.md`.
+static EDITOR_REGISTRY: std::sync::LazyLock<hjkl_ex::Registry<crate::host::TuiHost>> =
+    std::sync::LazyLock::new(hjkl_ex::default_registry::<crate::host::TuiHost>);
+
+/// Resolve `word` via the completion lookup: the app table first (exact name,
+/// alias, then unambiguous prefix via [`lookup`]), then the host registry, then
+/// the `hjkl-ex` builtins. Dispatch reaches the same entry: it canonicalises an
+/// abbreviation through `hjkl-ex` and then calls [`lookup`], falling through to
+/// the same two registries when the table does not claim the command. The tail
+/// lives here so moving the remaining commands onto the table changes one
+/// function.
+pub fn resolve(word: &str) -> Option<hjkl_ex::ResolvedCommand> {
+    if let Some(spec) = lookup(word) {
+        return Some(hjkl_ex::ResolvedCommand {
+            name: spec.name,
+            arg_kind: spec.arg,
+            arg_choices: spec.arg_choices,
+        });
+    }
+    if let Some(cmd) = super::ex_host_cmds::host_registry().resolve(word) {
+        return Some(hjkl_ex::ResolvedCommand {
+            name: cmd.name(),
+            arg_kind: cmd.arg_kind(),
+            arg_choices: cmd.arg_choices(),
+        });
+    }
+    let cmd = EDITOR_REGISTRY.resolve(word)?;
+    Some(hjkl_ex::ResolvedCommand {
+        name: cmd.name,
+        arg_kind: cmd.arg_kind,
+        arg_choices: &[],
+    })
+}
+
+/// Every command name and alias completion offers: the table's names and
+/// aliases merged with the host and `hjkl-ex` registries it does not yet own.
+pub fn completion_names() -> &'static [String] {
+    static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let mut table_names: Vec<String> = Vec::new();
+        for spec in entries() {
+            table_names.push(spec.name.to_string());
+            table_names.extend(spec.aliases.iter().map(|a| (*a).to_string()));
+        }
+        hjkl_ex::merged_command_names(
+            &EDITOR_REGISTRY,
+            super::ex_host_cmds::host_registry(),
+            &table_names,
+        )
+    });
+    &NAMES
+}
+
 static TABLE: &[CommandSpec] = &[
     CommandSpec {
         name: "write",
         aliases: &[],
         min_prefix: 1,
         arg: ArgKind::Path,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -209,6 +272,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["w!"],
         min_prefix: 6,
         arg: ArgKind::Path,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -220,6 +284,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["wa"],
         min_prefix: 2,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -231,6 +296,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["wa!"],
         min_prefix: 5,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -242,6 +308,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["qa"],
         min_prefix: 2,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -253,6 +320,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["qa!"],
         min_prefix: 3,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -264,6 +332,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["wqa"],
         min_prefix: 3,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -275,6 +344,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["wqa!"],
         min_prefix: 5,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -286,6 +356,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["xa"],
         min_prefix: 2,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -297,6 +368,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["xa!"],
         min_prefix: 5,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -308,6 +380,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["xi", "xit"],
         min_prefix: 1,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -319,6 +392,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &["xi!", "xit!"],
         min_prefix: 2,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -330,6 +404,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &[],
         min_prefix: 2,
         arg: ArgKind::Setting,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -341,6 +416,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &[],
         min_prefix: 2,
         arg: ArgKind::None,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -352,6 +428,7 @@ static TABLE: &[CommandSpec] = &[
         aliases: &[],
         min_prefix: 5,
         arg: ArgKind::Enum,
+        arg_choices: &["on", "off"],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
@@ -403,6 +480,7 @@ const fn map_verb(name: &'static str, min_prefix: usize) -> CommandSpec {
         aliases: &[],
         min_prefix,
         arg: ArgKind::Raw,
+        arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,

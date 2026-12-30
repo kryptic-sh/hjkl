@@ -97,17 +97,10 @@ fn strip_trailing_ws_preserving_breaks(s: &str) -> String {
     out
 }
 
-/// Supplemental ex-command NAMES for the `:` completion popup (issue #307).
-///
-/// These commands are the app's own — the `:map` family and `:b#` / `:debug` —
-/// and live in `command_table`, not in either registry, so command-name
-/// completion lists them from here until C4c moves completion onto the table.
-/// The table's names must keep covering this list (a test checks it).
-///
-/// Names that ARE registered (`:set`, `:write`, `:wall`, `:qall`, `:wqall`, …)
-/// are intentionally excluded — completion already lists them. `:set mouse`
-/// is an arg-level intercept of the registered `:set` command, not a distinct
-/// command name, so it contributes nothing here.
+/// Names the app's command table owns that neither registry carries — the
+/// `:map` family, `:b#` and `:debug`. The table coverage test checks that every
+/// one of them has an exact table entry.
+#[cfg(test)]
 pub fn extra_ex_command_names() -> Vec<String> {
     [
         // ── `:map` family — see keymap::parse_mode_groups ──
@@ -144,7 +137,7 @@ pub fn extra_ex_command_names() -> Vec<String> {
         "tmapclear", //
         "unmap",
         "mapclear", //
-        // ── app-intercepted, unregistered — see dispatch_ex match arm ──
+        // ── app-intercepted, unregistered ──
         "b#",
         "debug",
     ]

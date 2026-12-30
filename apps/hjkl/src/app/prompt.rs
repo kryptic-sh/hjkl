@@ -26,24 +26,6 @@ use crate::completion::{
     CompletionKind,
 };
 
-/// Editor ex-command registry — built once, read-only afterwards. The host
-/// registry is already a `LazyLock` static (`ex_host_cmds::host_registry`);
-/// the editor registry used to be rebuilt from scratch on every `:`-prompt
-/// keystroke.
-static EDITOR_REGISTRY: std::sync::LazyLock<hjkl_ex::Registry<crate::host::TuiHost>> =
-    std::sync::LazyLock::new(hjkl_ex::default_registry::<crate::host::TuiHost>);
-
-/// Merged, sorted, deduped command-name candidate set (host + editor +
-/// extra names) for `:`-prompt completion — computed once instead of on
-/// every keystroke.
-static COMMAND_NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-    hjkl_ex::merged_command_names(
-        &EDITOR_REGISTRY,
-        super::ex_host_cmds::host_registry(),
-        &super::ex_dispatch::extra_ex_command_names(),
-    )
-});
-
 /// Replace the full text of a TextFieldEditor, leaving cursor at the end in
 /// Insert mode.
 pub fn set_field_text(field: &mut TextFieldEditor, text: &str) {
@@ -244,15 +226,12 @@ impl App {
         // lines, UTF-8-correct via char_indices for non-ASCII).
         let caret = field_caret_byte(field);
 
-        let host_reg = super::ex_host_cmds::host_registry();
-
         // Try command-name position first.
-        let (range, metas) = hjkl_ex::complete_command_meta(
+        let (range, metas) = hjkl_ex::complete_command_meta_with_lookup(
             &line,
             caret,
-            &COMMAND_NAMES,
-            &EDITOR_REGISTRY,
-            host_reg,
+            super::command_table::completion_names(),
+            super::command_table::resolve,
         );
 
         if !metas.is_empty() {
@@ -301,17 +280,16 @@ impl App {
             registers: &registers,
             marks: &marks,
             colorschemes: &colorschemes,
-            // Populated inside `complete()` from the resolved command's
-            // `arg_choices()` for `ArgKind::Enum` args.
+            // Populated inside `complete_with_lookup` from the resolved
+            // command's `arg_choices` for `ArgKind::Enum` args.
             enum_choices: &[],
         };
-        let comp = hjkl_ex::complete(
+        let comp = hjkl_ex::complete_with_lookup(
             &line,
             caret,
-            &COMMAND_NAMES,
-            &EDITOR_REGISTRY,
-            host_reg,
+            super::command_table::completion_names(),
             &sources,
+            super::command_table::resolve,
         );
         if comp.kind == hjkl_ex::CompletionKind::None || comp.candidates.is_empty() {
             self.completion = None;
@@ -354,16 +332,11 @@ impl App {
 
         // Determine if this command takes an argument (add trailing space).
         // We check by trying to resolve the accepted label as a command name.
-        let host_reg = super::ex_host_cmds::host_registry();
-        let takes_arg = host_reg
-            .resolve(&item.label)
-            .map(|c| c.arg_kind() != hjkl_ex::ArgKind::None)
-            .or_else(|| {
-                EDITOR_REGISTRY
-                    .resolve(&item.label)
-                    .map(|c| c.arg_kind != hjkl_ex::ArgKind::None)
-            })
-            .unwrap_or(false);
+        // Argument popups must not get that space: a path, buffer or setting
+        // named like a command (`:e map`) is still just an argument.
+        let takes_arg = !self.command_completion_is_arg()
+            && super::command_table::resolve(&item.label)
+                .is_some_and(|c| c.arg_kind != hjkl_ex::ArgKind::None);
 
         let suffix = if takes_arg && end >= line.len() {
             " "
@@ -417,8 +390,7 @@ impl App {
         if token.is_empty() {
             return false;
         }
-        let host_reg = super::ex_host_cmds::host_registry();
-        host_reg.resolve(token).is_some() || EDITOR_REGISTRY.resolve(token).is_some()
+        super::command_table::resolve(token).is_some()
     }
 
     /// Byte range of the leading command word — what
@@ -474,9 +446,7 @@ impl App {
         let Some(word) = self.command_word_range() else {
             return false;
         };
-        super::ex_host_cmds::host_registry()
-            .resolve(&line[word])
-            .is_some_and(|c| c.name() == "colorscheme")
+        super::command_table::resolve(&line[word]).is_some_and(|c| c.name == "colorscheme")
     }
 
     /// Apply the highlighted colorscheme candidate so moving through the popup

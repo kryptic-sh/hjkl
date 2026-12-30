@@ -219,8 +219,7 @@ fn the_table_keeps_the_ex_registry_spelling_for_shared_names() {
     }
 }
 
-/// Every name completion still sources from `extra_ex_command_names` has an
-/// entry in the table, so C4c can read the table instead of the list.
+/// Every name the app-only completion list carries has an entry in the table.
 #[test]
 fn the_table_covers_the_completion_only_names() {
     for name in crate::app::ex_dispatch::extra_ex_command_names() {
