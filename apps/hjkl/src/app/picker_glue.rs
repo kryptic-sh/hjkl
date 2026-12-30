@@ -151,7 +151,14 @@ impl App {
             }
         };
 
-        let rel_path = match abs.strip_prefix(&workdir) {
+        // Compare canonical forms: the buffer name and git2's workdir can name
+        // the same directory differently — a `\\?\` verbatim tempdir path
+        // against a plain drive path on Windows, or a symlinked path on unix —
+        // and stripping the raw spellings then refuses a file inside the repo.
+        let abs_cmp = hjkl_fs::canonicalize_nearest(&abs);
+        let workdir_cmp = hjkl_fs::canonicalize_nearest(&workdir);
+
+        let rel_path = match abs_cmp.strip_prefix(&workdir_cmp) {
             Ok(r) => r.to_path_buf(),
             Err(_) => {
                 self.bus

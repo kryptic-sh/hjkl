@@ -264,6 +264,36 @@ fn git_file_history_picker_no_path_sets_status() {
     assert_eq!(outcome.error_text(), Some(msg.as_str()));
 }
 
+/// A buffer named through a symlink to the repo workdir: the buffer's path and
+/// git2's workdir name the same directory differently, so the handler has to
+/// compare canonical forms. Windows' `\\?\` verbatim tempdir path is the same
+/// mismatch spelled another way, and stays covered by CI there.
+#[cfg(unix)]
+#[test]
+fn git_file_history_picker_opens_for_a_path_through_a_symlinked_workdir() {
+    use crate::keymap_actions::AppAction;
+
+    let root = tempfile::tempdir().unwrap();
+    let repo_dir = root.path().join("repo");
+    std::fs::create_dir(&repo_dir).unwrap();
+    git2::Repository::init(&repo_dir).unwrap();
+    std::fs::write(repo_dir.join("inside.txt"), "a\nb\n").unwrap();
+    let link = root.path().join("link");
+    std::os::unix::fs::symlink(&repo_dir, &link).unwrap();
+
+    let mut app = App::new(Some(link.join("inside.txt")), false, None, None).unwrap();
+    let outcome = app.run_action(AppAction::GitFileHistory, 1, Origin::Internal);
+    assert_eq!(
+        outcome.error_text(),
+        None,
+        "a path through a symlink to the workdir is inside the repo"
+    );
+    assert!(
+        app.picker.is_some(),
+        "the git file-history picker must open for a symlinked path inside the repo"
+    );
+}
+
 #[test]
 fn git_file_history_picker_title_is_git_file_history() {
     use crate::picker_git::GitFileHistoryPicker;

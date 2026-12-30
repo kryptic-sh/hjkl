@@ -132,6 +132,10 @@ patch bumps.
   `--embed` (`-32000`), `--headless` (exit 1) and `--nvim-api` instead of
   answering success, and a script-mode save no longer creates the XDG swap
   directory.
+- The git file-history picker (`<leader>gB`) now opens for a buffer inside a
+  repository even when the buffer path is spelled differently from git2's
+  workdir — a Windows `\\?\` verbatim path or a path through a symlink to the
+  repo workdir (the strip now compares canonical forms).
 
 ## [0.50.0] - 2026-12-30
 
