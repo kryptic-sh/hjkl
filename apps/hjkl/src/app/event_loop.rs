@@ -1266,9 +1266,18 @@ impl App {
             MouseButton,
             MouseEventKind,
         };
-        // Skip while these overlays are active — no mouse handling exists
-        // for them yet.
-        if self.command_field.is_some() || self.search_field.is_some() || self.info_popup.is_some()
+        // A pending prompt waits for a key answer, so the mouse is ignored: a
+        // click must not switch buffers or tabs underneath it (a click during
+        // `:s///c` once applied the session to another buffer) or act as its
+        // answer. The info popup has no mouse handling, so a click is ignored
+        // while it is up too. The picker (below) and the context menu keep
+        // their own mouse handling, since a click is how they are used.
+        if self.prompt_is_open()
+            || self.confirming_substitute.is_some()
+            || self.pending_disk_change.is_some()
+            || self.pending_recovery.is_some()
+            || self.explorer_git_discard_confirm.is_some()
+            || self.info_popup.is_some()
         {
             return MouseOutcome::Continue;
         }

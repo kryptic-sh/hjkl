@@ -293,6 +293,178 @@ fn explorer_click_opens_the_file_and_settles_the_view() {
     );
 }
 
+// ── Mouse is ignored while a prompt waits for an answer ──────────────────────
+
+/// Build an app on a one-line file with the explorer open on `root` and
+/// `clicked.rs` in the tree, focused on the editor. Returns the app and the
+/// screen row of `clicked.rs`.
+fn explorer_app_with_click_row(root: &std::path::Path) -> (App, u16) {
+    use crate::app::window::LayoutRect;
+    use crate::keymap_actions::AppAction;
+    let path_a = root.join("a.txt");
+    std::fs::write(&path_a, "a\n").unwrap();
+    std::fs::write(root.join("clicked.rs"), "fn main() {}\n").unwrap();
+    let mut app = App::new(Some(path_a), false, None, None).unwrap();
+    seed_buffer(&mut app, "a\n");
+    let editor_win = app.focused_window();
+    app.dispatch_action(AppAction::ToggleExplorer, 1);
+    let explorer_win = app.tabs[app.active_tab].explorer.as_ref().unwrap().win_id;
+    if let Some(Some(w)) = app.windows.get_mut(explorer_win) {
+        w.last_rect = Some(LayoutRect::new(0, 0, 30, 24));
+    }
+    // The explorer opens focused; focus the editor again so the prompt tests
+    // act on the file buffer rather than the explorer.
+    app.set_focused_window(editor_win);
+    let target = std::env::current_dir().unwrap().join("clicked.rs");
+    let click_row = app.tabs[app.active_tab]
+        .explorer
+        .as_ref()
+        .unwrap()
+        .tree
+        .nodes
+        .iter()
+        .position(|n| n.path == target)
+        .expect("clicked.rs must be listed in the explorer tree") as u16;
+    app.settle();
+    (app, click_row)
+}
+
+fn explorer_row_click(row: u16) -> ttyr::event::MouseEvent {
+    use ttyr::event::{
+        KeyModifiers,
+        MouseButton,
+        MouseEvent,
+        MouseEventKind,
+    };
+    MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 10,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+/// Control: with no prompt pending, clicking the explorer row opens its file.
+#[test]
+fn explorer_click_opens_the_file_when_no_prompt_is_pending() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+    let (mut app, row) = explorer_app_with_click_row(tmp.path());
+
+    app.handle_mouse(explorer_row_click(row));
+
+    assert_eq!(
+        app.active().filename.as_ref().and_then(|p| p.file_name()),
+        Some(std::ffi::OsStr::new("clicked.rs")),
+        "the control click must open the clicked file"
+    );
+}
+
+/// Every prompt state — and the info popup, which has no mouse handling —
+/// ignores mouse input: a click on another explorer row changes nothing and
+/// does not answer the prompt.
+#[test]
+fn mouse_input_is_ignored_while_a_prompt_is_pending() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+    let states = [
+        "confirming_substitute",
+        "pending_disk_change",
+        "pending_recovery",
+        "explorer_git_discard_confirm",
+        "filter_prompt",
+        "command_prompt",
+        "search_prompt",
+        "info_popup",
+    ];
+    for state in states {
+        let (mut app, row) = explorer_app_with_click_row(tmp.path());
+        let path_a = app.active().filename.clone().unwrap();
+        let buffer_id = app.active().buffer_id;
+        match state {
+            "confirming_substitute" => run_typed_ex(&mut app, "s/a/b/c"),
+            "pending_disk_change" => {
+                app.pending_disk_change = Some(PendingDiskChange {
+                    buffer_id,
+                    path: path_a.clone(),
+                });
+            }
+            "pending_recovery" => {
+                app.pending_recovery = Some(PendingRecovery {
+                    header: hjkl_app::swap::SwapHeader {
+                        magic: hjkl_app::swap::SwapHeader::MAGIC,
+                        version: hjkl_app::swap::SwapHeader::VERSION,
+                        canonical_path: String::new(),
+                        file_mtime_unix_ms: 0,
+                        write_time_unix_ms: 0,
+                        cursor: (0, 0),
+                        writer_pid: std::process::id(),
+                    },
+                    body: "swap\n".into(),
+                    undo: None,
+                    buffer_id,
+                    written_ago: "1s ago".into(),
+                    swap_path: path_a.with_extension("swp"),
+                });
+            }
+            "explorer_git_discard_confirm" => {
+                app.explorer_git_discard_confirm = Some(path_a.clone());
+            }
+            "filter_prompt" => app.open_filter_prompt(0, 0),
+            "command_prompt" => app.open_command_prompt(),
+            "search_prompt" => app.open_search_prompt(SearchDir::Forward),
+            "info_popup" => {
+                app.info_popup = Some(hjkl_info_popup::InfoPopup::new("info", "popup body"));
+            }
+            other => panic!("unknown prompt state {other}"),
+        }
+
+        let focused = app.focused_window();
+        let cursor = app.active_editor().cursor();
+        let text = app.active_editor().buffer().as_string();
+        let had_info_popup = app.info_popup.is_some();
+        let accepted = app
+            .confirming_substitute
+            .as_ref()
+            .map(|cs| (cs.idx, cs.accepted.clone()));
+
+        app.handle_mouse(explorer_row_click(row));
+
+        assert_eq!(
+            app.focused_window(),
+            focused,
+            "{state}: a click must not change the focused window"
+        );
+        assert_eq!(
+            app.active().filename.as_deref(),
+            Some(path_a.as_path()),
+            "{state}: a click must not open another buffer"
+        );
+        assert_eq!(
+            app.active_editor().buffer().as_string(),
+            text,
+            "{state}: a click must not change the buffer text"
+        );
+        assert_eq!(
+            app.active_editor().cursor(),
+            cursor,
+            "{state}: a click must not move the cursor"
+        );
+        assert_eq!(
+            app.confirming_substitute
+                .as_ref()
+                .map(|cs| (cs.idx, cs.accepted.clone())),
+            accepted,
+            "{state}: a click must not answer the confirm prompt"
+        );
+        assert_eq!(
+            app.info_popup.is_some(),
+            had_info_popup,
+            "{state}: a click must not dismiss the info popup"
+        );
+    }
+}
+
 // ── Phase 9: border drag-resize tests ────────────────────────────────────────
 
 #[cfg(test)]
