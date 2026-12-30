@@ -9,6 +9,9 @@
 - `:x other` and `:wq other` ignore the argument and write the buffer's own
   file.
 - `:w !cmd` and `:w >> f` are taken as file names.
+- `:1,2write other` writes the whole buffer to `other` and `:%write` ignores the
+  range: the range reaches the `write`/`write!` handlers but is discarded
+  (hjkl-ex's `write_handler` ignores it too).
 - `:exit` is missing, and `:wal!`, `:wqal!` and `:xal!` answer E492.
 - `--headless` and `--embed` write with no readonly (E45) or changed-on-disk
   (E13) check, and `:x` always writes there. Settled by slice C7 of
