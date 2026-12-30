@@ -1,6 +1,6 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5, C6a–C6b3 and C9 done; C6c, C7 and C8
+**Status: in progress (2026-12-30): C1–C5, C6a–C6c and C9 done; C7 and C8
 remain.** Asked by the owner after a review found bugs that had one cause: each
 place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
@@ -132,7 +132,9 @@ beside the one it introduces.
     2026-12-30: a command that needs a prompt its origin cannot show (`Script`,
     `Internal`, `Rpc`; `Mapping` cannot prompt until C8) reports an error and
     leaves the buffer unchanged; `pending_disk_change` in a non-interactive
-    session stays pending with a warning.
+    session stays pending with a warning. Done 2026-12-30: `Origin::can_prompt`,
+    the substitute-confirm refusal, the mouse gate, and the non-interactive
+    disk-change warning (with the sibling `W:` disk warnings unified on Warn).
 - **C7. Headless and embed on `App`.**
 - **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
   the same route as typed keys, prompts included.
