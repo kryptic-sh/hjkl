@@ -60,7 +60,9 @@ pub use registry::{
 };
 pub use rules::{
     BarRule,
+    ExpandRule,
     bar_rule,
+    expand_rule,
     split_commands,
 };
 

@@ -1,9 +1,13 @@
-//! `|` command splitting (vim's `:help :bar`) and the rules behind it.
+//! `|` command splitting (vim's `:help :bar`), which commands expand `%`/`#`
+//! in their argument (vim's `:help cmdline-special`), and the rules behind
+//! both.
 //!
 //! [`split_commands`] splits an ex line into the commands vim would run from
 //! it, asking a caller-supplied classifier for each command's [`BarRule`].
 //! [`bar_rule`] is the `hjkl-ex` table of rules; the app's command table
-//! carries the same rule per entry for the commands it owns.
+//! carries the same rule per entry for the commands it owns. [`expand_rule`]
+//! says whether a `hjkl-ex` command's argument expands `%`, `#` and
+//! `<cword>`-family tokens; the app's command table carries that rule too.
 
 use crate::complete::range_prefix_len;
 use crate::parse::split_name_args;
@@ -82,6 +86,71 @@ const IN_ARGUMENT: &[&str] = &[
 /// Canonical names whose argument is scanned as `/pattern/replacement/` before
 /// looking for a bar ([`BarRule::AfterDelimitedArg`]).
 const AFTER_DELIMITED_ARG: &[&str] = &["substitute"];
+
+/// Whether `%`, `#`, `<cword>`, `<cWORD>` and `<cfile>` expand in a command's
+/// argument (vim's `:help cmdline-special`).
+///
+/// The default for a command with no rule is [`ExpandRule::None`]; see
+/// [`expand_rule`] for the rules of the built-in commands.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ExpandRule {
+    /// The argument is literal text: `%`, `#` and the `<cword>` family stay as
+    /// typed.
+    None,
+    /// `%`, `#`, `<cword>`, `<cWORD>`, `<cfile>` and their `:mod` chains
+    /// expand in the argument.
+    Args,
+}
+
+/// The [`ExpandRule`] of the canonical command `canonical_name`.
+///
+/// Rows follow probed nvim 0.13 behaviour (`nvim --clean --headless`), not
+/// `:help cmdline-special`'s general statement: `%` expands where the command
+/// takes a file name or a shell command, and stays literal in patterns,
+/// registers, keystrokes, expressions and option values. The [`ExpandRule::Args`]
+/// rows:
+///
+/// - file commands: `write`, `write!`, `edit`, `edit!`, `read` (a file
+///   argument, `:r %`, and a shell command, `:r !echo %`, both probed),
+///   `saveas`, `file`, `cd`, `recover`;
+/// - commands that read a file named in their argument: `cfile`, `lfile`,
+///   `cgetfile`, `lgetfile`, `caddfile`, `laddfile` (probed: `:cfile %`
+///   reads the current file);
+/// - commands whose whole argument goes to a shell or a program: `!` (the
+///   `:!cmd` filter), the glued `read!`/`r!` spellings `split_name_args`
+///   hands over with the bang attached (hjkl rejects the glued spelling
+///   today; the rows keep the rule vim-shaped, as `bar_rule` does for
+///   splitting), `grep`, `lgrep`, `make`, `lmake` (probed: `%` expands in the
+///   pattern and the arguments).
+///
+/// Every other command is [`ExpandRule::None`], including `substitute`,
+/// `global`, `vglobal`, `normal`, `put`, `delete` and `set`: probed literals
+/// (`:s/50%/X/`, `:g/%/d`, `:normal A%`, `:put %` uses the `%` register,
+/// `:set errorformat=%f:%l:%m`). `wq`, `wq!`, `x` and `x!` are
+/// [`ExpandRule::None`] too: hjkl's handlers ignore any file argument, so
+/// vim's expansion of `%` in `:wq a%b` has nothing to act on. That file-argument
+/// gap is separate from this table.
+pub fn expand_rule(canonical_name: &str) -> ExpandRule {
+    if ARGS.contains(&canonical_name) {
+        ExpandRule::Args
+    } else {
+        ExpandRule::None
+    }
+}
+
+/// Canonical names whose argument expands `%`, `#` and the `<cword>` family
+/// ([`ExpandRule::Args`]).
+///
+/// Every row except the special forms `!`, `read!` and `r!` is a canonical
+/// name in `default_registry`; a test asserts that so a row cannot name a
+/// command that left the registry. hjkl rejects the glued `read!`/`r!`
+/// spellings today (as `bar_rule` notes for splitting); the rows keep the
+/// expansion rule vim-shaped.
+const ARGS: &[&str] = &[
+    "!", "read!", "r!", "write", "write!", "edit", "edit!", "read", "saveas", "file", "cd", "grep",
+    "lgrep", "make", "lmake", "cfile", "lfile", "cgetfile", "lgetfile", "caddfile", "laddfile",
+    "recover",
+];
 
 /// Split `line` into its `|`-separated commands the way vim does.
 ///
@@ -434,6 +503,59 @@ mod tests {
         let special = ["!", "read!", "r!"];
         for name in IN_ARGUMENT.iter().chain(AFTER_DELIMITED_ARG) {
             assert_ne!(bar_rule(name, ""), BarRule::Splits, "`{name}` lost its row");
+            if special.contains(name) {
+                assert!(
+                    reg.resolve(name).is_none(),
+                    "`{name}` became a registry entry"
+                );
+                continue;
+            }
+            assert_eq!(
+                reg.resolve(name).map(|cmd| cmd.name),
+                Some(*name),
+                "`{name}` is not a canonical hjkl-ex command"
+            );
+        }
+    }
+
+    #[test]
+    fn expansion_rows_expand_and_other_commands_stay_literal() {
+        for name in ARGS {
+            assert_eq!(expand_rule(name), ExpandRule::Args, "`{name}` lost its row");
+        }
+        // Probed literals: patterns, registers, keystrokes, option values.
+        for name in [
+            "substitute",
+            "global",
+            "global!",
+            "vglobal",
+            "normal",
+            "normal!",
+            "put",
+            "delete",
+            "set",
+            "sort",
+            "cdo",
+            "earlier",
+            "unknown-command",
+        ] {
+            assert_eq!(
+                expand_rule(name),
+                ExpandRule::None,
+                "`{name}` must keep its argument literal"
+            );
+        }
+    }
+
+    /// Every [`ARGS`] row names a real canonical command in the default
+    /// registry, except the special forms `!`, `read!` and `r!` (the shell
+    /// filter and the glued `:r!cmd` spellings `split_name_args` produces).
+    #[test]
+    fn every_expansion_row_names_a_registry_command() {
+        let reg = crate::default_registry::<hjkl_engine::DefaultHost>();
+        let special = ["!", "read!", "r!"];
+        for name in ARGS {
+            assert_eq!(expand_rule(name), ExpandRule::Args, "`{name}` lost its row");
             if special.contains(name) {
                 assert!(
                     reg.resolve(name).is_none(),
