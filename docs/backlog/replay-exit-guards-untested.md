@@ -2,10 +2,12 @@
 
 2026-12-30
 
-C2 added exit stops to the mapping replay loop (`app/engine_actions.rs`
-`AppAction::Replay`) and the `@:` repeat loop (`chord_routing.rs`), but neither
-has a test. A mapping cannot execute `:` commands until C8 of
-[the command seam plan](../plan/command-seam.md) routes prompt keys through
-replay, so the mapping guard can only be tested after C8. The `@:` stop can be
-covered now with a two-iteration `2@:` run whose command requests exit (e.g.
-`q`) and a check the second iteration did not run.
+Mapping replay (`app/engine_actions.rs` `AppAction::Replay`) and the `@:` repeat
+loop (`chord_routing.rs`) stop feeding keys once a key asks the app to exit, but
+neither stop has a test. Macro replay's stop is tested
+(`macro_replay_stops_when_a_key_requests_exit` in
+`app/tests/marks_registers.rs`); a mapping now runs `:` commands (`:w | q<CR>`
+asserts `exit_requested` in `app/tests/keymap/runtime_maps.rs`), so the mapping
+guard can be tested: a mapping whose rhs is `:q<CR>x` must not run the `x` after
+the quit. For `@:`, a two-iteration `2@:` run whose command requests exit (e.g.
+`q`) should not run the second iteration.

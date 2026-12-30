@@ -76,7 +76,6 @@ deletes its file and its line.
 - [A refused `:s///c` still updates the repeat state](substitute-confirm-repeat-state.md)
 - [Host `:set` options are not in the registry](set-host-options.md)
 - [The explorer and `q:` ignore the config's options](special-window-options.md)
-- [Split refusals report at Info, so RPC answers success](split-refusal-info-severity.md)
 - [Tab-bar clicks ignore the filetype icon](tab-bar-click-ranges.md)
 - [Text objects and sentence motions: gaps against vim](text-object-gaps.md)
 - [A visible unfocused split goes unhighlighted after an LSP reset](unfocused-split-reset-unhighlighted.md)

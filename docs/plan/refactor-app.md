@@ -38,8 +38,8 @@ and `CmdLineWindow` to `prompt.rs` (A11 moves them to `cmdline_window`), and the
 chord state to `chord_routing.rs`. `mod.rs` re-exports them.
 
 **`ex_host_cmds.rs` has no move slice.** Its commands moved onto the command
-table by command-seam C4b (`app/command_table/host.rs`) before this plan ran, so
-there is nothing left to move.
+table (`app/command_table/host.rs`) before this plan ran, so there is nothing
+left to move.
 
 ## Cuts
 

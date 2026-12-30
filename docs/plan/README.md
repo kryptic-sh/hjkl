@@ -11,9 +11,8 @@ in [the backlog](../backlog/README.md).
   (approved 2026-12-26): test files (T1–T6), engine and vim (E1a–E17, EC1–EC18)
   and libraries (L1–L15, LC1–LC14) done. The overview.
 - Refactor: test files — done 2026-12-29: slices T1 to T6.
-- [One seam for every command](./command-seam.md) — in progress (2026-12-31):
-  C1–C5, C6a–C6c, C7, C8a–C8b and C9 done; C8c remains. Asked by the owner
-  2026-12-26.
+- One seam for every command — done 2026-12-31: slices C1 to C9; what it
+  established is in [commands](../commands.md).
 - Refactor: engine and vim — done 2026-12-29: slices E1a–E17 and cuts EC1–EC18.
 - Refactor: libraries — done 2026-12-30: moves L1–L15 and cuts LC1–LC14.
 - [Refactor: the editor](./refactor-app.md) — planned.

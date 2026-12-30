@@ -42,8 +42,8 @@ The line counts in the survey were measured at `5299c8a1`, with inline
 2. **Engine and vim.** The libraries the editor sits on.
 3. **Other libraries.** Independent of the engine and vim, so the two can run
    side by side.
-4. **[One seam for every command](./command-seam.md)** comes before the editor
-   and takes over some of its cuts. It needs only the test files first.
+4. **One seam for every command** (done 2026-12-31) came before the editor and
+   took over some of its cuts. It needed only the test files first.
 5. **The editor.** Last, so [the kitty keyboard plan](./kitty-keyboard.md) has
    had time to land its current phase.
 6. **Renames (N)**, after every move.
@@ -87,7 +87,7 @@ large `.toml` and `.scm` files are data.
 | `crates/hjkl-vim/src/vim/text_object.rs`              | 1713 / 155   | `text_object/`: sentence, tag, quote, bracket, paragraph; abbreviation expansion to `vim/abbrev.rs` (E9)                                                                 |
 | `crates/hjkl-vim/src/normal.rs`                       | 1678 / 0     | `normal/`: visual, pending, brackets, sneak, macros (E8)                                                                                                                 |
 | `crates/hjkl-clipboard/src/backend/x11_thread.rs`     | 1676 / 1053  | `x11_thread/`: events, serve, get, set, mime (L6)                                                                                                                        |
-| `apps/hjkl/src/app/ex_host_cmds.rs`                   | 1631 / 0     | moved onto the command table by command-seam C4b (`app/command_table/host.rs`); I5 superseded                                                                            |
+| `apps/hjkl/src/app/ex_host_cmds.rs`                   | 1631 / 0     | moved onto the command table (`app/command_table/host.rs`); I5 superseded                                                                                                |
 | `crates/hjkl-engine/src/types.rs`                     | 1622 / 837   | `types/`: options, host, buffer traits, selection, style, input, snapshot, errors (E2)                                                                                   |
 | `crates/hjkl-engine/src/motions.rs`                   | 1574 / 1306  | `motions/`: horizontal, vertical, word, paragraph, brackets, viewport (E3)                                                                                               |
 | `crates/hjkl-vim-tui/tests/vim_fsm.rs`                | 0 / 6429     | `tests/vim_fsm/` by feature (T3)                                                                                                                                         |
@@ -286,8 +286,7 @@ one in the editor that is matched by its text:
 The near copies among the `highlight_range*` methods are joined by their cut in
 the libraries plan, and `BufferId` by I12.
 
-**I5. `ex_host_cmds`** is done by C4b of
-[the command seam plan](./command-seam.md): the host commands are entries in
+**I5. `ex_host_cmds`** is done: the host commands are entries in
 `app/command_table/host.rs`.
 
 **I6. `nvim_api` errors.** 109 arms
