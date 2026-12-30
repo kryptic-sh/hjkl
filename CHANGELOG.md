@@ -15,6 +15,8 @@ patch bumps.
   modifiable buffer, and `hjkl_ex::try_dispatch` refuses before running a
   handler whose need is not met, returning the same error text the handler used
   to produce.
+- `hjkl-ex`: `BarRule`, `bar_rule` and `split_commands`, a vim-style `|`
+  command-line splitter.
 - `hjkl-engine`: `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and
   `E21_BLAME_VIEW`, so every edit funnel reports the same E21 texts;
   `policy::with_shell_disabled_for_test` and
@@ -46,6 +48,10 @@ patch bumps.
 - `:checktime` under the confined filesystem policy now refuses an escaping
   active buffer name up front, so the whole command is skipped instead of
   reporting that slot and checking the others.
+- `|` now separates commands as in vim: `:w | q` writes and quits instead of
+  writing a file named `| q`, `:set nu | set rnu` runs both, and a failing
+  command stops the rest of the line. Commands that take the rest of the line
+  (`:!`, `:normal`, `:global`, `:read !`, `:s///`) keep their bar.
 
 ## [0.50.0] - 2026-12-30
 

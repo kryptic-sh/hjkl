@@ -14,6 +14,9 @@ patch bumps.
   `SHELL_COMMANDS_DISABLED`: the builtins declare whether they need a shell or a
   modifiable buffer, and `try_dispatch` refuses before running a handler whose
   need is not met (same error text as the old per-handler guards).
+- `BarRule`, `bar_rule` and `split_commands`: a vim-style `|` splitter for a
+  command line, with the rest-taking commands (`!`, `global`, `normal`,
+  `read !`, `substitute`'s delimited argument, …) kept whole.
 
 ### Fixed
 
