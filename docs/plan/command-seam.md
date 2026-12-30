@@ -1,9 +1,9 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C4 and C5a–C5b done; C5c and C6–C9
-remain.** Asked by the owner after a review found bugs that had one cause: each
-place that runs a command does its own checks before it and its own cleanup
-after it, and some forget a step.
+**Status: in progress (2026-12-30): C1–C5 done; C6–C9 remain.** Asked by the
+owner after a review found bugs that had one cause: each place that runs a
+command does its own checks before it and its own cleanup after it, and some
+forget a step.
 
 ## Where it stands
 
@@ -94,6 +94,11 @@ beside the one it introduces.
     second app check before fallthrough); `undo`/`redo` refuse too, as vim does.
   - **C5c.** The behavioural table-walk test (a command that spawns or opens a
     file without declaring it fails), beyond the declarative per-entry table.
+    Done 2026-12-30: drives every app-table entry and the `hjkl-ex` shell
+    builtins with stub `PATH` tools (Unix) and a confined-policy buffer-name
+    check (all OSes); covers `shell` and `file` needs only — see
+    `app/tests/ex/needs_walk.rs` for the limits, and the Windows spawn-walk skip
+    in `docs/backlog/needs-walk-gaps.md`.
 - **C6. Actions.** Key actions, mouse, menu, pickers and timers go through
   `run`; the repeated count, visual-exit and external-format blocks go with it.
 - **C7. Headless and embed on `App`.**
