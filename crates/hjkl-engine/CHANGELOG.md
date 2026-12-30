@@ -10,6 +10,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and `E21_BLAME_VIEW`, so
   every edit funnel reports the same E21 texts.
+- `policy::with_shell_disabled_for_test` and
+  `policy::with_fs_restricted_for_test` (doc hidden): thread-local policy hooks
+  for tests that share a process.
 
 ### Fixed
 

@@ -16,7 +16,10 @@ patch bumps.
   handler whose need is not met, returning the same error text the handler used
   to produce.
 - `hjkl-engine`: `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and
-  `E21_BLAME_VIEW`, so every edit funnel reports the same E21 texts.
+  `E21_BLAME_VIEW`, so every edit funnel reports the same E21 texts;
+  `policy::with_shell_disabled_for_test` and
+  `policy::with_fs_restricted_for_test` let a test confine the shell and
+  filesystem policies on its own thread.
 
 ### Fixed
 
@@ -32,6 +35,9 @@ patch bumps.
   the refusal too. Restricted modes no longer spawn the formatter at all.
 - Status messages that already carry a vim error code no longer get a second
   `E: ` prefix (`E: E21: …` became `E21: …`).
+- `:checktime` under the confined filesystem policy now refuses an escaping
+  active buffer name up front, so the whole command is skipped instead of
+  reporting that slot and checking the others.
 
 ## [0.50.0] - 2026-12-30
 
