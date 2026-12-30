@@ -631,12 +631,14 @@ fn lsp_info(
 /// # Security: gated on the shell policy, like `:!`
 ///
 /// Anvil installs download archives and run package-manager build scripts
-/// (`cargo`/`npm`/`pip`/`go`), so they are shell-out in disguise: the gate in
-/// `run` refuses the whole surface (install/uninstall/update and the no-arg
-/// picker, whose selection triggers installs) in `--embed` / `--nvim-api` /
-/// `--headless` mode unless the host passed `--allow-shell`. Auditors: see
-/// the `:!` gate in `hjkl-ex/src/shell.rs` and the `:make` / `:grep` guards
-/// in `quickfix.rs` — same policy, same message.
+/// (`cargo`/`npm`/`pip`/`go`), so they are shell-out in disguise. The entry
+/// declares `ShellRule::ShellCommands`, so the dispatch needs gate refuses the
+/// whole surface (install/uninstall/update and the no-arg picker, whose
+/// selection triggers installs) in `--embed` / `--nvim-api` / `--headless`
+/// mode unless the host passed `--allow-shell`, before this handler runs.
+/// Auditors: see the `:!` gate in `hjkl-ex/src/shell.rs` and the `:make` /
+/// `:grep` guards in `quickfix.rs` — same policy; `:!` prints the same
+/// message, `:make`/`:grep` the shell-out one.
 fn anvil(
     app: &mut App,
     line: &str,
@@ -644,18 +646,6 @@ fn anvil(
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
-    // Anvil installs are shell-out in disguise (archive download + native
-    // build scripts), so gate the whole surface on the shell policy like
-    // `:!` / `:make` / `:grep`. Covers install, uninstall, update, and the
-    // no-arg picker — its selection triggers installs.
-    if hjkl_engine::policy::shell_disabled() {
-        return done(
-            app,
-            ExEffect::Error(
-                "shell commands are disabled in this mode (pass --allow-shell to enable)".into(),
-            ),
-        );
-    }
     let parts: Vec<&str> = args.split_whitespace().collect();
     match parts.as_slice() {
         [] => {

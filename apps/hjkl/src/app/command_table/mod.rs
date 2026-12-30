@@ -100,12 +100,10 @@ pub enum ExpandRule {
 
 /// What a command needs from the editor before it can run.
 ///
-/// Declared for the dispatch gate that enforces them: the checks run in field
-/// order and each one emits the exact error its handler used to push.
-#[allow(
-    dead_code,
-    reason = "the fields are declared for the dispatch gate and read by the table tests"
-)]
+/// `dispatch_ex_inner` calls [`Needs::refuse`] once, after range admission and
+/// before the handler; the checks run in field order and each one emits the
+/// exact error its handler used to push. Shared helpers keep their own guard
+/// until their other callers go through the table.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct Needs {
     /// When shell-outs are disabled, which refusal message the command prints
@@ -142,7 +140,54 @@ impl Needs {
         unsaved: false,
         window: false,
     };
+
+    /// Enforce every declared need in field order.
+    ///
+    /// Returns `true` when the command is refused: the error is already on the
+    /// bus and the handler must not run. A declared [`Needs::window`] reroute
+    /// runs after every refusal check.
+    pub fn refuse(&self, app: &mut App) -> bool {
+        match self.shell {
+            ShellRule::None => {}
+            ShellRule::ShellOut => {
+                if app.refuse_without_shell() {
+                    return true;
+                }
+            }
+            ShellRule::ShellCommands => {
+                if app.refuse_shell_commands() {
+                    return true;
+                }
+            }
+        }
+        if self.file && app.refuse_unreadable_name() {
+            return true;
+        }
+        if self.modifiable && app.refuse_unmodifiable() {
+            return true;
+        }
+        if self.special == SpecialRule::NotCmdlineWindow && app.is_cmdline_win_focused() {
+            app.bus.error(super::window::E11);
+            return true;
+        }
+        if self.unsaved && app.refuse_unsaved_changes() {
+            return true;
+        }
+        if self.window {
+            app.focus_editor_window_for_open();
+        }
+        false
+    }
 }
+
+/// The shell-policy refusal `:rg` and the git hunk commands print when
+/// shell-outs are disabled (`App::refuse_without_shell`).
+pub(super) const SHELL_OUT_DISABLED: &str =
+    "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)";
+
+/// The shell-policy refusal `:Anvil` prints (on the bus as `E: …`).
+pub(super) const SHELL_COMMANDS_DISABLED: &str =
+    "shell commands are disabled in this mode (pass --allow-shell to enable)";
 
 /// What a command does when shell-outs are disabled
 /// ([`hjkl_engine::policy::shell_disabled`]).
@@ -150,11 +195,10 @@ impl Needs {
 pub enum ShellRule {
     /// Spawns no process.
     None,
-    /// Spawns a process; refused with the app's shell-out message
-    /// (`App::refuse_without_shell`).
+    /// Spawns a process; refused with [`SHELL_OUT_DISABLED`].
     ShellOut,
-    /// Spawns a process; refused with the plugin manager's shell-policy
-    /// message, on the bus as `E: …`.
+    /// Spawns a process; refused with [`SHELL_COMMANDS_DISABLED`], on the bus
+    /// as `E: …`.
     ShellCommands,
 }
 

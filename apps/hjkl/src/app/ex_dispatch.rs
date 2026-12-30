@@ -335,12 +335,16 @@ impl App {
         // falls through.
         if let Some(spec) = command_table::lookup(command_table::word_of(body))
             && spec.range.admits(range)
-            && matches!(
+        {
+            if spec.needs.refuse(self) {
+                return;
+            }
+            if matches!(
                 (spec.handler)(self, body, origin, range),
                 command_table::Handled::Done
-            )
-        {
-            return;
+            ) {
+                return;
+            }
         }
 
         self.dispatch_ex_fallthrough(raw);
@@ -680,14 +684,7 @@ impl App {
         // Bail before taking the editor or pushing undo so a refused paste
         // reports, leaves no undo entry, and never sizes the cursor on the
         // unchanged buffer (which panics past EOF).
-        if !self.active_editor().is_modifiable() {
-            self.bus
-                .error("E21: Cannot make changes, 'modifiable' is off");
-            return;
-        }
-        if self.active_editor().view_mode() == hjkl_engine::ViewMode::Blame {
-            self.bus
-                .error("E21: Cannot make changes in the read-only blame view");
+        if self.refuse_unmodifiable() {
             return;
         }
         // The focused window's own editor is the right (and only meaningfully
@@ -1339,18 +1336,27 @@ impl App {
     /// exact same all-slots dirty check and E37 message instead of exiting
     /// unconditionally (see the doc comment at that call site).
     pub(crate) fn quit_all(&mut self, force: bool) {
-        // Special scratch buffers (explorer, quickfix, cmdline) are programmatic
-        // (no file, never user-saved) — they must never block quit, like they're
-        // skipped by :bnext/pickers.
-        if !force
-            && let Some(idx) =
-                (0..self.slots.len()).find(|&i| !self.slots[i].is_special() && self.is_dirty(i))
-        {
-            self.refuse_unsaved(idx);
+        if !force && self.refuse_unsaved_changes() {
             return;
         }
         self.discard_unsaved = force;
         self.exit_requested = true;
+    }
+
+    /// Returns `true`, having reported E37 for the first dirty slot, when any
+    /// non-special buffer has unsaved changes.
+    ///
+    /// Special scratch buffers (explorer, quickfix, cmdline) are programmatic
+    /// (no file, never user-saved) — they must never block a quit, like
+    /// they're skipped by `:bnext`/pickers.
+    pub(crate) fn refuse_unsaved_changes(&mut self) -> bool {
+        let Some(idx) =
+            (0..self.slots.len()).find(|&i| !self.slots[i].is_special() && self.is_dirty(i))
+        else {
+            return false;
+        };
+        self.refuse_unsaved(idx);
+        true
     }
 
     /// Say that the unsaved changes of slot `idx` stop the command.
@@ -1576,13 +1582,44 @@ impl App {
     /// Returns `true`, having reported the refusal, when this process may not
     /// start others ([`hjkl_engine::policy::shell_disabled()`]).
     pub(crate) fn refuse_without_shell(&mut self) -> bool {
-        let refused = hjkl_engine::policy::shell_disabled();
-        if refused {
-            self.bus.error(
-                "shell-out is disabled (--embed / --nvim-api / --headless without --allow-shell)",
-            );
+        if !hjkl_engine::policy::shell_disabled() {
+            return false;
         }
-        refused
+        self.bus.error(super::command_table::SHELL_OUT_DISABLED);
+        true
+    }
+
+    /// Returns `true`, having reported the `E:`-prefixed refusal, when this
+    /// process may not start others
+    /// ([`hjkl_engine::policy::shell_disabled()`]) and the command prints the
+    /// shell-policy message (`:Anvil`).
+    pub(crate) fn refuse_shell_commands(&mut self) -> bool {
+        if !hjkl_engine::policy::shell_disabled() {
+            return false;
+        }
+        self.bus.error(format!(
+            "E: {}",
+            super::command_table::SHELL_COMMANDS_DISABLED
+        ));
+        true
+    }
+
+    /// Returns `true`, having reported E21 before any mutation, when the active
+    /// buffer cannot be edited: `'modifiable'` is off, or the read-only blame
+    /// view is active. Mirrors the engine's edit refusal
+    /// (`Editor::refuse_edit`).
+    pub(crate) fn refuse_unmodifiable(&mut self) -> bool {
+        if !self.active_editor().is_modifiable() {
+            self.bus
+                .error("E21: Cannot make changes, 'modifiable' is off");
+            return true;
+        }
+        if self.active_editor().view_mode() == hjkl_engine::ViewMode::Blame {
+            self.bus
+                .error("E21: Cannot make changes in the read-only blame view");
+            return true;
+        }
+        false
     }
 
     /// Reload the active slot from disk (`:e` no-arg / `:e %`).

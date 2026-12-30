@@ -132,7 +132,7 @@ pub enum CloseRefused {
 }
 
 /// Vim's answer to a window command the command-line window does not allow.
-const E11: &str = "E11: Invalid in command-line window; <CR> executes, CTRL-C quits";
+pub const E11: &str = "E11: Invalid in command-line window; <CR> executes, CTRL-C quits";
 
 // ── App window-action dispatcher ──────────────────────────────────────────────
 
