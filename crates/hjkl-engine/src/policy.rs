@@ -24,6 +24,9 @@ thread_local! {
     /// Per-thread override of [`SHELL_DISABLED`] for
     /// [`with_shell_disabled_for_test`]. `None` reads the process-global flag.
     static SHELL_DISABLED_THREAD: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Per-thread override of [`FS_RESTRICTED`] for
+    /// [`with_fs_restricted_for_test`]. `None` reads the process-global flag.
+    static FS_RESTRICTED_THREAD: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// Refuse shell-out for the rest of the process. Call once at RPC/headless
@@ -131,9 +134,31 @@ pub fn restrict_fs() {
     FS_RESTRICTED.store(true, Ordering::Relaxed);
 }
 
-/// True if filesystem access has been confined for this process.
+/// True if filesystem access has been confined for this process, or for the
+/// calling thread by [`with_fs_restricted_for_test`].
 pub fn fs_restricted() -> bool {
-    FS_RESTRICTED.load(Ordering::Relaxed)
+    let local = FS_RESTRICTED_THREAD.with(Cell::get);
+    local.unwrap_or_else(|| FS_RESTRICTED.load(Ordering::Relaxed))
+}
+
+/// Run `f` with filesystem access confined on the calling thread only,
+/// restoring the previous thread-local state on return.
+///
+/// [`restrict_fs`] is one-way and process-global, so a test that shares a
+/// process with other tests cannot call it. This overlay exists for such
+/// tests: the process-global flag stays as it was and other threads do not
+/// see the confinement.
+#[doc(hidden)]
+pub fn with_fs_restricted_for_test<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FS_RESTRICTED_THREAD.set(self.0);
+        }
+    }
+    let prev = FS_RESTRICTED_THREAD.with(|c| c.replace(Some(true)));
+    let _restore = Restore(prev);
+    f()
 }
 
 /// Size cap for a file read under a confined filesystem policy: the client
@@ -191,6 +216,26 @@ mod tests {
             .unwrap()
             .trim_end()
             .to_string()
+    }
+
+    #[test]
+    fn with_fs_restricted_for_test_scopes_the_policy_to_the_thread() {
+        assert!(!fs_restricted(), "the process-global policy starts off");
+        with_fs_restricted_for_test(|| {
+            assert!(fs_restricted());
+            assert!(check_fs_path(std::path::Path::new("../outside")).is_err());
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    assert!(!fs_restricted(), "another thread must not see the overlay");
+                    assert!(check_fs_path(std::path::Path::new("../outside")).is_ok());
+                });
+            });
+        });
+        assert!(
+            !fs_restricted(),
+            "the thread-local overlay is restored on return"
+        );
+        assert!(check_fs_path(std::path::Path::new("../outside")).is_ok());
     }
 
     #[test]
