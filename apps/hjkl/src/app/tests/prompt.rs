@@ -387,6 +387,190 @@ fn colon_debug_completes_to_debug_command() {
 }
 
 #[test]
+fn colon_debug_arg_completes_on_and_off_from_the_table() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.open_command_prompt();
+    type_str(&mut app, "debug ");
+    let popup = app
+        .completion
+        .as_ref()
+        .expect("popup must be open for 'debug '");
+    let labels: Vec<&str> = popup.all_items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        vec!["off", "on"],
+        "'debug ' must offer the table's on/off choices"
+    );
+
+    // Prefix filtering works on the table choices too.
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.open_command_prompt();
+    type_str(&mut app, "debug on");
+    let popup = app
+        .completion
+        .as_ref()
+        .expect("popup must be open for 'debug on'");
+    let labels: Vec<&str> = popup.all_items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, vec!["on"]);
+}
+
+#[test]
+fn colon_syntax_arg_still_completes_host_enum_choices() {
+    // `:syntax` is an `ArgKind::Enum` host command: its choices still come from
+    // the host registry tail of the shared lookup.
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.open_command_prompt();
+    type_str(&mut app, "syntax ");
+    let popup = app
+        .completion
+        .as_ref()
+        .expect("popup must be open for 'syntax '");
+    let labels: Vec<&str> = popup.all_items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, vec!["disable", "enable", "off", "on"]);
+}
+
+#[test]
+fn colon_app_only_candidates_carry_their_table_arg_usage() {
+    for (typed, label, usage) in [("deb", "debug", "<value>"), ("map", "map", "<args>")] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        app.open_command_prompt();
+        type_str(&mut app, typed);
+        let popup = app
+            .completion
+            .as_ref()
+            .unwrap_or_else(|| panic!("popup must be open for '{typed}'"));
+        let item = popup
+            .all_items
+            .iter()
+            .find(|i| i.label == label)
+            .unwrap_or_else(|| panic!("'{typed}' must offer '{label}'"));
+        assert_eq!(
+            item.detail.as_deref(),
+            Some(usage),
+            "'{label}' must show the table's argument usage"
+        );
+    }
+}
+
+#[test]
+fn colon_abbreviation_completion_offers_the_lookup_target() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.open_command_prompt();
+    type_str(&mut app, "wr");
+    let popup = app
+        .completion
+        .as_ref()
+        .expect("popup must be open for 'wr'");
+    let labels: Vec<&str> = popup.all_items.iter().map(|i| i.label.as_str()).collect();
+    assert!(
+        labels.contains(&"write"),
+        "typing 'wr' must offer 'write': {labels:?}"
+    );
+    assert!(
+        labels.iter().all(|l| l.starts_with("wr")),
+        "candidates must match the typed prefix: {labels:?}"
+    );
+    let write = popup
+        .all_items
+        .iter()
+        .find(|i| i.label == "write")
+        .expect("write candidate");
+    assert_eq!(
+        write.detail.as_deref(),
+        Some("<path>"),
+        "'write' takes its argument usage from the table"
+    );
+    assert_eq!(
+        crate::app::command_table::resolve("wr").map(|c| c.name),
+        Some("write"),
+        "completion's lookup resolves the abbreviation like the table"
+    );
+    assert!(
+        app.command_line_is_runnable(),
+        "':wr' must resolve as a runnable command"
+    );
+}
+
+/// The accept-text code must not append a command's trailing space to an
+/// ARGUMENT candidate whose label happens to be a command name: a file named
+/// `map` completed with `:e <Tab>` accepts as `e map`.
+#[test]
+fn accepting_a_path_candidate_named_like_a_command_adds_no_space() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("map"), b"x").unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.open_command_prompt();
+    type_str(&mut app, "e map");
+    let popup = app
+        .completion
+        .as_ref()
+        .expect("path completion popup must be open for 'e map'");
+    assert_eq!(
+        popup.selected_item().map(|i| i.label.as_str()),
+        Some("map"),
+        "precondition: the path candidate is the file named `map`"
+    );
+    assert!(
+        app.command_completion_is_arg(),
+        "precondition: the popup is completing the path argument"
+    );
+    assert!(
+        crate::app::command_table::resolve("map").is_some(),
+        "precondition: `map` is also a command table entry"
+    );
+
+    app.accept_command_completion();
+    assert_eq!(
+        app.command_field.as_ref().unwrap().text(),
+        "e map",
+        "an argument candidate must not get a command's trailing space"
+    );
+}
+
+/// At the command position the table's argument kind still appends the
+/// trailing space when accepting, while Enter on the exact runnable command
+/// executes it directly instead of accepting.
+#[test]
+fn accepting_app_only_command_candidates_appends_their_table_space() {
+    for typed in ["map", "debug"] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        app.open_command_prompt();
+        type_str(&mut app, typed);
+        assert_eq!(
+            app.completion
+                .as_ref()
+                .and_then(|p| p.selected_item().map(|i| i.label.as_str())),
+            Some(typed),
+            "precondition: `{typed}` is the selected command candidate"
+        );
+        assert!(!app.command_completion_is_arg(), "command position");
+        assert!(
+            app.command_line_is_runnable(),
+            "`:{typed}` must resolve as a runnable command"
+        );
+        app.accept_command_completion();
+        assert_eq!(
+            app.command_field.as_ref().unwrap().text(),
+            format!("{typed} "),
+            "accepting `{typed}` at the command position must append its arg space"
+        );
+    }
+
+    for typed in ["map", "debug"] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        app.open_command_prompt();
+        type_str(&mut app, typed);
+        app.handle_command_field_key(key(KeyCode::Enter));
+        assert!(
+            app.command_field.is_none(),
+            "`:{typed}<Enter>` must execute directly, not accept on navigated input"
+        );
+    }
+}
+
+#[test]
 fn colon_colorscheme_arg_completes_theme_names() {
     // `:colorscheme tok` must complete to `tokyonight` (theme-name arg
     // completion driven by ArgSources.colorschemes).

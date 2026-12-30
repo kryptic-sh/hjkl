@@ -97,55 +97,6 @@ fn strip_trailing_ws_preserving_breaks(s: &str) -> String {
     out
 }
 
-/// Names the app's command table owns that neither registry carries — the
-/// `:map` family, `:b#` and `:debug`. The table coverage test checks that every
-/// one of them has an exact table entry.
-#[cfg(test)]
-pub fn extra_ex_command_names() -> Vec<String> {
-    [
-        // ── `:map` family — see keymap::parse_mode_groups ──
-        "map",
-        "noremap",
-        "nm", //
-        "nmap",
-        "nnoremap",
-        "nunmap",
-        "nmapclear", //
-        "vmap",
-        "vnoremap",
-        "vunmap",
-        "vmapclear", //
-        "xmap",
-        "xnoremap",
-        "xunmap",
-        "xmapclear", //
-        "imap",
-        "inoremap",
-        "iunmap",
-        "imapclear", //
-        "omap",
-        "onoremap",
-        "ounmap",
-        "omapclear", //
-        "cmap",
-        "cnoremap",
-        "cunmap",
-        "cmapclear", //
-        "tmap",
-        "tnoremap",
-        "tunmap",
-        "tmapclear", //
-        "unmap",
-        "mapclear", //
-        // ── app-intercepted, unregistered ──
-        "b#",
-        "debug",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
-}
-
 /// The TUI's [`crate::set_tokens::SetHost`]: `mouse` mutates terminal capture
 /// and the per-mode flags, `explorer.open` applies and persists the dock
 /// preference, and endofline tokens apply to the focused slot's

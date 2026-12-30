@@ -219,14 +219,164 @@ fn the_table_keeps_the_ex_registry_spelling_for_shared_names() {
     }
 }
 
-/// Every name the app-only completion list carries has an entry in the table.
+/// Completion offers exactly the table's names and aliases plus the host and
+/// `hjkl-ex` registry names and aliases: nothing hand-listed, no duplicates,
+/// and every offered name resolves through the one lookup.
 #[test]
-fn the_table_covers_the_completion_only_names() {
-    for name in crate::app::ex_dispatch::extra_ex_command_names() {
-        let spec = table::lookup(&name)
-            .unwrap_or_else(|| panic!("`{name}` is offered by completion but not in the table"));
-        assert_eq!(spec.name, name, "completion name `{name}` must be exact");
+fn completion_names_are_the_table_host_and_ex_union() {
+    let host_reg = crate::app::ex_host_cmds::host_registry();
+    let editor_reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
+    let mut expected: Vec<String> = table::entries()
+        .iter()
+        .flat_map(|spec| {
+            std::iter::once(spec.name.to_string())
+                .chain(spec.aliases.iter().map(|a| (*a).to_string()))
+        })
+        .collect();
+    expected.extend(hjkl_ex::collect_host_registry_names(host_reg));
+    expected.extend(hjkl_ex::collect_registry_names(&editor_reg));
+    expected.sort();
+    expected.dedup();
+
+    let offered = table::completion_names();
+    assert_eq!(offered, expected.as_slice());
+    for pair in offered.windows(2) {
+        assert!(
+            pair[0] < pair[1],
+            "completion names must be unique and sorted: {pair:?}"
+        );
     }
+    for name in offered {
+        let resolved = table::resolve(name)
+            .unwrap_or_else(|| panic!("offered command `{name}` does not resolve"));
+        let source = if let Some(spec) = table::lookup(name) {
+            assert!(
+                spec.name == name.as_str() || spec.aliases.contains(&name.as_str()),
+                "`{name}` resolves through a table prefix, not an exact name or alias"
+            );
+            (spec.name, spec.arg)
+        } else if let Some(cmd) = host_reg.resolve(name) {
+            (cmd.name(), cmd.arg_kind())
+        } else {
+            let cmd = editor_reg
+                .resolve(name)
+                .unwrap_or_else(|| panic!("offered command `{name}` is in no source"));
+            (cmd.name, cmd.arg_kind)
+        };
+        assert_eq!(
+            (resolved.name, resolved.arg_kind),
+            source,
+            "`{name}` resolved to a different source than its owner"
+        );
+    }
+}
+
+/// Completion's resolver agrees with the table lookup for abbreviations, and
+/// table entries (including the ones shadowing `hjkl-ex`) report the table's
+/// argument kind and choices.
+#[test]
+fn completion_resolution_agrees_with_the_table_lookup() {
+    for word in [
+        "w", "wr", "wri", "writ", "wa", "wal", "qa", "qal", "wqa", "wqal", "xa", "xal", "se",
+        "set", "b#", "debug", "map", "nmap",
+    ] {
+        assert_eq!(
+            table::resolve(word).map(|c| (c.name, c.arg_kind)),
+            table::lookup(word).map(|s| (s.name, s.arg)),
+            "resolve and lookup disagree for `{word}`"
+        );
+    }
+
+    for (name, arg) in [
+        ("write", hjkl_ex::ArgKind::Path),
+        ("wall", hjkl_ex::ArgKind::None),
+        ("xall", hjkl_ex::ArgKind::None),
+        ("set", hjkl_ex::ArgKind::Setting),
+    ] {
+        let spec = table::lookup(name).unwrap_or_else(|| panic!("`{name}` must be a table entry"));
+        assert_eq!(spec.arg, arg, "table entry `{name}`");
+        let resolved = table::resolve(name).unwrap_or_else(|| panic!("`{name}` must resolve"));
+        assert_eq!(
+            (resolved.name, resolved.arg_kind, resolved.arg_choices),
+            (spec.name, spec.arg, spec.arg_choices),
+            "`{name}` must take its metadata from the table"
+        );
+    }
+
+    // :debug is table-only and carries its enum choices there.
+    let debug = table::lookup("debug").expect("debug entry");
+    assert_eq!(debug.arg, hjkl_ex::ArgKind::Enum);
+    assert_eq!(debug.arg_choices, &["on", "off"]);
+    let resolved = table::resolve("debug").expect("debug resolves");
+    assert_eq!(
+        (resolved.name, resolved.arg_kind),
+        ("debug", hjkl_ex::ArgKind::Enum)
+    );
+    assert_eq!(resolved.arg_choices, &["on", "off"]);
+
+    // The fallthrough tail: a host command takes the host registry's name and
+    // argument kind, and editor builtins keep their registry name and kind.
+    let host_reg = crate::app::ex_host_cmds::host_registry();
+    let syntax = host_reg.resolve("syntax").expect("host syntax command");
+    let resolved = table::resolve("syntax").expect("syntax resolves");
+    assert_eq!(
+        (resolved.name, resolved.arg_kind),
+        (syntax.name(), syntax.arg_kind())
+    );
+    assert_eq!(
+        (resolved.name, resolved.arg_kind),
+        ("syntax", hjkl_ex::ArgKind::Enum)
+    );
+
+    let editor_reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
+    for (word, want_name, want_kind) in [
+        ("e", "edit", hjkl_ex::ArgKind::Path),
+        ("q", "quit", hjkl_ex::ArgKind::None),
+        ("g", "global", hjkl_ex::ArgKind::ExCommand),
+    ] {
+        let ex = editor_reg
+            .resolve(word)
+            .unwrap_or_else(|| panic!("editor registry resolves `{word}`"));
+        assert_eq!(
+            (ex.name, ex.arg_kind),
+            (want_name, want_kind),
+            "fixture for `{word}`"
+        );
+        let resolved = table::resolve(word).unwrap_or_else(|| panic!("`{word}` resolves"));
+        assert_eq!(
+            (resolved.name, resolved.arg_kind),
+            (want_name, want_kind),
+            "`{word}` must fall through to the editor registry"
+        );
+    }
+}
+
+/// Argument completion for table entries whose kinds used to come from the
+/// host or `hjkl-ex` registries still behaves the same: `:write` completes
+/// paths, `:set` completes settings, `:wall` takes no argument.
+#[test]
+fn table_arg_completion_keeps_path_setting_and_no_arg_kinds() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("out.txt"), b"x").unwrap();
+    let settings: Vec<String> = hjkl_ex::all_setting_names();
+    let names = table::completion_names();
+    let sources = hjkl_ex::ArgSources {
+        cwd: Some(tmp.path()),
+        settings: &settings,
+        ..Default::default()
+    };
+
+    let write = hjkl_ex::complete_with_lookup("write ", 6, names, &sources, table::resolve);
+    assert_eq!(write.kind, hjkl_ex::CompletionKind::Path);
+    assert_eq!(write.candidates, vec!["out.txt".to_string()]);
+
+    let set = hjkl_ex::complete_with_lookup("set foldmet", 11, names, &sources, table::resolve);
+    assert_eq!(set.kind, hjkl_ex::CompletionKind::Setting);
+    assert_eq!(set.candidates, vec!["foldmethod".to_string()]);
+
+    let wall = hjkl_ex::complete_with_lookup("wall ", 5, names, &sources, table::resolve);
+    assert_eq!(wall.kind, hjkl_ex::CompletionKind::None);
+    assert!(wall.candidates.is_empty(), "wall takes no argument");
 }
 
 /// `:wall` is in the table and wins over `hjkl-ex`'s single-buffer `:wall`:
@@ -314,7 +464,21 @@ fn b_hash_with_an_alternate_file_still_expands_the_hash_first() {
         "the expanded `:b /path/to/a.txt` does not match the alternate buffer"
     );
     let msg = app.bus.last_body_or_empty().to_string();
-    assert!(msg.contains("E94"), "expected E94, got: {msg}");
+    assert!(
+        !msg.contains("only one buffer") && !msg.contains("no alternate buffer"),
+        "must be the expanded `:b` error, not the `b#` arm: {msg}"
+    );
+    assert!(
+        msg.contains("a.txt"),
+        "the error must name the expanded alternate path, got: {msg}"
+    );
+    // Unix's `:b` answers E94 for a path that matches no buffer name; on
+    // Windows the expanded path's `\` and `:` make the name parse fail with
+    // E492 instead. Both mean the expanded `:b <path>` command errored.
+    assert!(
+        msg.contains("E94") || msg.contains("E492"),
+        "expected E94 or E492, got: {msg}"
+    );
 }
 
 #[test]
