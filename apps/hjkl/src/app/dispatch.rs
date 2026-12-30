@@ -268,4 +268,38 @@ impl App {
             _ => None,
         }
     }
+
+    /// Resolve a pending Normal-mode chord once its timeout has elapsed.
+    ///
+    /// Only runs when the which-key popup is not visible. Once the popup
+    /// shows, the user has seen the menu and should pick a key (or Esc to
+    /// cancel), so a timeout must not yank it away mid-decision; matches
+    /// which-key.nvim and vim-which-key.
+    ///
+    /// Returns `true` when the frame must repaint: a binding fired, or drained
+    /// keys were replayed to the engine. A pure prefix leaves the buffer in
+    /// place so the popup stays visible and returns `false`.
+    pub(crate) fn tick_chord_timeout(&mut self, now: std::time::Instant) -> bool {
+        if self.which_key_active {
+            return false;
+        }
+        let Some(prefix_at) = self.pending_prefix_at else {
+            return false;
+        };
+        if self.app_keymap.pending(hjkl_vim::Mode::Normal).is_empty()
+            || now < prefix_at + self.app_keymap.timeout_duration()
+        {
+            return false;
+        }
+        match self.resolve_chord_timeout(hjkl_vim::Mode::Normal) {
+            // A Match dispatched its action: repaint to show its effect.
+            Some(replay) if replay.is_empty() => true,
+            Some(replay) => {
+                self.replay_to_engine(&replay);
+                self.sync_after_engine_mutation();
+                true
+            }
+            None => false,
+        }
+    }
 }

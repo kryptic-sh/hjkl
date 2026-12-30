@@ -84,13 +84,6 @@ fn typed_key(key: KeyEvent) -> KeyEvent {
     }
 }
 
-/// Replay a slice of `hjkl_keymap::KeyEvent`s to the engine via ttyr
-/// `KeyEvent`s. Thin wrapper delegating to `App::replay_to_engine`; kept
-/// for callers inside this file that pass `app` as a plain `&mut App` arg.
-fn replay_to_engine(app: &mut App, events: &[KmKeyEvent]) {
-    app.replay_to_engine(events);
-}
-
 /// Map a [`hjkl_vim::OperatorKind`] (reducer-side) to a
 /// [`hjkl_engine::Operator`] (engine-side). All nine reducer-side operators
 /// have a corresponding engine variant.
@@ -2138,21 +2131,10 @@ impl App {
                     self.which_key_active = true;
                     repaint = true;
                 }
-                // Chord timeout: only resolves an ambiguous prefix when the
-                // which-key popup is NOT visible. Once the popup shows, the
-                // user has seen the menu and should pick a key (or Esc to
-                // cancel) — letting the timeout fire here would yank the
-                // popup away mid-decision. Matches which-key.nvim default
-                // and vim-which-key behaviour.
-                if !self.which_key_active
-                    && let Some(prefix_at) = self.pending_prefix_at
-                    && !self.app_keymap.pending(hjkl_vim::Mode::Normal).is_empty()
-                    && now >= prefix_at + self.app_keymap.timeout_duration()
-                    && let Some(replay) = self.resolve_chord_timeout(hjkl_vim::Mode::Normal)
-                    && !replay.is_empty()
-                {
-                    replay_to_engine(self, &replay);
-                    self.sync_after_engine_mutation();
+                // Chord timeout: resolves an ambiguous prefix (only while the
+                // which-key popup is not visible — see `tick_chord_timeout`)
+                // and repaints when a binding fired or keys were replayed.
+                if self.tick_chord_timeout(now) {
                     repaint = true;
                 }
                 // ── Idle swap-write (issue #185, audit-r2 fix 3) ───────
