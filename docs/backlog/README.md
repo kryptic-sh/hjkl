@@ -64,6 +64,7 @@ deletes its file and its line.
 - [Saving no longer guarantees a settled tree](save-settles-assumption.md)
 - [`s` with no match warns instead of E486](search-no-match-warn-severity.md)
 - [Search patterns do not support `\zs` and `\ze`](search-zs-ze.md)
+- [A refused `:s///c` still updates the repeat state](substitute-confirm-repeat-state.md)
 - [Host `:set` options are not in the registry](set-host-options.md)
 - [The explorer and `q:` ignore the config's options](special-window-options.md)
 - [Split refusals report at Info, so RPC answers success](split-refusal-info-severity.md)
