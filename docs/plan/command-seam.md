@@ -1,6 +1,6 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C4 and C5a done; C5b–C5c and C6–C9
+**Status: in progress (2026-12-30): C1–C4 and C5a–C5b done; C5c and C6–C9
 remain.** Asked by the owner after a review found bugs that had one cause: each
 place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
@@ -90,7 +90,8 @@ beside the one it introduces.
     fallthrough and inside `hjkl-ex::try_dispatch`; drop the duplicated shell
     guards; close the modifiable bypasses (`restore`, `apply_substitute`, the
     LSP edit and format paths) and gate `submit_external_format` on the shell
-    policy.
+    policy. Done 2026-12-30: the gate lives in `hjkl_ex::try_dispatch` (not a
+    second app check before fallthrough); `undo`/`redo` refuse too, as vim does.
   - **C5c.** The behavioural table-walk test (a command that spawns or opens a
     file without declaring it fails), beyond the declarative per-entry table.
 - **C6. Actions.** Key actions, mouse, menu, pickers and timers go through
