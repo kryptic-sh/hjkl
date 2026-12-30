@@ -24,6 +24,7 @@ use ttyr::event::{
 use ttyr::execute;
 use ttyr::reader::Reader;
 
+use super::run::Command;
 use super::{
     App,
     Origin,
@@ -1423,7 +1424,7 @@ impl App {
                         // Double-click → equalize all splits. Not meaningful
                         // for the dock border (no ratio to reset); a dock
                         // double-click is just a no-op single click below.
-                        self.equalize_split();
+                        let _ = self.run_action(AppAction::EqualizeLayout, 1, Origin::Internal);
                     } else {
                         // Single click → begin drag.
                         let last_pos = match hit.orientation {
@@ -1487,8 +1488,9 @@ impl App {
                             self.switch_focus(win_id);
                         }
                         self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
-                        self.sync_after_engine_mutation_deferred();
-                        self.lsp_goto_definition();
+                        // The action settles the cursor move deferred and sends
+                        // the goto-definition request in one seam envelope.
+                        let _ = self.run_action(AppAction::LspGotoDef, 1, Origin::Internal);
                     }
                     // Ctrl+click outside Code zone is a no-op.
                     return MouseOutcome::Continue;
@@ -1526,7 +1528,9 @@ impl App {
                         if tab_idx != self.active_tab {
                             self.switch_tab(tab_idx);
                         }
-                        self.do_tabclose();
+                        // Internal origin: the close enters no history, and the
+                        // seam settles the tab teardown.
+                        let _ = self.run(Command::Ex("tabclose"), Origin::Internal);
                         return MouseOutcome::Continue;
                     }
                     mouse::Zone::TabBar { tab_idx } => {

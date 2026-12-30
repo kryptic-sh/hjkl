@@ -1153,19 +1153,22 @@ impl App {
     pub(crate) fn middle_click(&mut self, col: u16, row: u16) {
         match mouse::hit_test_zone(self, col, row) {
             mouse::Zone::TabBar { tab_idx } | mouse::Zone::TabBarClose { tab_idx } => {
-                // Switch to the clicked tab so do_tabclose targets it,
-                // then close.
+                // Switch to the clicked tab so the close targets it.
                 if tab_idx != self.active_tab {
                     self.switch_tab(tab_idx);
                 }
-                self.do_tabclose();
+                // Internal origin: the close enters no history, and the seam
+                // settles the tab teardown.
+                let _ = self.run(run::Command::Ex("tabclose"), Origin::Internal);
             }
             mouse::Zone::BufferLine { slot_idx } | mouse::Zone::BufferLineClose { slot_idx } => {
-                // Switch to the clicked slot so buffer_delete targets it.
+                // Switch to the clicked slot so the close targets it.
                 if slot_idx != self.focused_slot_idx() {
                     self.switch_to(slot_idx);
                 }
-                self.buffer_delete(false);
+                // Internal origin: the close enters no history, and the seam
+                // settles the buffer teardown.
+                let _ = self.run(run::Command::Ex("bdelete"), Origin::Internal);
             }
             mouse::Zone::Code { .. } | mouse::Zone::Gutter { .. } => {
                 self.middle_click_paste_primary(col, row);
@@ -2297,7 +2300,7 @@ impl App {
     // flush_pending_count_to_engine moved to count_prefix.rs
     // focus_below/above/left/right/next/previous, only_focused_window,
     // swap_with_sibling, move_window_to_new_tab, close_focused_window,
-    // resize_height/width, equalize_layout, resize_split_to, equalize_split,
+    // resize_height/width, equalize_layout, resize_split_to,
     // maximize_height, maximize_width moved to window.rs
 
     /// Build a fresh [`App`], optionally loading `filename` from disk.

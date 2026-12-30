@@ -537,19 +537,46 @@ mod border_drag_tests {
 
     #[test]
     fn border_double_click_equalizes_split() {
-        let mut app = make_vsplit_with_rect(0.3, 80, 24);
+        let mut app = make_vsplit_with_rect(0.5, 80, 24);
         // Skew ratio.
         if let window::LayoutTree::Split { ratio, .. } = app.layout_mut() {
             *ratio = 0.3;
         }
         assert!((get_split_ratio(&app) - 0.3).abs() < 1e-4, "precondition");
+        let hit = (0..80)
+            .find_map(|col| crate::app::mouse::hit_test_border(&app, col, 10))
+            .expect("precondition: a split border cell");
+        assert!(!hit.dock, "precondition: a split border, not a dock border");
+        // Leave the active view unsettled so the action's settle is observable.
+        seed_buffer(&mut app, "alpha\nbeta\n");
+        app.settle();
+        assert!(
+            !app.pending_recompute,
+            "precondition: a settled app queues no recompute"
+        );
+        seed_buffer(&mut app, "gamma\ndelta\n");
+        assert_ne!(
+            app.last_synced_syntax_view,
+            Some(active_view(&app)),
+            "precondition: the edited view has not settled yet"
+        );
 
-        app.equalize_split();
+        app.handle_mouse(left_down(hit.border_cell.0, hit.border_cell.1));
+        app.handle_mouse(left_down(hit.border_cell.0, hit.border_cell.1));
 
         let ratio_after = get_split_ratio(&app);
         assert!(
             (ratio_after - 0.5).abs() < 1e-4,
-            "equalize_split must set ratio to 0.5, got {ratio_after}"
+            "border double-click must equalize the split ratio to 0.5, got {ratio_after}"
+        );
+        assert_eq!(
+            app.last_synced_syntax_view,
+            Some(active_view(&app)),
+            "the equalize action's settle must record the active view"
+        );
+        assert!(
+            app.pending_recompute,
+            "the equalize action's deferred settle must queue the next frame's recompute"
         );
     }
 
@@ -926,6 +953,9 @@ mod border_drag_tests {
         }
         assert_eq!(app.slots.len(), 3);
 
+        let last_ex = app.last_ex_command.clone();
+        let history = app.ex_history.clone();
+
         // Mid-click on the FIRST buffer line entry (col 0, row 0 — buffer
         // line sits at row 0 when no tab bar is shown).
         let ranges = crate::app::mouse::buffer_line_x_ranges(&app, 200);
@@ -937,6 +967,14 @@ mod border_drag_tests {
             app.slots.len(),
             2,
             "middle-click on buffer line entry must close that buffer"
+        );
+        assert_eq!(
+            app.last_ex_command, last_ex,
+            "the internal :bdelete must not rewrite last_ex_command"
+        );
+        assert_eq!(
+            app.ex_history, history,
+            "the internal :bdelete must not enter the ex history"
         );
 
         for p in [&path_a, &path_b, &path_c] {
@@ -963,6 +1001,9 @@ mod border_drag_tests {
         }
         assert_eq!(app.tabs.len(), 2);
 
+        let last_ex = app.last_ex_command.clone();
+        let history = app.ex_history.clone();
+
         // tab_x_ranges returns absolute screen columns (right-aligned in v2 bar).
         let ranges = crate::app::mouse::tab_x_ranges(&app, 200);
         assert_eq!(ranges.len(), 2);
@@ -975,10 +1016,145 @@ mod border_drag_tests {
             1,
             "middle-click on tab entry must close that tab"
         );
+        assert_eq!(
+            app.last_ex_command, last_ex,
+            "the internal :tabclose must not rewrite last_ex_command"
+        );
+        assert_eq!(
+            app.ex_history, history,
+            "the internal :tabclose must not enter the ex history"
+        );
 
         for p in [&path_a, &path_b] {
             let _ = std::fs::remove_file(p);
         }
+    }
+
+    /// Tab-bar close glyph left-click closes the clicked tab through the ex
+    /// seam: the internal `:tabclose` records no history, and the tab teardown
+    /// settles.
+    #[test]
+    fn tab_bar_close_click_closes_the_clicked_tab_without_history() {
+        use ttyr::event::{
+            KeyModifiers,
+            MouseButton,
+            MouseEvent,
+            MouseEventKind,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path_a = dir.path().join("a.txt");
+        let path_b = dir.path().join("b.txt");
+        std::fs::write(&path_a, "a\n").unwrap();
+        std::fs::write(&path_b, "b\n").unwrap();
+
+        let mut app = App::new(Some(path_a.clone()), false, None, None).unwrap();
+        app.dispatch_ex(&format!("tabnew {}", path_b.display()));
+        for win in [0, 1] {
+            if let Some(Some(w)) = app.windows.get_mut(win) {
+                w.last_rect = Some(window::LayoutRect::new(0, 0, 200, 24));
+            }
+        }
+        assert_eq!(app.tabs.len(), 2);
+        assert_eq!(app.active_tab, 1, "precondition: tab 0 is inactive");
+
+        let last_ex = app.last_ex_command.clone();
+        let history = app.ex_history.clone();
+        // Leave the view unsettled so the seam's `:tabclose` settle is
+        // observable.
+        seed_buffer(&mut app, "alpha\nbeta\n");
+        assert_ne!(
+            app.last_synced_syntax_view,
+            Some(active_view(&app)),
+            "precondition: the edited view has not settled yet"
+        );
+        let ranges = crate::app::mouse::tab_x_ranges(&app, 200);
+        assert_eq!(ranges.len(), 2);
+        // Click the close glyph (end - 2) of the inactive tab 0.
+        let close_col = ranges[0].1 - 2;
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: close_col,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.handle_mouse(click);
+
+        assert_eq!(app.tabs.len(), 1, "the clicked tab must close");
+        assert_eq!(
+            app.active().filename.as_deref(),
+            Some(path_b.as_path()),
+            "closing tab 0 must leave tab 1's buffer active"
+        );
+        assert_eq!(
+            app.last_ex_command, last_ex,
+            "the internal :tabclose must not rewrite last_ex_command"
+        );
+        assert_eq!(
+            app.ex_history, history,
+            "the internal :tabclose must not enter the ex history"
+        );
+        assert_eq!(
+            app.last_synced_syntax_view,
+            Some(active_view(&app)),
+            "the internal :tabclose must settle the active view"
+        );
+    }
+
+    /// Ctrl+click on a code cell moves the cursor there and runs the
+    /// goto-definition action through the seam, which settles the cursor move.
+    /// The bus message is the same one the direct call produced (a pin).
+    #[test]
+    fn ctrl_click_moves_cursor_and_runs_goto_definition_through_the_seam() {
+        use ttyr::event::{
+            KeyModifiers,
+            MouseButton,
+            MouseEvent,
+            MouseEventKind,
+        };
+        let mut app = App::new(None, false, None, None).unwrap();
+        seed_buffer(&mut app, "hello world\nsecond line\nthird\n");
+        if let Some(Some(win)) = app.windows.get_mut(0) {
+            win.last_rect = Some(window::LayoutRect::new(0, 0, 80, 24));
+        }
+        {
+            let opts = hjkl_engine::Options {
+                number: false,
+                relativenumber: false,
+                ..hjkl_engine::Options::default()
+            };
+            app.active_editor_mut().apply_options(&opts);
+            let vp = app.active_editor_mut().host_mut().viewport_mut();
+            vp.width = 80;
+            vp.height = 24;
+            vp.text_width = 80;
+            vp.top_row = 0;
+            vp.top_col = 0;
+            vp.tab_width = 4;
+        }
+
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 3,
+            row: 1,
+            modifiers: KeyModifiers::CONTROL,
+        };
+        app.handle_mouse(click);
+
+        assert_eq!(
+            app.active_editor().cursor(),
+            (1, 3),
+            "Ctrl+click must move the cursor to the clicked cell"
+        );
+        assert_eq!(
+            app.bus.last_body_or_empty(),
+            "LSP: not enabled (set [lsp] enabled = true in config)",
+            "Ctrl+click must run the LspGotoDef action"
+        );
+        assert_eq!(
+            app.last_synced_syntax_view,
+            Some(active_view(&app)),
+            "the goto-definition action's settle must record the active view"
+        );
     }
 
     /// Middle-click outside any zone is a no-op.

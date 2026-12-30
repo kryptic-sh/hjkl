@@ -689,12 +689,6 @@ impl App {
         update_matching(self.layout_mut(), dir, split_origin, split_total, new_ratio);
     }
 
-    /// Equalize all splits (set every ratio to 0.5). Used by double-click on a
-    /// border (Phase 9). Delegates to the existing `equalize_layout`.
-    pub(crate) fn equalize_split(&mut self) {
-        self.equalize_layout();
-    }
-
     // ── nvim-api window accessors ─────────────────────────────────────────
 
     /// Window ids that belong to tab `tab_idx`, in layout-leaf order.
