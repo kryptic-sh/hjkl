@@ -395,6 +395,63 @@ fn glued_cfile_percent_fills_the_quicklist() {
     assert_eq!(entry.message, "hello");
 }
 
+/// A relative current filename expands to text that starts with an ASCII
+/// alphanumeric, which must not glue onto the command word: `:w%` would
+/// otherwise become `wrel.txt` and read back as the command `wrel`. Covers the
+/// glued boundary for `:e%`, `:r%`, `:w%` and `:e#` (and drive-letter Windows
+/// paths, which start alphanumeric too).
+#[test]
+fn glued_expansion_with_relative_paths_keeps_the_command_word() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    let cur = std::path::PathBuf::from("rel.txt");
+    let alt = std::path::PathBuf::from("alt.txt");
+    std::fs::write(td.path().join(&cur), "initial\n").unwrap();
+    std::fs::write(td.path().join(&alt), "beta\n").unwrap();
+    let mut app = App::new(Some(cur.clone()), false, None, None).unwrap();
+    // Change the file on disk after the initial load so a reload is visible.
+    std::fs::write(td.path().join(&cur), "alpha\n").unwrap();
+
+    app.dispatch_ex("e%");
+    assert_eq!(
+        app.active().filename.as_deref(),
+        Some(cur.as_path()),
+        "`:e%` must expand `%` to the relative current file"
+    );
+    assert_eq!(
+        app.active_editor().buffer().content_joined().trim_end(),
+        "alpha",
+        "`:e%` must reopen the relative current file"
+    );
+
+    app.dispatch_ex("r%");
+    let content = app.active_editor().buffer().content_joined();
+    let lines: Vec<&str> = content.lines().collect();
+    assert_eq!(
+        lines,
+        vec!["alpha", "alpha"],
+        "`:r%` must expand `%` to the relative current file and read it"
+    );
+
+    seed_buffer(&mut app, "changed");
+    edit_focused(&mut app);
+    app.dispatch_ex("w%");
+    assert_eq!(
+        std::fs::read_to_string(td.path().join(&cur)).unwrap(),
+        "changed\n",
+        "`:w%` must expand `%` to the relative current file and write it"
+    );
+
+    app.dispatch_ex(&format!("e {}", alt.display()));
+    assert_eq!(app.active().filename.as_deref(), Some(alt.as_path()));
+    app.dispatch_ex("e#");
+    assert_eq!(
+        app.active().filename.as_deref(),
+        Some(cur.as_path()),
+        "`:e#` must expand `#` to the relative alternate file"
+    );
+}
+
 /// An unnamed buffer has no `%`, so `:e%` reports vim's E499 instead of
 /// opening a file named `%`.
 #[test]

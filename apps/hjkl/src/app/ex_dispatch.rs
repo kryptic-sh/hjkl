@@ -355,7 +355,20 @@ impl App {
                 let ctx = build_expand_context(self);
                 let head = &raw[..range_len];
                 let (word_text, args) = after_range.split_at(word_len);
-                format!("{head}{word_text}{}", hjkl_ex::expand_args(&ctx, args))
+                let expanded = hjkl_ex::expand_args(&ctx, args);
+                // A glued argument whose expansion starts with an ASCII
+                // alphanumeric would otherwise join the command word (`:w%`
+                // with a relative or Windows path becomes `wrel.txt`) and be
+                // read back as the command `wrel`. One space keeps the word
+                // boundary the original line had.
+                let sep = if !args.starts_with(char::is_whitespace)
+                    && expanded.starts_with(|c: char| c.is_ascii_alphanumeric())
+                {
+                    " "
+                } else {
+                    ""
+                };
+                format!("{head}{word_text}{sep}{expanded}")
             } else {
                 raw.to_string()
             }
