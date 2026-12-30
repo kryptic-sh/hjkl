@@ -34,7 +34,9 @@ deletes its file and its line.
 ## Editor and vim behaviour
 
 - [Colour depth for the editor, on `capr`](colour-depth-capr.md)
+- [Completion resolves every name even for an empty prefix](completion-on-empty-prefix.md)
 - [Migrate cursor writes to `Editor::move_cursor`](cursor-move-migration.md)
+- [Dispatch canonicalises through `hjkl-ex` twice](dispatch-resolves-twice.md)
 - [`.` differs from nvim in a few shapes](dot-repeat-gaps.md)
 - [Ex commands that scroll may pull the cursor back](ex-scroll-cursor-pullback.md)
 - [Fold memo goes stale for `foldmarker` and `foldlevelstart`](fold-memo-stale-settings.md)
