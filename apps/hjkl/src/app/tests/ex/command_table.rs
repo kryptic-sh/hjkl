@@ -459,6 +459,9 @@ fn table_rule_fields_are_declared() {
             _ => RangeRule::None,
         };
         assert_eq!(spec.range, expected_range, "`{}`", spec.name);
+        // Probed in neovim 0.13: `:set nu | set rnu`, `:map a b | set nu`
+        // and `:unmap a|set nu` all split, and no app entry takes a rest
+        // argument, so every entry splits at an unescaped `|`.
         assert_eq!(spec.bar, BarRule::Splits, "`{}`", spec.name);
         assert_eq!(spec.expand, ExpandRule::Args, "`{}`", spec.name);
         assert!(
@@ -484,6 +487,25 @@ fn table_rule_fields_are_declared() {
             }
         }
     }
+}
+
+#[test]
+fn the_table_and_hjkl_ex_agree_on_bar_rules() {
+    let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
+    let mut shared = 0usize;
+    for spec in table::entries() {
+        let Some(ex) = reg.resolve(spec.name) else {
+            continue;
+        };
+        shared += 1;
+        assert_eq!(
+            spec.bar,
+            hjkl_ex::bar_rule(ex.name, ""),
+            "`{}` has a different bar rule in the app table and hjkl-ex",
+            spec.name
+        );
+    }
+    assert!(shared >= 13, "expected shared names, got {shared}");
 }
 
 #[test]
