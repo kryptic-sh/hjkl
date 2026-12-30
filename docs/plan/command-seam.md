@@ -1,7 +1,7 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5, C6a–C6c, C7 and C9 done; C8
-remains.** Asked by the owner after a review found bugs that had one cause: each
+**Status: in progress (2026-12-31): C1–C5, C6a–C6c, C7, C8a and C9 done; C8b–C8c
+remain.** Asked by the owner after a review found bugs that had one cause: each
 place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
 
@@ -130,10 +130,10 @@ beside the one it introduces.
   - **C6c.** Prompt policy: `Origin` decides whether a prompt can be shown,
     mouse gated during prompts, `:cdo` reports on a prompt. Decided by the owner
     2026-12-30: a command that needs a prompt its origin cannot show (`Script`,
-    `Internal`, `Rpc`; `Mapping` cannot prompt until C8) reports an error and
-    leaves the buffer unchanged; `pending_disk_change` in a non-interactive
-    session stays pending with a warning. Done 2026-12-30: `Origin::can_prompt`,
-    the substitute-confirm refusal, the mouse gate, and the non-interactive
+    `Internal`, `Rpc`; `Mapping` prompts since C8a) reports an error and leaves
+    the buffer unchanged; `pending_disk_change` in a non-interactive session
+    stays pending with a warning. Done 2026-12-30: `Origin::can_prompt`, the
+    substitute-confirm refusal, the mouse gate, and the non-interactive
     disk-change warning (with the sibling `W:` disk warnings unified on Warn).
 - **C7. Headless and embed on `App`.** Split in two:
   - **C7a.** `--headless` on a non-interactive script `App`:
@@ -153,7 +153,19 @@ beside the one it introduces.
     `set_tokens::NonTuiSetHost` are gone; a script-mode save no longer creates
     the XDG swap directory.
 - **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
-  the same route as typed keys, prompts included.
+  the same route as typed keys, prompts included. Split in three:
+  - **C8a.** One key route, `feed_key(key, Origin)` in `app/key_route.rs`: every
+    origin answers an open prompt, only `Typed` enters the UI/overlay paths and
+    recorder hooks. Mapping replay (`:map` and `:noremap`) feeds its keys as
+    `Origin::Mapping`; the command prompt keeps the origin that opened it and
+    hands it to `dispatch_ex_from`; `Mapping` can prompt. Built-in and user
+    bindings are separate tries in `hjkl-keymap` (`add_user_chord`,
+    `feed_builtin`, additive) so `:noremap` suppresses user mappings only. Done
+    2026-12-31.
+  - **C8b.** `nvim_input`, `nvim_feedkeys` and `hjkl_input` feed the same route
+    as `Origin::Rpc` (which stays non-prompting).
+  - **C8c.** Macro replay takes the route with its own origin and answers
+    prompts; filter/search prompt policy; cmdline-window commit origin.
 - **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where
   the table says so. Split in two:
   - **C9a.** `|` splitting: `hjkl_ex::BarRule` (`Splits`, `InArgument`,
@@ -186,8 +198,8 @@ Read from the code unless marked; each gets a test in the slice named.
   `:set background=` parses the whole rest of the line as the value, so
   `:set background=light nu` errors (C9). Both pre-exist the command table and
   are pinned in `app/tests/ex/command_table.rs`.
-- `nnoremap <leader>w :w<CR>` types `w` in Normal mode; `nvim_input(":w\r")`
-  runs no command (C8).
+- `nnoremap <leader>w :w<CR>` types `w` in Normal mode (C8a);
+  `nvim_input(":w\r")` runs no command (C8b).
 - After `:lgrep`, `:lnext` moves through diagnostics and `:lprev` through the
   location list (C4).
 - `@:` after `gt` or an explorer open repeats that, not the last typed command

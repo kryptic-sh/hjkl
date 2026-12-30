@@ -19,6 +19,10 @@ patch bumps.
   command-line splitter.
 - `hjkl-ex`: `ExpandRule` and `expand_rule`, declaring which commands expand
   `%`/`#`/`<cword>` in their arguments; `split_name_args` re-exported.
+- `hjkl-keymap`: `Keymap::add_user_chord` registers a user mapping that resolves
+  ahead of a built-in binding on the same chord, and `Keymap::feed_builtin`
+  resolves built-ins only; `children`/`children_all` include user mappings with
+  user precedence.
 - `hjkl-engine`: `Editor::unmodifiable_reason`, `E21_NOMODIFIABLE` and
   `E21_BLAME_VIEW`, so every edit funnel reports the same E21 texts;
   `policy::with_shell_disabled_for_test` and
@@ -27,6 +31,11 @@ patch bumps.
 
 ### Fixed
 
+- Key mappings replay through the same key route as typed keys: `nmap` and
+  `nnoremap <leader>w :w<CR>` write the file instead of typing `w`, a mapping
+  can open and answer prompts (including `:s///c`), `:noremap` suppresses only
+  user mappings, and macro recording keeps the typed mapping key rather than its
+  expansion. A mapping-origin key cannot quit via Ctrl-C or dismiss an overlay.
 - Editing commands on a `nomodifiable` buffer or in the blame view now report
   `E21` instead of silently doing nothing or applying the change: `:s`, `:sort`,
   `:m`, `:d`, `:j`, `:>`, `:<`, `:retab`, `:comment`, `:uncomment`, `:put`,

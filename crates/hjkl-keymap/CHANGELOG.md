@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Keymap::add_user_chord(mode, chord, binding)` — registers a user mapping that
+  resolves ahead of a built-in binding on the same chord in `feed` and
+  `timeout_resolve`; `children`/`children_all` merge both with user precedence.
+- `Keymap::feed_builtin(mode, ev, now)` — resolves built-ins only, ignoring user
+  mappings, for a non-recursive (`:noremap`) replay.
+
 ## [0.3.0] - 2026-05-16
 
 ### Added
