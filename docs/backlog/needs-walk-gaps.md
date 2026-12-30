@@ -14,9 +14,7 @@ What it does not cover:
 - `:Anvil` is refusal-only (an allowed install writes the XDG store and spawns
   on the job pool thread), so its spawn path is not observed.
 - The external formatter, the tmux hand-off, and the picker/explorer/menu action
-  paths are not walked: `action_needs`/`menu_needs` declare nothing for them
-  (they fall through to `Needs::NONE`; the formatter is not an `AppAction`) —
-  see [action and menu needs](action-needs-coverage.md).
+  paths are not walked — see [action and menu needs](action-needs-coverage.md).
 - The walk covers `shell` and `file` needs only; `modifiable`, `unsaved`,
   `special` and `window` are pinned declaratively in `tests/ex/command_table.rs`
   and partly by dispatch tests in `tests/ex/needs.rs`.

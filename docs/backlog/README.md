@@ -31,7 +31,7 @@ deletes its file and its line.
 
 ## Editor and vim behaviour
 
-- [Action and menu needs have no walk or exhaustiveness check](action-needs-coverage.md)
+- [Action and menu needs: unwalked spawns and guards](action-needs-coverage.md)
 - [`\|` is not unescaped in `:set`/`:map`, and `<Bar>` has no key tag](bar-unescape-and-bar-tag.md)
 - [Colour depth for the editor, on `capr`](colour-depth-capr.md)
 - [Completion resolves every name even for an empty prefix](completion-on-empty-prefix.md)
