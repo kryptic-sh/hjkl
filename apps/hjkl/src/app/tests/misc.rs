@@ -698,7 +698,7 @@ fn colon_opens_command_prompt_via_keymap() {
 fn slash_opens_search_prompt_forward_via_keymap() {
     let mut app = App::new(None, false, None, None).unwrap();
     assert!(app.search_field.is_none());
-    app.route_chord_key(key(KeyCode::Char('/')));
+    app.feed_key(key(KeyCode::Char('/')), Origin::Typed);
     assert!(
         app.search_field.is_some(),
         "`/` must open the search prompt via keymap dispatch"
@@ -710,7 +710,7 @@ fn slash_opens_search_prompt_forward_via_keymap() {
 fn question_opens_search_prompt_backward_via_keymap() {
     let mut app = App::new(None, false, None, None).unwrap();
     assert!(app.search_field.is_none());
-    app.route_chord_key(key(KeyCode::Char('?')));
+    app.feed_key(key(KeyCode::Char('?')), Origin::Typed);
     assert!(
         app.search_field.is_some(),
         "`?` must open the search prompt via keymap dispatch"
@@ -910,7 +910,12 @@ fn dispatch_prompt_action_open_command_prompt_opens_command_field() {
 #[test]
 fn dispatch_prompt_action_open_search_prompt_opens_search_field() {
     let mut app = App::new(None, false, None, None).unwrap();
-    app.dispatch_action(AppAction::OpenSearchPrompt(SearchDir::Forward), 1);
+    // A key-driven prompt: only an origin whose keys can follow may open it.
+    app.run_action(
+        AppAction::OpenSearchPrompt(SearchDir::Forward),
+        1,
+        Origin::Typed,
+    );
     assert!(
         app.search_field.is_some(),
         "OpenSearchPrompt must open search_field"

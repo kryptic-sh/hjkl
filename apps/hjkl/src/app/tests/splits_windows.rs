@@ -2131,7 +2131,7 @@ fn cmdline_window_from_the_focused_explorer_does_not_split_the_dock() {
     let dock_win = app.tabs[app.active_tab].left_dock.as_ref().unwrap().win_id;
     assert_eq!(app.focused_window(), dock_win);
 
-    app.open_cmdline_window(CmdLineKind::Ex, None);
+    app.open_cmdline_window(CmdLineKind::Ex, None, Origin::Typed);
 
     let cmdline_win = app
         .cmdline_win

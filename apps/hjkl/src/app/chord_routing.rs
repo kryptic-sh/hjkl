@@ -283,6 +283,16 @@ impl App {
     /// stage of the chord routing; `false` if it should fall through to the
     /// engine `handle_key` path.
     ///
+    /// The keymap actions it dispatches run as [`Origin::Internal`], and this
+    /// entry does not set [`App::key_route_origin`] or mark a key feed: only
+    /// [`App::feed_key`] does, for the key it is routing. Called directly
+    /// (tests, the Backspace chord replay, or a replay routed through
+    /// [`Self::route_chord_key_from`] outside a feed), a prompt-opening
+    /// binding gated by [`Origin::drives_key_prompts`] — `/`, `?` and the
+    /// visual `!` filter — is refused with its usual error instead of opening
+    /// a prompt no keys can answer. Mapping, macro and RPC replay keys go
+    /// through [`Self::route_chord_key_from`] with their own origin.
+    ///
     /// Order (matches production event loop exactly — this IS the production
     /// routing now, not a test mirror):
     ///   1. pending_state reducer (all modes, when `pending_state.is_some()`)
@@ -393,7 +403,7 @@ impl App {
             };
             if let Some(ck) = kind {
                 self.finish_pending_state();
-                self.open_cmdline_window(ck, None);
+                self.open_cmdline_window(ck, None, self.key_prompt_origin(origin));
                 return true;
             }
         }
@@ -614,7 +624,7 @@ impl App {
                                     bot,
                                     "filter operator: opening prompt for motion range"
                                 );
-                                self.open_filter_prompt(top, bot);
+                                self.open_filter_prompt(top, bot, self.key_prompt_origin(origin));
                             }
                             return true;
                         }
@@ -657,7 +667,11 @@ impl App {
                                 bot_row,
                                 "filter operator: opening prompt for double (!!)"
                             );
-                            self.open_filter_prompt(cursor_row, bot_row);
+                            self.open_filter_prompt(
+                                cursor_row,
+                                bot_row,
+                                self.key_prompt_origin(origin),
+                            );
                             return true;
                         }
                         // AutoIndent (==): submit async formatter with cursor-row range.

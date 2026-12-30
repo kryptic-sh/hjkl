@@ -603,12 +603,14 @@ impl App {
                 let (_, col) = field.cursor();
                 self.completion = None;
                 self.command_completion_range = None;
-                self.command_prompt_origin = Origin::Typed;
+                // The window runs the line as the prompt's origin, not as
+                // whichever key pressed `<C-f>`.
+                let origin = std::mem::replace(&mut self.command_prompt_origin, Origin::Typed);
                 self.restore_previewed_theme();
                 self.prompt_history_index = None;
                 self.prompt_user_input = None;
                 let prefill = Some((text, col));
-                self.open_cmdline_window(CmdLineKind::Ex, prefill);
+                self.open_cmdline_window(CmdLineKind::Ex, prefill, origin);
             }
             return;
         }
@@ -807,7 +809,11 @@ impl App {
                     SearchDir::Backward => CmdLineKind::SearchBackward,
                 };
                 let prefill = Some((text, col));
-                self.open_cmdline_window(win_kind, prefill);
+                // The search prompt keeps no origin of its own; the key that
+                // switches into the window carries the origin whose keys
+                // drive the window (a typed `<C-f>` stays typed, a mapping's
+                // or macro's stays that origin).
+                self.open_cmdline_window(win_kind, prefill, self.key_route_origin);
             }
             return;
         }
@@ -937,13 +943,40 @@ impl App {
         }
     }
 
-    /// Open the `!` filter prompt for the row range `(top, bot)` (inclusive).
-    /// The user types a shell command; on Enter the range is piped through it.
-    pub(crate) fn open_filter_prompt(&mut self, top: usize, bot: usize) {
+    /// The origin that decides whether a key-driven prompt (the command line,
+    /// search or filter) may open: inside [`App::feed_key`] the feed origin
+    /// decides — a typed key's keymap action runs as [`Origin::Internal`], but
+    /// the keys that answer the prompt are the typed key's (or the mapping's,
+    /// macro's, RPC input's) — and outside a key feed the action's own
+    /// `action_origin` decides.
+    pub(crate) fn key_prompt_origin(&self, action_origin: Origin) -> Origin {
+        if self.in_key_feed {
+            self.key_route_origin
+        } else {
+            action_origin
+        }
+    }
+
+    /// Open the `!` filter prompt for the row range `(top, bot)` (inclusive)
+    /// on behalf of `origin`. The user types a shell command; on Enter the
+    /// range is piped through it.
+    ///
+    /// A key-driven prompt: the keys that answer it come from `origin`, so an
+    /// origin whose keys cannot follow ([`Origin::drives_key_prompts`])
+    /// reports the prompt refusal and nothing changes. Returns whether the
+    /// prompt opened.
+    pub(crate) fn open_filter_prompt(&mut self, top: usize, bot: usize, origin: Origin) -> bool {
+        if !origin.drives_key_prompts() {
+            self.bus.error(super::ex_dispatch::ex_error_text(
+                super::ex_dispatch::FILTER_NEEDS_PROMPT,
+            ));
+            return false;
+        }
         let mut field = hjkl_form::TextFieldEditor::new(true);
         field.enter_insert_at_end();
         self.filter_field = Some(field);
         self.filter_pending_range = Some((top, bot));
+        true
     }
 
     /// Handle a key event while the `!` filter prompt is active.
@@ -996,12 +1029,23 @@ impl App {
         field.handle_input(input);
     }
 
-    /// Dispatch a prompt-opening [`crate::keymap_actions::AppAction`].
+    /// Dispatch a prompt-opening [`crate::keymap_actions::AppAction`] on
+    /// behalf of `origin`.
     ///
     /// Handles variants:
     ///   - OpenCommandPrompt (`:` — open the ex command prompt)
     ///   - OpenSearchPrompt  (`/` / `?` — open incremental search)
-    pub(crate) fn dispatch_prompt_action(&mut self, action: crate::keymap_actions::AppAction) {
+    ///
+    /// The search prompt is key-driven: its answers are the keys that follow
+    /// the one that opened it, so an origin whose keys cannot follow
+    /// ([`Origin::drives_key_prompts`]) reports a refusal and leaves the
+    /// search state unchanged. The command line stamps its own origin and
+    /// refuses `:s///c` by [`Origin::can_prompt`].
+    pub(crate) fn dispatch_prompt_action(
+        &mut self,
+        action: crate::keymap_actions::AppAction,
+        origin: Origin,
+    ) {
         use crate::keymap_actions::AppAction;
         match action {
             AppAction::OpenCommandPrompt if self.pending_state.is_none() => {
@@ -1009,7 +1053,13 @@ impl App {
             }
             AppAction::OpenCommandPrompt => {}
             AppAction::OpenSearchPrompt(dir) => {
-                self.open_search_prompt(dir);
+                if self.key_prompt_origin(origin).drives_key_prompts() {
+                    self.open_search_prompt(dir);
+                } else {
+                    self.bus.error(super::ex_dispatch::ex_error_text(
+                        super::ex_dispatch::SEARCH_NEEDS_PROMPT,
+                    ));
+                }
             }
             _ => {}
         }
@@ -1028,7 +1078,8 @@ pub fn prompt_cursor_shape(field: &TextFieldEditor) -> CursorShape {
 // ── Command-line window (issue #37) ──────────────────────────────────────────
 
 impl App {
-    /// Open the command-line window for `kind` (`q:` / `q/` / `q?`).
+    /// Open the command-line window for `kind` (`q:` / `q/` / `q?`) on
+    /// behalf of `origin`, which the committed line runs as.
     ///
     /// `prefill` — when `Some((text, col))`, appends `text` as a trailing line
     /// after the history rows and positions the cursor at `(last_row, col)`.
@@ -1038,6 +1089,7 @@ impl App {
         &mut self,
         kind: CmdLineKind,
         prefill: Option<(String, usize)>,
+        origin: Origin,
     ) {
         use crate::app::window::{
             LayoutTree,
@@ -1124,6 +1176,7 @@ impl App {
         self.cmdline_win = Some(CmdLineWindow {
             win_id: new_win_id,
             kind,
+            origin,
         });
         self.reconcile_window_editors();
         self.seed_window_editor(new_win_id, win_cursor_row, win_cursor_col, 0, 0);
@@ -1216,7 +1269,7 @@ impl App {
         }
         match cw.kind {
             CmdLineKind::Ex => {
-                self.dispatch_ex(&text);
+                self.dispatch_ex_from(&text, cw.origin);
             }
             CmdLineKind::SearchForward => {
                 self.search_dir = SearchDir::Forward;

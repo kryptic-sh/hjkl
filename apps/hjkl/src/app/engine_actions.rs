@@ -46,7 +46,12 @@ impl App {
     /// Dispatch an engine-mutating [`AppAction`] with the given (already-clamped)
     /// count. Called by the top-level `dispatch_action` for all variants that
     /// directly call into `Editor` or the vim-FSM replay path.
-    pub(crate) fn dispatch_engine_action(&mut self, action: AppAction, _count: usize) {
+    pub(crate) fn dispatch_engine_action(
+        &mut self,
+        action: AppAction,
+        _count: usize,
+        origin: Origin,
+    ) {
         match action {
             AppAction::DotRepeat {
                 count: action_count,
@@ -147,9 +152,15 @@ impl App {
                             }
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-block !: filter the row range through a shell command.
-                                // Exit visual mode first, then open the filter prompt.
-                                self.exit_visual_mode();
-                                self.open_filter_prompt(top_row, bot_row);
+                                // Exit visual mode first, then open the filter prompt — unless
+                                // the origin cannot answer the prompt, which changes nothing.
+                                if self.open_filter_prompt(
+                                    top_row,
+                                    bot_row,
+                                    self.key_prompt_origin(origin),
+                                ) {
+                                    self.exit_visual_mode();
+                                }
                                 return;
                             }
                             hjkl_vim::OperatorKind::Comment => {
@@ -211,9 +222,15 @@ impl App {
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-charwise !: filter the row range through a shell command.
                                 let (min_r, max_r) = (start.0.min(end.0), start.0.max(end.0));
-                                // Exit visual mode first, then open the filter prompt.
-                                self.exit_visual_mode();
-                                self.open_filter_prompt(min_r, max_r);
+                                // Exit visual mode first, then open the filter prompt — unless
+                                // the origin cannot answer the prompt, which changes nothing.
+                                if self.open_filter_prompt(
+                                    min_r,
+                                    max_r,
+                                    self.key_prompt_origin(origin),
+                                ) {
+                                    self.exit_visual_mode();
+                                }
                                 return;
                             }
                             hjkl_vim::OperatorKind::Comment => {
@@ -296,9 +313,15 @@ impl App {
                             }
                             hjkl_vim::OperatorKind::Filter => {
                                 // Visual-line !: filter the row range through a shell command.
-                                // Exit visual mode first, then open the filter prompt.
-                                self.exit_visual_mode();
-                                self.open_filter_prompt(top_row, bot_row);
+                                // Exit visual mode first, then open the filter prompt — unless
+                                // the origin cannot answer the prompt, which changes nothing.
+                                if self.open_filter_prompt(
+                                    top_row,
+                                    bot_row,
+                                    self.key_prompt_origin(origin),
+                                ) {
+                                    self.exit_visual_mode();
+                                }
                                 return;
                             }
                             hjkl_vim::OperatorKind::Comment => {

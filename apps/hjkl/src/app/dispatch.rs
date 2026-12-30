@@ -131,7 +131,7 @@ impl App {
 
             // ── Prompt / overlay entry ─────────────────────────────────────
             AppAction::OpenCommandPrompt | AppAction::OpenSearchPrompt(_) => {
-                self.dispatch_prompt_action(action)
+                self.dispatch_prompt_action(action, origin)
             }
 
             // ── Pending-state chords ───────────────────────────────────────
@@ -151,7 +151,9 @@ impl App {
             AppAction::QuitOrClose => self.quit_or_close(origin),
 
             // ── Command-line window (issue #37) ────────────────────────────
-            AppAction::OpenCmdLineWindow(kind) => self.open_cmdline_window(kind.into(), None),
+            AppAction::OpenCmdLineWindow(kind) => {
+                self.open_cmdline_window(kind.into(), None, self.key_prompt_origin(origin));
+            }
 
             // ── File-explorer actions ──────────────────────────────────────
             AppAction::ExplorerActivate
@@ -172,7 +174,7 @@ impl App {
             AppAction::HopLineAbove => self.start_hop(crate::app::hop::HopKind::LineAbove),
 
             // ── Engine-mutating actions ────────────────────────────────────
-            _ => self.dispatch_engine_action(action, count),
+            _ => self.dispatch_engine_action(action, count, origin),
         }
     }
 
@@ -222,10 +224,12 @@ impl App {
         };
         match resolve {
             KeyResolve::Pending => {
+                self.keymap_chord_origin = self.key_prompt_origin(origin);
                 self.note_prefix_set();
                 true
             }
             KeyResolve::Ambiguous => {
+                self.keymap_chord_origin = self.key_prompt_origin(origin);
                 self.note_prefix_set();
                 true
             }
@@ -270,13 +274,17 @@ impl App {
         }
         match self.app_keymap.timeout_resolve(mode) {
             KeyResolve::Match(binding) => {
+                // Resolve as the origin of the key that left the prefix
+                // pending, so a timed-out `/` or `:` binding still opens its
+                // prompt as the key that typed it (not as an internal action).
+                let origin = self.keymap_chord_origin;
                 self.clear_prefix_state();
                 let _ = self.run(
                     Command::Action {
                         action: binding.action,
                         count: 1,
                     },
-                    Origin::Internal,
+                    origin,
                 );
                 Some(Vec::new())
             }

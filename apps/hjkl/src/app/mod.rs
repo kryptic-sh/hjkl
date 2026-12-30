@@ -138,6 +138,14 @@ pub struct CmdLineWindow {
     pub win_id: window::WindowId,
     /// Which history ring this window shows.
     pub kind: CmdLineKind,
+    /// Who opened the window: the origin whose key opened it — the feed
+    /// origin of a `q:`/`q/`/`q?` chord, the prompt's own origin when
+    /// `<C-f>` switches an ex prompt into the window, the `<C-f>` key's
+    /// origin for the search prompt (which keeps no origin of its own), or
+    /// the action's origin for `OpenCmdLineWindow`. A line committed from
+    /// the window runs with this origin, so a typed `q:` stays typed and a
+    /// mapping's `q:` records no history.
+    pub origin: Origin,
 }
 
 impl From<crate::keymap_actions::CmdLineWindowKind> for CmdLineKind {
@@ -310,6 +318,18 @@ pub struct App {
     /// a mapping, a macro stays a macro) even though a typed key's keymap
     /// action runs as `Internal`.
     pub(crate) key_route_origin: Origin,
+    /// Whether [`Self::feed_key`] is routing a key right now. A prompt opened
+    /// during a key feed is driven by the keys of the feed origin
+    /// ([`Self::key_route_origin`]); outside a feed the action's own origin
+    /// decides.
+    pub(crate) in_key_feed: bool,
+    /// The origin of the key that left a keymap chord prefix pending (the
+    /// last key that resolved to `Pending`/`Ambiguous`). A chord resolved by
+    /// the which-key timeout runs its action with this origin instead of the
+    /// `Internal` origin of the completion path, so a timed-out `/` or `:`
+    /// binding still opens its prompt as the key that typed it. Reset to
+    /// `Typed` when the prefix clears.
+    pub(crate) keymap_chord_origin: Origin,
     /// Byte replace-range in the command field for the active `:` completion
     /// popup. Set whenever the popup is populated; cleared when the prompt
     /// closes or the popup is dismissed. The accept path uses this to know
@@ -2582,6 +2602,8 @@ impl App {
             command_field: None,
             command_prompt_origin: Origin::Typed,
             key_route_origin: Origin::Typed,
+            in_key_feed: false,
+            keymap_chord_origin: Origin::Typed,
             command_completion_range: None,
             theme_preview_restore: None,
             filter_field: None,
@@ -3199,6 +3221,7 @@ impl App {
     pub fn clear_prefix_state(&mut self) {
         self.pending_prefix_at = None;
         self.which_key_active = false;
+        self.keymap_chord_origin = Origin::Typed;
     }
 
     /// Drop a resolved `PendingState` chord together with the which-key prefix

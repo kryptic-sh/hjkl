@@ -128,7 +128,7 @@ fn qa_ignores_dirty_cmdline_slot() {
     let path = std::env::temp_dir().join("hjkl_qa_cl_dirty.txt");
     std::fs::write(&path, "a\n").unwrap();
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
-    app.open_cmdline_window(CmdLineKind::Ex, None);
+    app.open_cmdline_window(CmdLineKind::Ex, None, Origin::Typed);
     for idx in 0..app.slots.len() {
         if app.slots[idx].is_special() {
             edit_slot(&mut app, idx);

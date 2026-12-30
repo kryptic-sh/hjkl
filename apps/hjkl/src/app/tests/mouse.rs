@@ -410,7 +410,9 @@ fn mouse_input_is_ignored_while_a_prompt_is_pending() {
             "explorer_git_discard_confirm" => {
                 app.explorer_git_discard_confirm = Some(path_a.clone());
             }
-            "filter_prompt" => app.open_filter_prompt(0, 0),
+            "filter_prompt" => {
+                app.open_filter_prompt(0, 0, Origin::Typed);
+            }
             "command_prompt" => app.open_command_prompt(),
             "search_prompt" => app.open_search_prompt(SearchDir::Forward),
             "info_popup" => {

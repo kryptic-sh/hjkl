@@ -351,6 +351,30 @@ fn typed_mapping_and_macro_origins_can_prompt() {
     }
 }
 
+/// A key-driven prompt (the command line, search, filter) is answered by the
+/// keys that follow the one that opened it: every key origin can drive one,
+/// `Script` and `Internal` cannot. `Rpc` drives key prompts even though it
+/// cannot show a command's own `:s///c` prompt.
+#[test]
+fn key_origins_can_drive_key_prompts() {
+    for origin in [Origin::Typed, Origin::Mapping, Origin::Macro, Origin::Rpc] {
+        assert!(
+            origin.drives_key_prompts(),
+            "{origin:?} must drive key prompts"
+        );
+    }
+    for origin in [Origin::Script, Origin::Internal] {
+        assert!(
+            !origin.drives_key_prompts(),
+            "{origin:?} must not drive key prompts"
+        );
+    }
+    assert!(
+        Origin::Rpc.drives_key_prompts() && !Origin::Rpc.can_prompt(),
+        "an RPC key feed answers a key prompt but cannot show `:s///c`"
+    );
+}
+
 /// An action run carries its origin for the prompt policy, but an action
 /// records no history whatever origin it arrives with.
 #[test]

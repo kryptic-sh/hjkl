@@ -1,4 +1,5 @@
 use super::*;
+use hjkl_vim::OperatorKind;
 
 // ── Command palette (`:`) tests ─────────────────────────────────────────
 
@@ -1305,4 +1306,284 @@ fn a_long_typed_ex_command_reaches_the_dispatcher_whole() {
     assert!(app.completion.is_none(), "Enter must submit, not complete");
     app.handle_command_field_key(key(KeyCode::Enter));
     assert_eq!(app.active().filename, Some(path));
+}
+
+// ── Key-driven prompt policy: the `!` filter and `/` `?` search prompts ─────
+//
+// A filter or search prompt is opened by a key and answered by the keys that
+// follow it, so the origin that opened it must be one whose keys can follow:
+// typed, a mapping's rhs, a macro replay or RPC key input. `Script` and
+// `Internal` have no keys following them, so the prompt is refused with an
+// error and nothing changes.
+
+/// The refusal a `!` filter reaches the bus with when its origin cannot
+/// answer a key prompt.
+const FILTER_REFUSED: &str = "E: ! needs a prompt, which this caller cannot show";
+
+/// The refusal a `/` or `?` search reaches the bus with when its origin
+/// cannot answer a key prompt.
+const SEARCH_REFUSED: &str = "E: search needs a prompt, which this caller cannot show";
+
+/// A typed `!!` opens the filter prompt for the current line.
+#[test]
+fn typed_filter_operator_opens_the_prompt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "one\ntwo");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    app.feed_key(ck('!'), Origin::Typed);
+    assert!(
+        app.filter_field.is_none(),
+        "the first `!` only starts the chord"
+    );
+    app.feed_key(ck('!'), Origin::Typed);
+    assert!(
+        app.filter_field.is_some(),
+        "a typed `!!` must open the filter prompt"
+    );
+    assert_eq!(app.filter_pending_range, Some((0, 0)));
+
+    app.feed_key(key(KeyCode::Esc), Origin::Typed);
+    assert!(app.filter_field.is_none(), "Esc closes the empty prompt");
+}
+
+/// A typed visual-mode `!` goes through the `VisualOp` action (run as an
+/// `Internal` action) but its key origin is the typed key, so it still opens
+/// the filter prompt and leaves visual mode.
+#[test]
+fn typed_visual_filter_opens_the_prompt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "one\ntwo");
+    app.feed_key(ck('V'), Origin::Typed);
+    assert_eq!(
+        app.active_editor().vim_mode(),
+        VimMode::VisualLine,
+        "precondition: V enters visual-line mode"
+    );
+
+    app.feed_key(ck('!'), Origin::Typed);
+    assert!(
+        app.filter_field.is_some(),
+        "a typed visual `!` must open the filter prompt"
+    );
+    assert!(app.filter_pending_range.is_some());
+    assert_eq!(
+        app.active_editor().vim_mode(),
+        VimMode::Normal,
+        "opening the filter prompt leaves visual mode"
+    );
+}
+
+/// `nvim_input("!!cat\r")` is one stream of keys: the filter prompt opens and
+/// the RPC keys that follow fill it and submit it, running the command.
+#[cfg(unix)]
+#[test]
+fn rpc_origin_filter_runs_end_to_end() {
+    let stubs = super::stubs::StubPath::new();
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "one\ntwo");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+
+    app.feed_rpc_keys("!!cat\r");
+
+    assert!(
+        app.filter_field.is_none(),
+        "the RPC <CR> must close the filter prompt"
+    );
+    assert!(
+        stubs.lines().iter().any(|l| l == "sh -c cat"),
+        "the filter must spawn the command; stubs saw {:?}",
+        stubs.lines()
+    );
+    // The stub writes no stdout, so the filtered row is replaced with nothing.
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["two"],
+        "the filtered row must be replaced by the command's output"
+    );
+}
+
+/// A `Script` or `Internal` origin cannot answer a key-driven prompt: the
+/// visual `!` action refuses with the error and leaves the buffer and visual
+/// selection unchanged.
+#[test]
+fn script_and_internal_origins_cannot_open_the_filter_prompt() {
+    for origin in [Origin::Script, Origin::Internal] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        seed_buffer(&mut app, "one\ntwo");
+        app.feed_key(ck('V'), Origin::Typed);
+        app.sync_viewport_from_editor();
+
+        let outcome = app.run_action(
+            AppAction::VisualOp {
+                op: OperatorKind::Filter,
+                count: 1,
+            },
+            1,
+            origin,
+        );
+
+        assert_eq!(
+            outcome.error_text(),
+            Some(FILTER_REFUSED),
+            "{origin:?} must report the prompt refusal"
+        );
+        assert!(
+            app.filter_field.is_none(),
+            "{origin:?} must not open the filter prompt"
+        );
+        assert!(
+            app.filter_pending_range.is_none(),
+            "{origin:?} must not leave a pending filter range"
+        );
+        assert_eq!(
+            rope_to_lines_vec(&app.active_editor().buffer().rope()),
+            vec!["one", "two"],
+            "{origin:?} must leave the buffer unchanged"
+        );
+        assert_eq!(
+            app.active_editor().vim_mode(),
+            VimMode::VisualLine,
+            "{origin:?} must leave the visual selection unchanged"
+        );
+    }
+}
+
+/// The `!!` chord routed directly on behalf of `Script` or `Internal` (no
+/// key feed, so no keys follow) refuses the filter prompt too.
+#[test]
+fn script_and_internal_key_feeds_cannot_open_the_filter_prompt() {
+    for origin in [Origin::Script, Origin::Internal] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        seed_buffer(&mut app, "one\ntwo");
+        app.active_editor_mut().jump_cursor(0, 0);
+        app.sync_viewport_from_editor();
+
+        app.route_chord_key_from(ck('!'), origin);
+        app.route_chord_key_from(ck('!'), origin);
+
+        assert!(
+            app.filter_field.is_none(),
+            "{origin:?} must not open the filter prompt"
+        );
+        assert!(
+            app.filter_pending_range.is_none(),
+            "{origin:?} must not leave a pending filter range"
+        );
+        assert_eq!(
+            app.bus.last_body_or_empty().to_string(),
+            FILTER_REFUSED,
+            "{origin:?} must report the prompt refusal"
+        );
+    }
+}
+
+/// A chord prefix that times out resolves as the origin of the key that
+/// opened it, so a timeout-resolved search binding still opens the prompt
+/// instead of being refused as an internal action.
+#[test]
+fn timed_out_chord_opens_search_with_the_key_origin() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.app_keymap = hjkl_keymap::Keymap::new(' ');
+    app.app_keymap
+        .add(
+            hjkl_vim::Mode::Normal,
+            "q",
+            AppAction::OpenSearchPrompt(SearchDir::Forward),
+            "search",
+        )
+        .unwrap();
+    app.app_keymap
+        .add(
+            hjkl_vim::Mode::Normal,
+            "qd",
+            AppAction::OpenBufferPicker,
+            "buffers",
+        )
+        .unwrap();
+
+    app.feed_key(ck('q'), Origin::Typed);
+    assert!(
+        app.search_field.is_none(),
+        "precondition: q is ambiguous and waits for the timeout"
+    );
+
+    let out = app.resolve_chord_timeout(hjkl_vim::Mode::Normal);
+    assert!(
+        out.is_some_and(|replay| replay.is_empty()),
+        "the timeout must resolve the chord"
+    );
+    assert!(
+        app.search_field.is_some(),
+        "the timed-out search binding must open the prompt as the key that typed it"
+    );
+    assert!(
+        app.bus.last_body().is_none(),
+        "no refusal may be reported: {:?}",
+        app.bus.last_body()
+    );
+}
+
+/// A typed `/` opens the search prompt and commits the pattern.
+#[test]
+fn typed_search_opens_the_prompt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "foo bar");
+    app.feed_key(ck('/'), Origin::Typed);
+    assert!(app.search_field.is_some(), "a typed `/` must open search");
+    for c in "bar".chars() {
+        app.feed_key(ck(c), Origin::Typed);
+    }
+    app.feed_key(key(KeyCode::Enter), Origin::Typed);
+    assert!(app.search_field.is_none(), "<CR> closes the search prompt");
+    assert_eq!(app.active_editor().cursor(), (0, 4));
+}
+
+/// A mapping whose rhs is `/` opens the search prompt and the typed keys
+/// after it answer and commit it.
+#[test]
+fn mapping_search_opens_the_prompt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "foo bar");
+    app.dispatch_ex_from("nnoremap , /", Origin::Internal);
+
+    app.feed_key(ck(','), Origin::Typed);
+    assert!(
+        app.search_field.is_some(),
+        "a mapping's `/` must open the search prompt"
+    );
+    for c in "bar".chars() {
+        app.feed_key(ck(c), Origin::Typed);
+    }
+    app.feed_key(key(KeyCode::Enter), Origin::Typed);
+    assert!(app.search_field.is_none(), "<CR> closes the search prompt");
+    assert_eq!(app.active_editor().cursor(), (0, 4));
+}
+
+/// A `Script` or `Internal` origin cannot open the search prompt: it reports
+/// the refusal and leaves the search state unchanged.
+#[test]
+fn script_and_internal_origins_cannot_open_the_search_prompt() {
+    for origin in [Origin::Script, Origin::Internal] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        seed_buffer(&mut app, "foo bar");
+
+        let outcome = app.run_action(AppAction::OpenSearchPrompt(SearchDir::Forward), 1, origin);
+
+        assert_eq!(
+            outcome.error_text(),
+            Some(SEARCH_REFUSED),
+            "{origin:?} must report the prompt refusal"
+        );
+        assert!(
+            app.search_field.is_none(),
+            "{origin:?} must not open the search prompt"
+        );
+        assert!(
+            app.active_editor().last_search().is_none(),
+            "{origin:?} must leave the last search pattern unchanged"
+        );
+    }
 }

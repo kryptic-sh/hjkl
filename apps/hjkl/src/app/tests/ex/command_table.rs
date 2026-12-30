@@ -1334,7 +1334,7 @@ fn special_need_refuses_the_cmdline_window_with_e11() {
     };
     assert!(!gate.refuse(&mut app), "an editor window passes the gate");
 
-    app.open_cmdline_window(crate::app::CmdLineKind::Ex, None);
+    app.open_cmdline_window(crate::app::CmdLineKind::Ex, None, Origin::Typed);
     assert!(
         app.is_cmdline_win_focused(),
         "precondition: the command-line window has focus"

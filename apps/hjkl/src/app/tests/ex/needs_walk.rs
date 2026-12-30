@@ -57,6 +57,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+#[cfg(unix)]
+use super::super::stubs::StubPath;
 use super::super::*;
 use crate::app::command_table as table;
 
@@ -260,12 +262,6 @@ const EX_HANDLER_SPAWN_BUILTINS: &[&str] = &["read"];
 /// `hjkl-ex` builtins left out of the no-arg walk, with the reason.
 const EX_SKIPPED_BUILTINS: &[(&str, &str)] = &[("cd", "changes the process working directory")];
 
-/// Programs the stubs cover: every tool the walked commands spawn by bare
-/// name (the shell-out path, the grep backends, git hunk apply, and `:make`'s
-/// default `makeprg`).
-#[cfg(unix)]
-const STUB_PROGRAMS: &[&str] = &["sh", "rg", "grep", "findstr", "git", "cargo", "make"];
-
 /// Temp workdir with the fixture files and a git repo, entered as the process
 /// working directory for the walk's lifetime.
 struct Layout {
@@ -371,84 +367,6 @@ fn open_escaping_app(layout: &Layout) -> App {
     app.active_editor_mut().jump_cursor(1, 0);
     app.sync_viewport_from_editor();
     app
-}
-
-/// The stub directory on `PATH` and the marker file the stubs write.
-///
-/// `PATH` is process-global; under `cargo nextest` (the project's runner) each
-/// test is its own process, but under `cargo test` the override is visible to
-/// every test thread in this binary until the guard drops.
-#[cfg(unix)]
-pub(super) struct StubPath {
-    stubs: tempfile::TempDir,
-    marker: std::path::PathBuf,
-    prev_path: Option<std::ffi::OsString>,
-}
-
-#[cfg(unix)]
-impl StubPath {
-    pub(super) fn new() -> Self {
-        let stubs = tempfile::tempdir().unwrap();
-        let marker = stubs.path().join("spawn.log");
-        for name in STUB_PROGRAMS {
-            write_stub(stubs.path(), name, &marker);
-        }
-        let prev_path = std::env::var_os("PATH");
-        // SAFETY: test-only environment override. `cargo nextest` runs this
-        // test in a process of its own; under `cargo test` the override is
-        // process-global, held only for this sandbox's life with the serial
-        // lock `Layout` took, and restored in `Drop`.
-        unsafe { std::env::set_var("PATH", stubs.path()) };
-        Self {
-            stubs,
-            marker,
-            prev_path,
-        }
-    }
-
-    fn clear(&self) {
-        std::fs::write(&self.marker, b"").unwrap();
-    }
-
-    pub(super) fn lines(&self) -> Vec<String> {
-        std::fs::read_to_string(&self.marker)
-            .unwrap_or_default()
-            .lines()
-            .filter(|l| !l.is_empty())
-            .map(String::from)
-            .collect()
-    }
-}
-
-#[cfg(unix)]
-impl Drop for StubPath {
-    fn drop(&mut self) {
-        match self.prev_path.take() {
-            // SAFETY: undo of the override in `new`; see the comment there.
-            Some(path) => unsafe { std::env::set_var("PATH", path) },
-            // SAFETY: undo of the override in `new`; see the comment there.
-            None => unsafe { std::env::remove_var("PATH") },
-        }
-        let _ = &self.stubs;
-    }
-}
-
-/// Write one stub: append its program and argv to `marker`, drain stdin with a
-/// shell builtin (so a piped `git apply` patch never sees EPIPE before the
-/// marker is written), exit 0.
-#[cfg(unix)]
-fn write_stub(dir: &Path, name: &str, marker: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let marker = marker.to_string_lossy().replace('\'', r"'\''");
-    let body = format!(
-        "#!/bin/sh\n\
-         {{ printf '%s' '{name}'; for a in \"$@\"; do printf ' %s' \"$a\"; done; printf '\\n'; }} >> '{marker}'\n\
-         while IFS= read -r _; do :; done\n\
-         exit 0\n"
-    );
-    let path = dir.join(name);
-    std::fs::write(&path, body).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Advance an open picker past its query debounce so `:rg`'s background scan

@@ -205,7 +205,7 @@ fn q_colon_opens_cmdline_window() {
     let wins_before = app.windows.iter().filter(|w| w.is_some()).count();
     let slots_before = app.slots().len();
 
-    app.open_cmdline_window(CmdLineKind::Ex, None);
+    app.open_cmdline_window(CmdLineKind::Ex, None, Origin::Typed);
 
     let wins_after = app.windows.iter().filter(|w| w.is_some()).count();
     let slots_after = app.slots().len();
@@ -235,7 +235,7 @@ fn q_colon_window_cr_on_history_line_re_executes() {
     app.dispatch_ex("set nu");
     // last_ex_command is now "set nu"
 
-    app.open_cmdline_window(CmdLineKind::Ex, None);
+    app.open_cmdline_window(CmdLineKind::Ex, None, Origin::Typed);
     // Cmdline window has 1 line: "set nu". Cursor is on it.
     assert!(app.cmdline_win.is_some());
 
@@ -260,6 +260,133 @@ fn q_colon_window_cr_on_history_line_re_executes() {
     );
 }
 
+/// A typed `q:` chord commits as a typed command: the line runs and records
+/// `last_ex_command`, the `":` register and the ex history.
+#[test]
+fn typed_q_colon_window_cr_records_history() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("set nu");
+    app.dispatch_ex("set ts=3");
+    assert_eq!(
+        app.ex_history,
+        vec!["set nu".to_string(), "set ts=3".to_string()]
+    );
+
+    app.handle_keypress(ck('q'));
+    app.handle_keypress(ck(':'));
+    assert!(
+        app.is_cmdline_win_focused(),
+        "typed q: must open the cmdline window"
+    );
+
+    // Row 0 is `set nu`, not the history tail, so the commit is a fresh entry.
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.handle_keypress(key(KeyCode::Enter));
+
+    assert!(app.cmdline_win.is_none(), "<CR> closes the window");
+    assert_eq!(app.last_ex_command.as_deref(), Some("set nu"));
+    assert_eq!(
+        app.ex_history,
+        vec![
+            "set nu".to_string(),
+            "set ts=3".to_string(),
+            "set nu".to_string()
+        ],
+        "typed commit must push the line to the ex history"
+    );
+    assert_eq!(
+        app.registers
+            .lock()
+            .unwrap()
+            .read(':')
+            .map(|s| s.text.clone()),
+        Some("set nu".to_string()),
+        "typed commit must fill the \": register"
+    );
+}
+
+/// A mapping that opens `q:` (`nnoremap Q q:`) runs the line a typed `<CR>`
+/// commits as the mapping's origin: the command runs, but no ex history,
+/// `last_ex_command` or `":` register entry is recorded.
+#[test]
+fn mapping_opened_cmdline_window_runs_its_line_without_history() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    let before_ts = app.active_editor().settings().tabstop;
+    assert_ne!(before_ts, 7, "precondition: tabstop is not already 7");
+    app.dispatch_ex_from("nnoremap Q q:", Origin::Internal);
+
+    app.handle_keypress(ck('Q'));
+    assert!(app.cmdline_win.is_some(), "the mapping must open q:");
+
+    // Type the command into the window, then submit it with a typed <CR>.
+    app.handle_keypress(ck('i'));
+    for c in "set ts=7".chars() {
+        app.handle_keypress(ck(c));
+    }
+    app.handle_keypress(key(KeyCode::Enter));
+
+    assert!(app.cmdline_win.is_none(), "<CR> closes the window");
+    assert_eq!(
+        app.active_editor().settings().tabstop,
+        7,
+        "the committed line must run"
+    );
+    assert!(
+        app.ex_history.is_empty(),
+        "a mapping's line must not enter the ex history"
+    );
+    assert!(
+        app.last_ex_command.is_none(),
+        "a mapping's line must not become `@:`'s target"
+    );
+    assert!(
+        app.registers.lock().unwrap().read(':').is_none(),
+        "a mapping's line must not fill the \": register"
+    );
+}
+
+/// `<C-f>` from a mapping-opened command prompt carries the prompt's origin
+/// into the cmdline window: the committed line runs as the mapping, so no ex
+/// history, `last_ex_command` or `":` register entry is recorded.
+#[test]
+fn c_f_from_mapping_opened_command_prompt_keeps_the_mapping_origin() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    let before_ts = app.active_editor().settings().tabstop;
+    assert_ne!(before_ts, 7, "precondition: tabstop is not already 7");
+    app.dispatch_ex_from("nnoremap Q :", Origin::Internal);
+
+    app.handle_keypress(ck('Q'));
+    assert!(app.command_field.is_some(), "the mapping must open `:`");
+    for c in "set ts=7".chars() {
+        app.handle_keypress(ck(c));
+    }
+    app.handle_keypress(ctrl_key('f'));
+    assert!(
+        app.cmdline_win.is_some(),
+        "<C-f> must open the cmdline window"
+    );
+    app.handle_keypress(key(KeyCode::Enter));
+
+    assert!(app.cmdline_win.is_none(), "<CR> closes the window");
+    assert_eq!(
+        app.active_editor().settings().tabstop,
+        7,
+        "the committed line must run"
+    );
+    assert!(
+        app.ex_history.is_empty(),
+        "the mapping's line must not enter the ex history"
+    );
+    assert!(
+        app.last_ex_command.is_none(),
+        "the mapping's line must not become `@:`'s target"
+    );
+    assert!(
+        app.registers.lock().unwrap().read(':').is_none(),
+        "the mapping's line must not fill the \": register"
+    );
+}
+
 #[test]
 fn q_colon_window_quit_without_execute() {
     let mut app = App::new(None, false, None, None).unwrap();
@@ -267,7 +394,7 @@ fn q_colon_window_quit_without_execute() {
     // Clear last_ex_command so we can detect a re-dispatch.
     app.last_ex_command = None;
 
-    app.open_cmdline_window(CmdLineKind::Ex, None);
+    app.open_cmdline_window(CmdLineKind::Ex, None, Origin::Typed);
     assert!(app.cmdline_win.is_some());
 
     let wins_before = app.windows.iter().filter(|w| w.is_some()).count();
@@ -505,7 +632,7 @@ fn cmdline_slot_stays_special_when_an_earlier_slot_is_removed() {
     app.dispatch_ex("set nu");
 
     app.toggle_explorer();
-    app.open_cmdline_window(CmdLineKind::Ex, None);
+    app.open_cmdline_window(CmdLineKind::Ex, None, Origin::Typed);
     assert_eq!(
         app.real_slot_count(),
         1,
@@ -538,7 +665,7 @@ fn closing_the_cmdline_window_removes_its_own_slot_after_an_earlier_removal() {
     app.dispatch_ex("set nu");
 
     app.toggle_explorer();
-    app.open_cmdline_window(CmdLineKind::Ex, None);
+    app.open_cmdline_window(CmdLineKind::Ex, None, Origin::Typed);
     // Startup scratch + explorer + cmdline history.
     assert_eq!(app.slots().len(), 3);
     let cmdline_buffer_id = app.slots()[cmdline_slot(&app)].buffer_id;

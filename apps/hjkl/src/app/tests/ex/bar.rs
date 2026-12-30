@@ -174,7 +174,7 @@ fn normal_keeps_the_bar_as_keys() {
 #[cfg(unix)]
 #[test]
 fn shell_filter_reaches_the_shell_with_its_pipe() {
-    use super::needs_walk::StubPath;
+    use super::super::stubs::StubPath;
 
     let stubs = StubPath::new();
     let td = tempfile::tempdir().unwrap();

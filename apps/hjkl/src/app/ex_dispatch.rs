@@ -212,7 +212,7 @@ impl crate::set_tokens::SetHost for App {
 /// when it already carries an `E: ` prefix or a vim error code (`E21: …`),
 /// which the engine, the app and the `hjkl-ex` needs gate emit as the user
 /// reads it; otherwise it gains the `E: ` prefix.
-fn ex_error_text(msg: &str) -> String {
+pub(super) fn ex_error_text(msg: &str) -> String {
     let coded = msg.starts_with("E: ")
         || msg
             .strip_prefix('E')
@@ -230,6 +230,16 @@ fn ex_error_text(msg: &str) -> String {
 /// the command reports this and leaves the buffer unchanged.
 const SUBSTITUTE_CONFIRM_NEEDS_PROMPT: &str =
     ":s///c needs a prompt, which this caller cannot show";
+
+/// The refusal for a `!` filter whose origin has no keys to answer its prompt
+/// ([`Origin::drives_key_prompts`]): the prompt would never be answered, so
+/// the filter reports this and leaves the buffer unchanged.
+pub(super) const FILTER_NEEDS_PROMPT: &str = "! needs a prompt, which this caller cannot show";
+
+/// The refusal for a `/` `?` search whose origin has no keys to answer its
+/// prompt ([`Origin::drives_key_prompts`]): the search reports this and leaves
+/// the search state unchanged.
+pub(super) const SEARCH_NEEDS_PROMPT: &str = "search needs a prompt, which this caller cannot show";
 
 /// The `%` expansion rule for a command `word`: the app table's rule when the
 /// table owns the word, else `hjkl_ex::expand_rule` on the canonical `hjkl-ex`
@@ -295,18 +305,9 @@ impl App {
     /// Execute an ex command line (without the leading `:`) as a typed
     /// command, and settle.
     ///
-    /// The line may hold several `|`-separated commands (vim's `:help :bar`):
-    /// [`split_ex_line`] splits it first and each command runs in order,
-    /// stopping after the first error or exit request. The returned
-    /// [`Outcome`] reports the messages the commands pushed, the last error
-    /// and whether the line asked to exit; the bus itself is left untouched.
-    /// The bus history is a ring capped at `hjkl_holler::DEFAULT_HISTORY_CAP`,
-    /// so a line that pushes more messages than the cap loses the earliest
-    /// ones from its outcome.
-    ///
-    /// This is the default-origin wrapper for [`Self::dispatch_ex_from`]:
-    /// being a typed command, it records `last_ex_command`, the `":`
-    /// register and the ex history once for the raw line.
+    /// This is the default-origin wrapper for [`Self::dispatch_ex_from`].
+    /// Only tests call it; every production path carries its own origin.
+    #[cfg(test)]
     pub(crate) fn dispatch_ex(&mut self, cmd: &str) -> Outcome {
         self.dispatch_ex_from(cmd, Origin::Typed)
     }
@@ -314,12 +315,20 @@ impl App {
     /// Execute an ex command line (without the leading `:`) on behalf of
     /// `origin` and settle.
     ///
-    /// The line is split on unescaped `|` first (see [`split_ex_line`]) and
-    /// every segment runs through [`Self::dispatch_ex_inner`] in order. Only
-    /// an origin whose [`Origin::records_history`] is true (typed commands)
-    /// records `last_ex_command` (the `@:` target), the `":` register and the
-    /// ex history, once for the raw line; an empty command records nothing.
-    /// The returned [`Outcome`] is as in [`Self::dispatch_ex`].
+    /// The line may hold several `|`-separated commands (vim's `:help :bar`):
+    /// [`split_ex_line`] splits it first and each command runs in order,
+    /// stopping after the first error or exit request.
+    ///
+    /// Only an origin whose [`Origin::records_history`] is true (typed
+    /// commands) records `last_ex_command` (the `@:` target), the `":`
+    /// register and the ex history, once for the raw line; an empty command
+    /// records nothing.
+    ///
+    /// The returned [`Outcome`] reports the messages the commands pushed, the
+    /// last error and whether the line asked to exit; the bus itself is left
+    /// untouched. The bus history is a ring capped at
+    /// `hjkl_holler::DEFAULT_HISTORY_CAP`, so a line that pushes more messages
+    /// than the cap loses the earliest ones from its outcome.
     pub(crate) fn dispatch_ex_from(&mut self, cmd: &str, origin: Origin) -> Outcome {
         self.run(Command::Ex(cmd), origin)
     }

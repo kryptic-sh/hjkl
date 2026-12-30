@@ -61,7 +61,9 @@ impl App {
     pub(crate) fn feed_key(&mut self, key: KeyEvent, origin: Origin) -> KeyOutcome {
         let typed = matches!(origin, Origin::Typed);
         let prev_origin = std::mem::replace(&mut self.key_route_origin, origin);
+        let prev_in_feed = std::mem::replace(&mut self.in_key_feed, true);
         let outcome = self.feed_key_inner(key, origin, typed);
+        self.in_key_feed = prev_in_feed;
         self.key_route_origin = prev_origin;
         outcome
     }
