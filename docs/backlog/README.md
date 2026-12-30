@@ -54,6 +54,8 @@ deletes its file and its line.
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
 - [The bar rule for `:make`/`:lmake` against the pinned neovim](make-bar-rule-0125.md)
+- [A recording keeps only `@` from `@a`](macro-recording-drops-register.md)
+- [Counts in macros and mapping rhs are dropped or misapplied](macro-count-prefixes.md)
 - [Edges of mapping replay through the key route](mapping-replay-edges.md)
 - [`lopen` on an empty location list prints an info, not E776](lopen-empty-message.md)
 - [The needs gate refuses some commands vim allows](needs-over-refusals.md)

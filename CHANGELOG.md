@@ -43,6 +43,11 @@ patch bumps.
   as the RPC origin that needs a prompt (`:s///c`) is refused and leaves the
   buffer unchanged; a mapping's right-hand side still runs as a mapping and may
   prompt.
+- Macro replay goes through the same key route as typed keys, as the macro
+  origin: `:s///c` inside a macro now shows the confirm prompt and the macro's
+  next key answers it (instead of the prompt being left open), a macro answers
+  every open prompt the route knows, and recording keeps a typed confirm answer
+  (`y` at `:s///c`) in the register.
 - Editing commands on a `nomodifiable` buffer or in the blame view now report
   `E21` instead of silently doing nothing or applying the change: `:s`, `:sort`,
   `:m`, `:d`, `:j`, `:>`, `:<`, `:retab`, `:comment`, `:uncomment`, `:put`,

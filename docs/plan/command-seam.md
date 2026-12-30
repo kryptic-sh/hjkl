@@ -169,7 +169,13 @@ beside the one it introduces.
     mappings expand, a direct prompt-needing command is refused while a
     mapping's rhs may prompt (see `docs/backlog/mapping-replay-edges.md`).
   - **C8c.** Macro replay takes the route with its own origin and answers
-    prompts; filter/search prompt policy; cmdline-window commit origin.
+    prompts; filter/search prompt policy; cmdline-window commit origin. Split in
+    two:
+    - **C8c1.** `Origin::Macro` (`records_history` false, `can_prompt` true);
+      `run_macro_replay` feeds each key through `feed_key` and falls through to
+      `dispatch_fallthrough_key`; a typed confirm answer (`y` at `:s///c`) is
+      recorded too. Done 2026-12-31.
+    - **C8c2.** Filter/search prompt policy; cmdline-window commit origin.
 - **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where
   the table says so. Split in two:
   - **C9a.** `|` splitting: `hjkl_ex::BarRule` (`Splits`, `InArgument`,
