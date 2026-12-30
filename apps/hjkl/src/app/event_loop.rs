@@ -219,30 +219,12 @@ impl App {
     /// Dispatch a key that fell through [`App::handle_keypress`] (i.e. wasn't
     /// consumed by any overlay/prefix handler) to the engine — Insert-mode
     /// primitives via [`App::dispatch_insert_key`], or the Normal/Visual FSM
-    /// via `hjkl_vim_tui::handle_key` — then run the full post-mutation sync:
-    /// viewport, dirty/reset/edits, syntax-span shift, LSP notify, sibling
-    /// cursor rebase, sibling-fold + diff-pair sync, and scroll-anim
-    /// bookkeeping.
+    /// via `hjkl_vim_tui::handle_key` — settle it, and arm the scroll
+    /// animation hint.
     ///
-    /// This is the single canonical fall-through sync path. It used to be
-    /// duplicated inline at two call sites — the primary key-read arm and the
-    /// same-tick drain-loop mirror in [`App::run`] — which drifted apart from
-    /// [`App::sync_after_engine_mutation`] (mod.rs): both copies omitted
-    /// sibling `window_folds` invalidation and diff-pair realignment. With a
-    /// diff pair active, an edit on either path left `diff_cache` stale,
-    /// eventually panicking in `rope.line(row)` (`diff_mode.rs`) once the
-    /// buffer shrank past a cached row (e.g. `dG` near EOF). Factoring both
-    /// call sites through this one method closes that gap for good.
-    ///
-    /// Deliberately does **not** call `ensure_cursor_in_scrolloff()` the way
-    /// [`App::sync_after_engine_mutation`] does: both `dispatch_insert_key`'s
-    /// primitives and the engine FSM's `step()` (reached via
-    /// `hjkl_vim_tui::handle_key`) already clamp scrolloff internally, so an
-    /// extra call here would be redundant (harmless, but pure noise).
-    /// Likewise `pending_recompute` is set unconditionally rather than
-    /// gated on whether the syntax view actually changed — see the module
-    /// doc on [`App::run`]: keystroke arms must always defer a recompute,
-    /// full stop, rather than special-case the gate mouse-drag bursts use.
+    /// Settle runs deferred: a keystroke arm never pays the tree-sitter
+    /// viewport query inline — the event loop flushes `pending_recompute`
+    /// once per drawn frame. See [`App::settle_deferred`].
     pub(crate) fn dispatch_fallthrough_key(&mut self, key: KeyEvent) {
         self.scroll_anim = None; // any new key cancels a running animation
         let prev_top = self.window_scroll(self.focused_window()).0;
@@ -254,28 +236,7 @@ impl App {
             hjkl_vim_tui::handle_key(self.active_editor_mut(), &key);
         }
 
-        self.sync_viewport_from_editor();
-        if self.active_editor_mut().take_dirty() {
-            self.note_edit();
-        }
-        let buffer_id = self.active().buffer_id;
-        if self.active_editor_mut().take_content_reset() {
-            self.handle_active_content_reset(buffer_id);
-        }
-        let edits = self.active_editor_mut().take_content_edits();
-        if !edits.is_empty() {
-            self.syntax.apply_edits(buffer_id, &edits);
-            self.active_editor_mut()
-                .shift_syntax_spans_for_edits(&edits);
-        }
-        self.lsp_notify_change_active(&edits);
-        self.rebase_sibling_cursors(&edits);
-        self.sync_diff_and_fold_siblings(&edits);
-        // Drain pending fold ops to prevent unbounded growth;
-        // `recompute_and_install` (via `pending_recompute`)
-        // handles the visual refresh.
-        let _ = self.active_editor_mut().take_fold_ops();
-        self.drain_engine_errors();
+        self.settle_deferred();
         {
             let hint = self.active_editor_mut().take_scroll_anim_hint();
             if hint {
@@ -293,7 +254,6 @@ impl App {
                 }
             }
         }
-        self.pending_recompute = true;
     }
 
     /// Handle a terminal bracketed-paste (`Event::Paste`) — the whole pasted
@@ -1190,31 +1150,7 @@ impl App {
                     KeyCode::Char(c) if key.modifiers == KeyModifiers::NONE => {
                         // Phase 6.5: call insert primitive directly.
                         self.active_editor_mut().insert_char(c);
-                        self.sync_viewport_from_editor();
-                        if self.active_editor_mut().take_dirty() {
-                            self.note_edit();
-                        }
-                        let buffer_id = self.active().buffer_id;
-                        if self.active_editor_mut().take_content_reset() {
-                            self.handle_active_content_reset(buffer_id);
-                        }
-                        let edits = self.active_editor_mut().take_content_edits();
-                        if !edits.is_empty() {
-                            self.syntax.apply_edits(buffer_id, &edits);
-                        }
-                        self.lsp_notify_change_active(&edits);
-                        self.rebase_sibling_cursors(&edits);
-                        // Sibling-window fold invalidation + diff-pair
-                        // realignment — see the doc comment on
-                        // `sync_diff_and_fold_siblings` for why this
-                        // completion-popup arm must call it too (it's one of
-                        // the sites that historically drifted from
-                        // `sync_after_engine_mutation`).
-                        self.sync_diff_and_fold_siblings(&edits);
-                        // Defer TS reparse to the end-of-drain flush so a
-                        // burst of insert-mode keys folds into one parse
-                        // instead of paying per-keystroke sync cost.
-                        self.pending_recompute = true;
+                        self.settle_deferred();
 
                         // Update popup prefix.
                         let anchor_col = self.completion.as_ref().map_or(0, |p| p.anchor_col);
@@ -1262,31 +1198,7 @@ impl App {
                     KeyCode::Backspace if key.modifiers == KeyModifiers::NONE => {
                         // Phase 6.5: call insert primitive directly.
                         self.active_editor_mut().insert_backspace();
-                        self.sync_viewport_from_editor();
-                        if self.active_editor_mut().take_dirty() {
-                            self.note_edit();
-                        }
-                        let buffer_id = self.active().buffer_id;
-                        if self.active_editor_mut().take_content_reset() {
-                            self.handle_active_content_reset(buffer_id);
-                        }
-                        let edits = self.active_editor_mut().take_content_edits();
-                        if !edits.is_empty() {
-                            self.syntax.apply_edits(buffer_id, &edits);
-                        }
-                        self.lsp_notify_change_active(&edits);
-                        self.rebase_sibling_cursors(&edits);
-                        // Sibling-window fold invalidation + diff-pair
-                        // realignment — see the doc comment on
-                        // `sync_diff_and_fold_siblings` for why this
-                        // completion-popup arm must call it too (it's one of
-                        // the sites that historically drifted from
-                        // `sync_after_engine_mutation`).
-                        self.sync_diff_and_fold_siblings(&edits);
-                        // Defer TS reparse to the end-of-drain flush so a
-                        // burst of insert-mode keys folds into one parse
-                        // instead of paying per-keystroke sync cost.
-                        self.pending_recompute = true;
+                        self.settle_deferred();
 
                         let anchor_col = self.completion.as_ref().map_or(0, |p| p.anchor_col);
                         let cur_col = self.active_editor().buffer().cursor().col;
@@ -1340,24 +1252,7 @@ impl App {
                 {
                     // Phase 6.5: call insert primitive directly.
                     self.active_editor_mut().insert_char(c);
-                    self.sync_viewport_from_editor();
-                    if self.active_editor_mut().take_dirty() {
-                        self.note_edit();
-                    }
-                    let buffer_id = self.active().buffer_id;
-                    if self.active_editor_mut().take_content_reset() {
-                        self.handle_active_content_reset(buffer_id);
-                    }
-                    let edits = self.active_editor_mut().take_content_edits();
-                    if !edits.is_empty() {
-                        self.syntax.apply_edits(buffer_id, &edits);
-                    }
-                    self.lsp_notify_change_active(&edits);
-                    self.rebase_sibling_cursors(&edits);
-                    // Sibling-window fold invalidation + diff-pair realignment
-                    // — same drift class as the two arms above.
-                    self.sync_diff_and_fold_siblings(&edits);
-                    self.pending_recompute = true;
+                    self.settle_deferred();
                     self.maybe_auto_trigger_completion(c);
                     return KeyOutcome::Continue;
                 }

@@ -736,7 +736,8 @@ impl App {
                         self.syntax.apply_edits(buffer_id, &edits);
                     }
                     self.lsp_notify_change_active(&edits);
-                    self.rebase_sibling_cursors(&edits);
+                    let excluded = Some(self.focused_window());
+                    self.rebase_sibling_cursors(aslot, excluded, &edits);
                     self.recompute_and_install();
                 }
                 if count == 0 {

@@ -480,13 +480,6 @@ impl App {
         redraw
     }
 
-    /// Handle a `take_content_reset` event on the active buffer.
-    pub(crate) fn handle_active_content_reset(&mut self, buffer_id: crate::syntax::BufferId) {
-        self.syntax.reset(buffer_id);
-        let active_idx = self.focused_slot_idx();
-        self.install_syntax_spans_for_slot(active_idx, &[]);
-    }
-
     /// Run `render_viewport` for the active buffer and install the result.
     /// Returns empty spans when no grammar is attached or grammar is loading.
     pub(crate) fn recompute_and_install(&mut self) {

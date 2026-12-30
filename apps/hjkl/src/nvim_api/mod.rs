@@ -968,14 +968,10 @@ fn dispatch(
                     None => return err(stdout, msgid, "invalid buffer id"),
                 }
             }
-            // Drain the content-reset queue `set_content` just filled and feed
-            // it through the same syntax + LSP + dirty pipeline the keystroke
-            // and ex-command paths use — `settle()` alone never drains it
-            // (audit R2, fix 1). Look up the slot fresh: it's correct for both
-            // the fast (current-buffer) and non-current branches above.
-            if let Some(idx) = app.nvim_slot_index_for_buffer(buf_id) {
-                app.sync_after_direct_content_mutation(idx);
-            }
+            // Settle drains `set_content`'s content-reset queue into the syntax
+            // layer, tells the LSP and clears the dirty flag — the same
+            // per-slot pipeline every other edit path uses (audit R2, fix 1).
+            app.settle();
             settle(app);
             ok(stdout, msgid, Value::Nil)
         }
@@ -1596,7 +1592,7 @@ fn dispatch(
             }
             let content = result.join("\n");
             app.active_editor_mut().set_content(&content);
-            settle(app);
+            app.settle();
             ok(stdout, msgid, Value::Nil)
         }
 
@@ -1795,12 +1791,9 @@ fn dispatch(
                     None => return err(stdout, msgid, "invalid buffer id"),
                 }
             }
-            // See the matching comment in nvim_buf_set_lines: `settle()` alone
-            // never drains the content-reset/edit queue `set_content` just
-            // filled (audit R2, fix 1).
-            if let Some(idx) = app.nvim_slot_index_for_buffer(buf_id) {
-                app.sync_after_direct_content_mutation(idx);
-            }
+            // See the matching comment in nvim_buf_set_lines: settle drains the
+            // content-reset queue `set_content` just filled.
+            app.settle();
             settle(app);
             ok(stdout, msgid, Value::Nil)
         }

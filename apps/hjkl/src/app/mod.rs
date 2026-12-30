@@ -74,6 +74,7 @@ mod picker_glue;
 mod prompt;
 pub mod quickfix;
 mod recovery_queue;
+mod settle;
 mod slot_removal;
 mod swap_owner;
 mod syntax_glue;
@@ -418,10 +419,10 @@ pub struct App {
     /// change skips the terminal redraw entirely, then clears the flag.
     pub(crate) needs_draw: bool,
     /// `(buffer_id, viewport top_row, viewport height, content dirty_gen)` at
-    /// the last syntax recompute driven by `sync_after_engine_mutation`. Lets
-    /// that hot path skip the tree-sitter viewport query on a pure cursor move
-    /// (e.g. a mouse selection drag), which changes none of these — re-querying
-    /// dominated the profile during mouse drags. `None` forces a recompute.
+    /// the last syntax recompute driven by [`App::settle`]. Lets that hot path
+    /// skip the tree-sitter viewport query on a pure cursor move (e.g. a mouse
+    /// selection drag), which changes none of these — re-querying dominated the
+    /// profile during mouse drags. `None` forces a recompute.
     pub(crate) last_synced_syntax_view: Option<(hjkl_lsp::BufferId, usize, u16, u64)>,
     /// User config (bundled defaults + optional XDG overrides). Tests
     /// receive `Config::default()` (the bundled values); main wires the
@@ -1583,33 +1584,29 @@ impl App {
         }
     }
 
-    /// Rebase the cursor + scroll of every *sibling* window (one showing the
-    /// same buffer as the focused window) against `edits` produced by the
-    /// focused window's editor (#151 Phase E — multi-window same-buffer cursor
-    /// rebase). Each `ContentEdit` replaces document rows `[start, old_end]`
-    /// with `[start, new_end]`: a sibling position below the change shifts by the
+    /// Rebase the cursor + scroll of every *sibling* window (one showing
+    /// `slot_idx`, other than `excluded`) against `edits` produced by an edit
+    /// of that slot (#151 Phase E — multi-window same-buffer cursor rebase).
+    /// Each `ContentEdit` replaces document rows `[start, old_end]` with
+    /// `[start, new_end]`: a sibling position below the change shifts by the
     /// net row delta, one inside the change clamps to the new end, one above is
     /// untouched. Row-level only (the impactful case); the focused window's own
     /// cursor is owned by the engine and not touched here.
-    pub(crate) fn rebase_sibling_cursors(&mut self, edits: &[hjkl_engine::types::ContentEdit]) {
+    pub(crate) fn rebase_sibling_cursors(
+        &mut self,
+        slot_idx: usize,
+        excluded: Option<window::WindowId>,
+        edits: &[hjkl_engine::types::ContentEdit],
+    ) {
         if edits.is_empty() {
             return;
         }
-        let fw = self.focused_window();
-        let Some(slot) = self
-            .windows
-            .get(fw)
-            .and_then(|w| w.as_ref())
-            .map(|w| w.slot)
-        else {
-            return;
-        };
         let siblings: Vec<window::WindowId> = self
             .windows
             .iter()
             .enumerate()
             .filter_map(|(id, w)| w.as_ref().map(|w| (id, w.slot)))
-            .filter(|&(id, s)| s == slot && id != fw)
+            .filter(|&(id, s)| s == slot_idx && Some(id) != excluded)
             .map(|(id, _)| id)
             .collect();
         for sid in siblings {
@@ -1942,31 +1939,30 @@ impl App {
         Some(cells)
     }
 
-    /// Refresh window cursor cache, drain dirty flag + content edits, notify
-    /// LSP, recompute syntax — call this after any code path that mutated
-    /// engine state via `apply_motion` / `handle_key` / replay / etc.
-    ///
-    /// Bug class memo: any keymap-Match arm that triggers cursor motion via
-    /// `apply_motion` must call this before `continue` — otherwise the window
-    /// cursor cache goes stale and the render shows the cursor at its old
-    /// position. This helper consolidates the three previously duplicated
-    /// ~15-line sync blocks in `event_loop.rs` into a single call site.
-    /// Show every message the engine queued via `Editor::push_error` since
-    /// the last drain.
+    /// Show every message the engine queued via `Editor::push_error` since the
+    /// last drain.
     ///
     /// Engine and discipline crates cannot reach `HollerBus` — `hjkl-vim` does
     /// not depend on `hjkl-holler`, and the `Host` trait's `emit_intent` hook
-    /// carries `()` in every implementor — so they queue messages on the
-    /// editor and this drains them. Both post-mutation sync paths call it, so
-    /// a message raised on either one is shown exactly once.
+    /// carries `()` in every implementor — so they queue messages on their
+    /// editor and this drains them from every window editor, so a message
+    /// raised on any window's editor is shown exactly once.
     pub(crate) fn drain_engine_errors(&mut self) {
-        for message in self.active_editor_mut().take_errors() {
-            self.bus.error(message);
+        let mut win_ids: Vec<window::WindowId> = self.window_editors.keys().copied().collect();
+        win_ids.sort_unstable();
+        for wid in win_ids {
+            if let Some(ed) = self.window_editors.get_mut(&wid) {
+                for message in ed.take_errors() {
+                    self.bus.error(message);
+                }
+            }
         }
     }
 
+    /// Compatibility wrapper around [`Self::settle`] — the one cleanup after
+    /// an edit.
     pub(crate) fn sync_after_engine_mutation(&mut self) {
-        self.sync_after_engine_mutation_inner(false);
+        self.settle();
     }
 
     /// `'fixendofline'` in force for slot `idx`.
@@ -1984,160 +1980,26 @@ impl App {
         self.is_dirty(self.focused_slot_idx())
     }
 
-    /// After an edit in the focused window: `[New File]` ends with the first
-    /// change.
-    pub(crate) fn note_edit(&mut self) {
-        let slot = self.focused_slot_idx();
-        if self.is_dirty(slot) {
-            self.slots[slot].is_new_file = false;
-        }
-    }
-
-    /// Like [`sync_after_engine_mutation`] but defers the syntax recompute to
-    /// the event loop's `pending_recompute` flush (one query per drawn frame)
-    /// instead of running it synchronously. Used by the mouse handlers: a fast
-    /// drag emits a burst of events drained in a single loop iteration, so a
-    /// synchronous recompute per event would run the tree-sitter viewport query
-    /// many times for one frame (the mouse-drag lag). Deferring collapses the
-    /// whole burst into one recompute before the next draw.
+    /// Compatibility wrapper around [`Self::settle_deferred`], which defers
+    /// the syntax recompute to the event loop's `pending_recompute` flush (one
+    /// query per drawn frame).
     pub(crate) fn sync_after_engine_mutation_deferred(&mut self) {
-        self.sync_after_engine_mutation_inner(true);
+        self.settle_deferred();
     }
 
-    fn sync_after_engine_mutation_inner(&mut self, defer_recompute: bool) {
-        // Keymap-dispatched motions go through `apply_motion_kind` which
-        // calls `execute_motion` but does NOT invoke `ensure_cursor_in_scrolloff`
-        // (the engine FSM `step()` path does it explicitly). Without this call
-        // the engine cursor advances off-screen and the viewport top_row
-        // never updates — the user sees the cursor disappear. Mirror the FSM
-        // behaviour from the app side so the keymap path stays viewport-coherent.
-        // Idempotent for non-motion mutations (already-in-bounds = no-op).
-        self.active_editor_mut().ensure_cursor_in_scrolloff();
-        // Propagate any mode change (e.g. i/I/a/A/o/O enter-insert actions
-        // dispatched through the app keymap) to the host cursor-shape so the
-        // render loop picks it up on the next frame. Idempotent when mode
-        // did not change.
-        self.active_editor_mut().emit_cursor_shape_if_changed();
-        self.sync_viewport_from_editor();
-        if self.active_editor_mut().take_dirty() {
-            self.note_edit();
-        }
-        let buffer_id = self.active().buffer_id;
-        let content_reset = self.active_editor_mut().take_content_reset();
-        if content_reset {
-            self.handle_active_content_reset(buffer_id);
-        }
-        let edits = self.active_editor_mut().take_content_edits();
-        if !edits.is_empty() {
-            self.syntax.apply_edits(buffer_id, &edits);
-            self.active_editor_mut()
-                .shift_syntax_spans_for_edits(&edits);
-        }
-        self.lsp_notify_change_active(&edits);
-        // Sibling-window fold invalidation + diff-pair realignment. Factored
-        // into a shared method (see its doc comment) so the event-loop
-        // fall-through key-dispatch paths, which build their own `edits` via
-        // the same `take_content_edits()` primitive but historically did NOT
-        // call this function, can share the exact same logic instead of
-        // drifting out of sync with it.
-        self.sync_diff_and_fold_siblings(&edits);
-        // Rebase sibling windows' cursor + scroll against this edit (#151 Phase
-        // E) so a window showing the same buffer keeps pointing at the same
-        // logical line when another window inserts/deletes lines above it.
-        self.rebase_sibling_cursors(&edits);
-        // Drain pending fold ops so the vec doesn't grow unboundedly.
-        // `recompute_and_install` handles the visual refresh; the ops are
-        // queued for host observation but this app has no other consumer.
-        let had_fold_ops = !self.active_editor_mut().take_fold_ops().is_empty();
-        self.drain_engine_errors();
-
-        // Only re-run the tree-sitter viewport query when something that
-        // affects syntax spans actually changed: buffer content (dirty_gen
-        // bumps on every edit path), a content reset, a fold toggle, or a
-        // viewport scroll/resize/buffer-switch. A pure cursor move — notably a
-        // mouse selection drag, which fires many events per second — leaves all
-        // of these identical, so recomputing would be wasted work (it dominated
-        // the mouse-drag profile at ~88% inclusive). Selection, search, and
-        // matchparen highlights are render-time overlays and refresh each frame
-        // regardless of this gate. Direct callers of `recompute_and_install`
-        // (settings/theme/`:syntax`) are unaffected — they still recompute
-        // unconditionally.
-        let view_now = {
-            let vp = self.active_editor().host().viewport();
-            let dg = self.active_editor().buffer().dirty_gen();
-            (buffer_id, vp.top_row, vp.height, dg)
-        };
-        if content_reset || had_fold_ops || self.last_synced_syntax_view != Some(view_now) {
-            self.last_synced_syntax_view = Some(view_now);
-            if defer_recompute {
-                // Flushed once at the top of the event loop before drawing.
-                self.pending_recompute = true;
-            } else {
-                self.recompute_and_install();
-            }
-        }
-    }
-
-    /// Drain the content-reset/edit queue produced by a direct
-    /// `Editor::set_content()` mutation — used by the nvim-api
-    /// `nvim_buf_set_lines` / `nvim_buf_set_text` handlers — and feed it
-    /// through the same syntax + LSP pipeline the keystroke
-    /// (`sync_after_engine_mutation`) and ex-command paths use.
+    /// Invalidate sibling windows' folds across `edits` produced by an edit of
+    /// `slot_idx`.
     ///
-    /// `set_content()` followed by the nvim-api `settle()` helper alone only
-    /// reconciles window editors and flushes a pending recompute; neither
-    /// drains `take_content_edits`/`take_content_reset`. Without this, a
-    /// buffer mutated via `nvim_buf_set_lines`/`nvim_buf_set_text` gets no
-    /// `textDocument/didChange`, keeps a stale tree-sitter tree (the parser
-    /// never sees the edit), and keeps its `[New File]` mark (audit R2,
-    /// fix 1).
-    ///
-    /// `slot_idx` need not be the focused slot: `nvim_buf_set_lines` /
-    /// `nvim_buf_set_text` can target any open buffer by handle, so this
-    /// mirrors `apply_workspace_edit`'s per-slot drain (audit R2, fix 3)
-    /// rather than assuming the active editor.
-    pub(crate) fn sync_after_direct_content_mutation(&mut self, slot_idx: usize) {
-        let Some(buffer_id) = self.slots.get(slot_idx).map(|s| s.buffer_id) else {
-            return;
-        };
-        if self.slots[slot_idx].take_content_reset() {
-            self.syntax.reset(buffer_id);
-            self.install_syntax_spans_for_slot(slot_idx, &[]);
-        }
-        let edits = self.slots[slot_idx].take_content_edits();
-        if !edits.is_empty() {
-            self.syntax.apply_edits(buffer_id, &edits);
-            self.shift_syntax_spans_for_slot(slot_idx, &edits);
-        }
-        self.lsp_notify_change_for_slot(slot_idx, &edits);
-        if self.slots[slot_idx].take_dirty() && self.is_dirty(slot_idx) {
-            self.slots[slot_idx].is_new_file = false;
-        }
-        self.pending_recompute = true;
-    }
-
-    /// Invalidate sibling windows' folds across `edits`, and refresh the
-    /// diff-pair alignment cache / scroll-bind if a diff pair is active.
-    ///
-    /// Factored out of [`sync_after_engine_mutation_inner`] so every
-    /// edit-producing call site can share it. History: `event_loop.rs`'s
-    /// inline post-dispatch sync blocks (the primary key-read arm, the
-    /// same-tick drain-loop mirror, and the completion-popup insert-char /
-    /// backspace / auto-trigger arms) each hand-duplicated pieces of
-    /// [`sync_after_engine_mutation_inner`] instead of calling it, and this
-    /// piece — sibling `window_folds` invalidation plus diff realignment —
-    /// was dropped from every copy. With a diff pair active, an edit on any
-    /// of those paths left `diff_cache` stale: the next frame's
-    /// `diff_line_classes` (`diff_mode.rs`) indexes a row that no longer
-    /// exists once the buffer shrank past it (e.g. `dG` near EOF), and
-    /// `rope.line(row)` panics. `refresh_diff_alignment` and
-    /// `sync_diff_scroll` are gen-keyed / pair-gated, so calling them
-    /// unconditionally here is a cheap no-op when no diff pair is active or
-    /// nothing relevant changed.
-    ///
-    /// [`sync_after_engine_mutation_inner`]: Self::sync_after_engine_mutation_inner
-    pub(crate) fn sync_diff_and_fold_siblings(
+    /// History: `event_loop.rs`'s inline post-dispatch sync blocks each
+    /// hand-duplicated pieces of [`App::settle`] instead of calling it, and
+    /// this piece — sibling `window_folds` invalidation — was dropped from
+    /// every copy. Without it, a sibling split's fold snapshot kept stale rows
+    /// after an edit. The diff-pair refresh that used to live here is done once
+    /// per settle (a no-op when no slot changed).
+    pub(crate) fn shift_sibling_folds(
         &mut self,
+        slot_idx: usize,
+        excluded: Option<window::WindowId>,
         edits: &[hjkl_engine::types::ContentEdit],
     ) {
         // Window-level folds: an edit updates any fold in OTHER windows
@@ -2152,56 +2014,41 @@ impl App {
         // focused window. Without this, a sibling split's fold snapshot
         // would keep the stale-row bug fix 1 just closed, just for
         // unfocused windows.
-        if !edits.is_empty() {
-            let fw = self.focused_window();
-            let slot = self
-                .windows
-                .get(fw)
-                .and_then(|w| w.as_ref())
-                .map(|w| w.slot);
-            if let Some(slot) = slot {
-                let siblings: Vec<usize> = self
-                    .windows
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(id, w)| w.as_ref().map(|w| (id, w.slot)))
-                    .filter(|&(id, s)| s == slot && id != fw)
-                    .map(|(id, _)| id)
-                    .collect();
-                for sid in siblings {
-                    if let Some(folds) = self.window_folds.get_mut(&sid) {
-                        for e in edits {
-                            let edit_start = e.start_position.0 as usize;
-                            let old_end_row = e.old_end_position.0 as usize;
-                            let new_end_row = e.new_end_position.0 as usize;
-                            let delta = new_end_row as isize - old_end_row as isize;
-                            if delta == 0 {
-                                let lo = edit_start;
-                                let hi = old_end_row.max(new_end_row);
-                                hjkl_buffer::invalidate_folds(folds, lo, hi);
-                            } else {
-                                let drop_end = old_end_row.max(edit_start);
-                                let shift_threshold = drop_end.max(edit_start + 1);
-                                hjkl_buffer::shift_folds_after_edit(
-                                    folds,
-                                    edit_start,
-                                    drop_end,
-                                    shift_threshold,
-                                    delta,
-                                );
-                            }
-                        }
+        if edits.is_empty() {
+            return;
+        }
+        let siblings: Vec<usize> = self
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(id, w)| w.as_ref().map(|w| (id, w.slot)))
+            .filter(|&(id, s)| s == slot_idx && Some(id) != excluded)
+            .map(|(id, _)| id)
+            .collect();
+        for sid in siblings {
+            if let Some(folds) = self.window_folds.get_mut(&sid) {
+                for e in edits {
+                    let edit_start = e.start_position.0 as usize;
+                    let old_end_row = e.old_end_position.0 as usize;
+                    let new_end_row = e.new_end_position.0 as usize;
+                    let delta = new_end_row as isize - old_end_row as isize;
+                    if delta == 0 {
+                        let lo = edit_start;
+                        let hi = old_end_row.max(new_end_row);
+                        hjkl_buffer::invalidate_folds(folds, lo, hi);
+                    } else {
+                        let drop_end = old_end_row.max(edit_start);
+                        let shift_threshold = drop_end.max(edit_start + 1);
+                        hjkl_buffer::shift_folds_after_edit(
+                            folds,
+                            edit_start,
+                            drop_end,
+                            shift_threshold,
+                            delta,
+                        );
                     }
                 }
             }
-        }
-        // Keep the diff alignment current when a diff-mode buffer is edited.
-        // Gen-keyed: a no-op unless the participating windows or buffer content
-        // actually changed.
-        if !self.diff_windows.is_empty() {
-            self.refresh_diff_alignment();
-            // Scroll-bind the partner window to the focused one.
-            self.sync_diff_scroll();
         }
     }
 
@@ -2379,7 +2226,7 @@ impl App {
                     // buffer state onto the undo stack first — the user can
                     // press `u` to revert the formatter's changes as a single
                     // undo step. pending_content_reset is set inside, which
-                    // sync_after_engine_mutation picks up for the syntax layer.
+                    // settle picks up for the syntax layer.
                     self.set_content_undoable_for_slot(slot_idx, &content);
 
                     // Note: the indent flash was armed at submit time in

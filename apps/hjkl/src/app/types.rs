@@ -475,6 +475,14 @@ pub struct BufferSlot {
     /// `dirty_gen` of the buffer the last time we sent `textDocument/didChange`
     /// to the LSP. `None` = never sent.
     pub(crate) last_lsp_dirty_gen: Option<u64>,
+    /// Buffer `dirty_gen` at the last [`App::settle`](super::App::settle).
+    /// Settle asks each slot what changed since this generation, so it needs
+    /// no flag from the handler that made the edit.
+    pub(crate) settled_gen: u64,
+    /// Buffer `fold_gen` at the last settle. `fold_gen` bumps only on a fold
+    /// mutation, so comparing it tells a fold-only `dirty_gen` bump (no LSP
+    /// notification) from an unreported content edit (do notify).
+    pub(crate) settled_fold_gen: u64,
     /// Git diff signs (`+` / `~` / `_`) against HEAD. Recomputed
     /// whenever the buffer's `dirty_gen` advances so unsaved edits
     /// show in the gutter live. Filtered to the viewport per-frame
@@ -566,6 +574,8 @@ impl BufferSlot {
     pub(super) fn new(buffer_id: BufferId, view: View, settings: Settings) -> Self {
         // A new slot starts unmodified, whatever content it was handed.
         let text = view.rope();
+        let settled_gen = view.dirty_gen();
+        let settled_fold_gen = view.fold_gen();
         Self {
             buffer_id,
             kind: BufKind::Normal,
@@ -580,6 +590,8 @@ impl BufferSlot {
             diag_signs_lsp: Vec::new(),
             lsp_diags: Vec::new(),
             last_lsp_dirty_gen: None,
+            settled_gen,
+            settled_fold_gen,
             git_signs: Vec::new(),
             last_git_dirty_gen: None,
             last_git_refresh_at: Instant::now(),
@@ -844,6 +856,8 @@ mod tests {
         assert!(slot.diag_signs_lsp.is_empty());
         assert!(slot.lsp_diags.is_empty());
         assert_eq!(slot.last_lsp_dirty_gen, None);
+        assert_eq!(slot.settled_gen, View::new().dirty_gen());
+        assert_eq!(slot.settled_fold_gen, View::new().fold_gen());
         assert!(slot.git_signs.is_empty());
         assert_eq!(slot.last_git_dirty_gen, None);
         assert!(slot.last_git_refresh_at >= before && slot.last_git_refresh_at <= after);

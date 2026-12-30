@@ -291,7 +291,7 @@ fn recovery_y_resets_syntax_spans() {
     // Repro for the syntax-highlight-breaks-after-recovery bug: the recovery
     // accept path must signal a content reset (like a normal file open) so the
     // syntax layer drops its stale tree + spans. We assert this via the proxy
-    // that `handle_active_content_reset` clears `styled_spans` to empty — which
+    // that settle's content-reset branch clears `styled_spans` to empty — which
     // only happens when the content-install flags `pending_content_reset`.
     let td = tempfile::tempdir().unwrap();
     let file_path = td.path().join("recover_syntax.txt");
