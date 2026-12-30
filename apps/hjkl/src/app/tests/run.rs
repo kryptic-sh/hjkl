@@ -333,6 +333,24 @@ fn only_a_typed_origin_records_history() {
     }
 }
 
+/// Only a typed origin may show a prompt; an origin that cannot answer one
+/// refuses instead of opening it.
+#[test]
+fn only_a_typed_origin_can_prompt() {
+    assert!(Origin::Typed.can_prompt());
+    for origin in [
+        Origin::Mapping,
+        Origin::Script,
+        Origin::Internal,
+        Origin::Rpc,
+    ] {
+        assert!(
+            !origin.can_prompt(),
+            "{origin:?} must not be able to show a prompt"
+        );
+    }
+}
+
 /// An action run carries its origin for the prompt policy, but an action
 /// records no history whatever origin it arrives with. (The prompt policy
 /// itself is a later slice; this pins the no-history half.)

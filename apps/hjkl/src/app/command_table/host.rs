@@ -104,9 +104,9 @@ const fn spec_rules(
 
 /// Apply a host command's [`ExEffect`] the way the old host-registry step in
 /// `dispatch_ex_fallthrough` did: sync the viewport, then handle the effect.
-fn done(app: &mut App, effect: ExEffect) -> Handled {
+fn done(app: &mut App, effect: ExEffect, origin: Origin) -> Handled {
     app.sync_viewport_from_editor();
-    app.handle_ex_effect(effect);
+    app.handle_ex_effect(effect, origin);
     Handled::Done
 }
 
@@ -114,58 +114,53 @@ fn done(app: &mut App, effect: ExEffect) -> Handled {
 fn tabnext(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.do_tabnext();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:split` / `:sp` — open a horizontal split (optional file arg).
-fn split(
-    app: &mut App,
-    line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
+fn split(app: &mut App, line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     let (_word, args) = split_word(line);
     app.do_split(args.trim());
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:vsplit` / `:vsp` — open a vertical split (optional file arg).
 fn vsplit(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
     app.do_vsplit(args.trim());
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:close` / `:clo` — close the focused window.
 fn close(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.close_focused_window();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tabnew` / `:tabedit` / `:tabe` — open a new tab (optional file arg).
 fn tabnew(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
     app.do_tabnew(args.trim());
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tabprevious` / `:tabp` / `:tabN` / `:tabNext` — cycle to the previous tab,
@@ -175,56 +170,51 @@ fn tabnew(
 fn tabprevious(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.do_tabprev();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tabclose` / `:tabc` — close the current tab.
 fn tabclose(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.do_tabclose();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tabmove` — reorder the current tab (optional N/+N/-N arg).
 fn tabmove(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
     app.do_tabmove(args.trim());
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:only` / `:on` — close all windows except the focused one.
-fn only(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
+fn only(app: &mut App, _line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     app.only_focused_window();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:bnext` / `:bn` — advance to the next buffer slot, wrapping.
 fn bnext(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.buffer_next();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:bprevious` / `:bp` / `:bNext` — retreat to the previous buffer slot,
@@ -232,84 +222,88 @@ fn bnext(
 fn bprevious(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.buffer_prev();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:bfirst` / `:bf` — jump to the first buffer slot (index 0).
 fn bfirst(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.switch_to(0);
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:blast` / `:bl` — jump to the last buffer slot.
 fn blast(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let last = app.slots.len().saturating_sub(1);
     app.switch_to(last);
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:buffers` / `:ls` / `:files` — display the buffer list in the status area.
 fn buffers(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let info = app.list_buffers();
-    done(app, ExEffect::Info(info))
+    done(app, ExEffect::Info(info), origin)
 }
 
 /// `:clipboard` — display the clipboard backend capabilities.
 fn clipboard(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let info = app.clipboard_status();
-    done(app, ExEffect::Info(info))
+    done(app, ExEffect::Info(info), origin)
 }
 
 /// `:picker` — open the fuzzy file picker.
 fn picker(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.open_picker();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:rg [pattern]` — open the ripgrep content-search picker.
-fn rg(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
+fn rg(app: &mut App, line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     let (_word, args) = split_word(line);
     let args = args.trim();
     let pattern = if args.is_empty() { None } else { Some(args) };
     app.open_grep_picker(pattern);
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:b [num|name]` — switch to a buffer by 1-based index or filename fragment.
-fn b(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
+fn b(app: &mut App, line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     let (_word, args) = split_word(line);
     let arg = args.trim();
     if arg.is_empty() {
-        return done(app, ExEffect::Error("E94: No matching buffer".into()));
+        return done(
+            app,
+            ExEffect::Error("E94: No matching buffer".into()),
+            origin,
+        );
     }
     if arg.chars().all(|c| c.is_ascii_digit()) {
         let n: usize = arg.parse().unwrap_or(0);
@@ -324,6 +318,7 @@ fn b(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRan
             return done(
                 app,
                 ExEffect::Error(format!("E86: Buffer {n} does not exist")),
+                origin,
             );
         }
         app.switch_to(n - 1);
@@ -348,6 +343,7 @@ fn b(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRan
                 return done(
                     app,
                     ExEffect::Error(format!("E94: No matching buffer for {arg}")),
+                    origin,
                 );
             }
             1 => {
@@ -357,33 +353,34 @@ fn b(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRan
                 return done(
                     app,
                     ExEffect::Error(format!("E93: More than one match for {arg}")),
+                    origin,
                 );
             }
         }
     }
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:bpicker` — open the buffer picker.
 fn bpicker(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.open_buffer_picker();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:checktime` — reload buffers that changed on disk.
 fn checktime(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.checktime_all();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:DiffOrig` — read-only split with the unified diff of the buffer vs disk
@@ -391,106 +388,96 @@ fn checktime(
 fn diff_orig(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.diff_orig();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:diffthis` — mark the focused window for diff mode (#208 Phase 2).
 fn diffthis(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.diff_this();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:diffsplit {file}` — open `{file}` in a vertical split and diff it (#208).
 fn diffsplit(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
     app.diff_split(args.trim());
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:diffoff` — remove the focused window from diff mode (#208 Phase 2).
 fn diffoff(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.diff_off();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:vnew` — open a vertical split with a fresh empty unnamed buffer.
-fn vnew(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
+fn vnew(app: &mut App, _line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     app.do_vnew();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:new` — open a horizontal split with a fresh empty unnamed buffer.
-fn new(app: &mut App, _line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
+fn new(app: &mut App, _line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     app.do_new();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tabfirst` / `:tabrewind` / `:tabr` — jump to the first tab.
 fn tabfirst(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.do_tabfirst();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tablast` — jump to the last tab.
 fn tablast(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.do_tablast();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tabonly` / `:tabo` — close all tabs except the current one.
 fn tabonly(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.do_tabonly();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:tabs` — show an info popup listing all tabs.
-fn tabs(
-    app: &mut App,
-    _line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
+fn tabs(app: &mut App, _line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     app.do_tabs();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// Parse a resize argument string (`"+N"`, `"-N"`, or `"N"`) into an i32 delta.
@@ -512,15 +499,19 @@ fn parse_resize_arg(arg: &str) -> Option<i32> {
 fn resize(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
     if let Some(delta) = parse_resize_arg(args.trim()) {
         app.resize_height(delta);
-        done(app, ExEffect::Ok)
+        done(app, ExEffect::Ok, origin)
     } else {
-        done(app, ExEffect::Error("E: invalid resize argument".into()))
+        done(
+            app,
+            ExEffect::Error("E: invalid resize argument".into()),
+            origin,
+        )
     }
 }
 
@@ -531,7 +522,7 @@ fn resize(
 fn vertical(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
@@ -545,9 +536,13 @@ fn vertical(
     };
     if let Some(delta) = parse_resize_arg(rest) {
         app.resize_width(delta);
-        done(app, ExEffect::Ok)
+        done(app, ExEffect::Ok, origin)
     } else {
-        done(app, ExEffect::Error("E: invalid resize argument".into()))
+        done(
+            app,
+            ExEffect::Error("E: invalid resize argument".into()),
+            origin,
+        )
     }
 }
 
@@ -555,17 +550,21 @@ fn vertical(
 fn rename(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
     let new_name = args.trim().to_string();
     if new_name.is_empty() {
         // TODO: open prompt-based rename UI (Phase 6).
-        done(app, ExEffect::Error("E: usage: :Rename <newname>".into()))
+        done(
+            app,
+            ExEffect::Error("E: usage: :Rename <newname>".into()),
+            origin,
+        )
     } else {
         app.lsp_rename(new_name);
-        done(app, ExEffect::Ok)
+        done(app, ExEffect::Ok, origin)
     }
 }
 
@@ -573,45 +572,45 @@ fn rename(
 fn lsp_format(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     // TODO: range formatting when invoked from visual mode (Phase 6).
     app.lsp_format();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:GitDiff` — preview the git hunk under the cursor in an info popup (#115).
 fn git_diff(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.git_show_hunk_diff();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:GitStage` — stage the git hunk under the cursor into the index (#115).
 fn git_stage(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.git_stage_hunk_at_cursor();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:GitRevert` — discard the git hunk under the cursor, restoring HEAD (#115).
 fn git_revert(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.git_revert_hunk_at_cursor();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:GitUnstage` — unstage the staged git hunk under the cursor from the index
@@ -619,11 +618,11 @@ fn git_revert(
 fn git_unstage(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.git_unstage_hunk_at_cursor();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:GitBlame` — toggle the left-side git blame column for the active buffer
@@ -631,33 +630,33 @@ fn git_unstage(
 fn git_blame(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.toggle_blame_column();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:LspCodeAction` / `:CodeAction` — LSP code actions.
 fn lsp_code_action(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.lsp_code_actions();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:LspInfo` — display LSP server status.
 fn lsp_info(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     app.show_lsp_info();
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// `:Anvil [install|uninstall|update] [name]` — plugin manager.
@@ -674,38 +673,34 @@ fn lsp_info(
 /// (`Needs::refuse` / `SHELL_COMMANDS_DISABLED`) — same policy; `:!`,
 /// `:grep`/`:lgrep` and `:make`/`:lmake` print this same `E: ` message (the
 /// app-table `ShellRule::ShellOut` entries print `SHELL_OUT_DISABLED`).
-fn anvil(
-    app: &mut App,
-    line: &str,
-    _origin: Origin,
-    _range: Option<hjkl_ex::LineRange>,
-) -> Handled {
+fn anvil(app: &mut App, line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     let (_word, args) = split_word(line);
     let parts: Vec<&str> = args.split_whitespace().collect();
     match parts.as_slice() {
         [] => {
             app.open_anvil_picker();
-            done(app, ExEffect::Ok)
+            done(app, ExEffect::Ok, origin)
         }
         ["install", name] => {
             app.anvil_install(name);
-            done(app, ExEffect::Ok)
+            done(app, ExEffect::Ok, origin)
         }
         ["uninstall", name] => {
             app.anvil_uninstall(name);
-            done(app, ExEffect::Ok)
+            done(app, ExEffect::Ok, origin)
         }
         ["update"] => {
             app.anvil_update_all();
-            done(app, ExEffect::Ok)
+            done(app, ExEffect::Ok, origin)
         }
         ["update", name] => {
             app.anvil_update(name);
-            done(app, ExEffect::Ok)
+            done(app, ExEffect::Ok, origin)
         }
         _ => done(
             app,
             ExEffect::Error("usage: :Anvil [install|uninstall|update] [name]".into()),
+            origin,
         ),
     }
 }
@@ -716,7 +711,7 @@ fn anvil(
 fn notifications(
     app: &mut App,
     _line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     use std::time::SystemTime;
@@ -753,7 +748,7 @@ fn notifications(
     } else {
         entries.join("\n")
     };
-    done(app, ExEffect::Info(content))
+    done(app, ExEffect::Info(content), origin)
 }
 
 /// `:syntax [on|off|enable|disable|...]` — toggle bonsai syntax highlighting.
@@ -766,27 +761,27 @@ fn notifications(
 fn syntax(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
     let arg = args.trim();
     if arg.is_empty() {
         let state = if app.syntax_enabled { "ON" } else { "OFF" };
-        return done(app, ExEffect::Info(format!("syntax: {state}")));
+        return done(app, ExEffect::Info(format!("syntax: {state}")), origin);
     }
     match arg.to_ascii_lowercase().as_str() {
         "on" | "enable" => {
             app.set_syntax_enabled(true);
-            done(app, ExEffect::Ok)
+            done(app, ExEffect::Ok, origin)
         }
         "off" | "disable" => {
             app.set_syntax_enabled(false);
-            done(app, ExEffect::Ok)
+            done(app, ExEffect::Ok, origin)
         }
         // Vim-permissive: accept other subcommands (`sync`, `clear`,
         // `reset`, language names, …) as no-ops rather than errors.
-        _ => done(app, ExEffect::Ok),
+        _ => done(app, ExEffect::Ok, origin),
     }
 }
 
@@ -798,7 +793,7 @@ fn syntax(
 fn colorscheme(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     let (_word, args) = split_word(line);
@@ -819,7 +814,7 @@ fn colorscheme(
             ));
         }
     }
-    done(app, ExEffect::Ok)
+    done(app, ExEffect::Ok, origin)
 }
 
 /// The host command table, in the old registry's registration order.

@@ -217,6 +217,12 @@ fn ex_error_text(msg: &str) -> String {
     }
 }
 
+/// The refusal for a `:s///c` whose origin cannot show a prompt
+/// ([`Origin::can_prompt`]): an unanswerable prompt would hang the session, so
+/// the command reports this and leaves the buffer unchanged.
+const SUBSTITUTE_CONFIRM_NEEDS_PROMPT: &str =
+    ":s///c needs a prompt, which this caller cannot show";
+
 /// The `%` expansion rule for a command `word`: the app table's rule when the
 /// table owns the word, else `hjkl_ex::expand_rule` on the canonical `hjkl-ex`
 /// name (a special form or unknown word goes to `expand_rule` raw).
@@ -394,14 +400,14 @@ impl App {
             }
         }
 
-        self.dispatch_ex_fallthrough(raw);
+        self.dispatch_ex_fallthrough(raw, origin);
     }
 
     /// The rest of ex dispatch for commands the app table does not claim:
     /// `hjkl-ex`, then [`Self::handle_ex_effect`]. A table handler's
     /// [`command_table::Handled::FallThrough`] path (and the `:set` residual
     /// line after host-token interception) lands here too.
-    pub(super) fn dispatch_ex_fallthrough(&mut self, cmd: &str) {
+    pub(super) fn dispatch_ex_fallthrough(&mut self, cmd: &str, origin: Origin) {
         // Remember the `:set` body so a successful apply can be written back
         // to the user's config file below. Captured before dispatch because
         // `cmd` borrows a buffer that the dispatch consumes.
@@ -460,7 +466,7 @@ impl App {
                 self.apply_live_filetype_set();
             }
         }
-        self.handle_ex_effect(effect);
+        self.handle_ex_effect(effect, origin);
     }
 
     /// True when a `:set` body names the `filetype` / `ft` option. The query
@@ -512,8 +518,9 @@ impl App {
     ///
     /// Extracted from `dispatch_ex` so every table/default handler and the
     /// editor-registry path can share identical effect handling without
-    /// duplicating the match arms.
-    pub(super) fn handle_ex_effect(&mut self, effect: ExEffect) {
+    /// duplicating the match arms. `origin` is the caller's origin, which
+    /// decides whether a prompt may be shown ([`Origin::can_prompt`]).
+    pub(super) fn handle_ex_effect(&mut self, effect: ExEffect, origin: Origin) {
         match effect {
             ExEffect::None => {}
             ExEffect::Ok => {}
@@ -660,6 +667,13 @@ impl App {
             ExEffect::SubstituteConfirm { matches } => {
                 if matches.is_empty() {
                     self.bus.warn("Pattern not found");
+                    return;
+                }
+                // A caller that cannot answer a prompt gets an error instead
+                // of a prompt nobody can show, and the buffer stays untouched.
+                if !origin.can_prompt() {
+                    self.bus
+                        .error(ex_error_text(SUBSTITUTE_CONFIRM_NEEDS_PROMPT));
                     return;
                 }
                 let len = matches.len();

@@ -135,3 +135,92 @@ fn numeric_range_substitute_still_works() {
         "`:2,3s/x/y/` must touch only lines 2-3, got: {content:?}"
     );
 }
+
+// ── Prompt policy for `:s///c` ────────────────────────────────────────────────
+
+/// The refusal a `:s///c` reaches the bus with when its origin cannot show a
+/// prompt.
+const CONFIRM_REFUSED: &str = "E: :s///c needs a prompt, which this caller cannot show";
+
+/// A `:s///c` from an origin that cannot show a prompt refuses with an error,
+/// leaves the buffer unchanged and opens no confirm session.
+#[test]
+fn substitute_confirm_from_an_origin_without_a_prompt_refuses() {
+    for cmd in ["s/a/b/c", "%s/a/b/c", "s/a/b/gc"] {
+        for origin in [
+            Origin::Script,
+            Origin::Internal,
+            Origin::Rpc,
+            Origin::Mapping,
+        ] {
+            let mut app = App::new(None, false, None, None).unwrap();
+            seed_buffer(&mut app, "a a");
+            let outcome = app.dispatch_ex_from(cmd, origin);
+            assert_eq!(
+                outcome.error_text(),
+                Some(CONFIRM_REFUSED),
+                "{origin:?} running {cmd:?} must report the refusal"
+            );
+            assert!(
+                app.confirming_substitute.is_none(),
+                "{origin:?} running {cmd:?} must not open the confirm prompt"
+            );
+            assert_eq!(
+                rope_to_lines_vec(&app.active_editor().buffer().rope()),
+                vec!["a a"],
+                "{origin:?} running {cmd:?} must leave the buffer unchanged"
+            );
+        }
+    }
+}
+
+/// A typed `:s///c` still opens the confirm prompt and leaves the buffer alone
+/// until the user answers it.
+#[test]
+fn typed_substitute_confirm_opens_the_prompt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a");
+    let outcome = app.dispatch_ex("s/a/b/c");
+    assert_eq!(outcome.error, None);
+    let cs = app
+        .confirming_substitute
+        .as_ref()
+        .expect("a typed :s///c must open the confirm prompt");
+    assert_eq!(cs.matches.len(), 1, "one match must be prompted");
+    assert!(!cs.accepted[0], "no match is accepted before the answer");
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["a"],
+        "the buffer changes only when the prompt is answered"
+    );
+}
+
+/// `@:` replays as `Origin::Internal`, so a typed `:s///c` in the `@:` slot
+/// refuses on replay instead of reopening the prompt.
+#[test]
+fn replaying_a_typed_substitute_confirm_refuses() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a");
+    let typed = app.dispatch_ex("s/a/b/c");
+    assert_eq!(typed.error, None);
+    // Answer the prompt with Esc (abort) so no session is left open.
+    app.handle_confirm_substitute_key(key(KeyCode::Esc));
+    assert!(app.confirming_substitute.is_none());
+    assert_eq!(app.last_ex_command.as_deref(), Some("s/a/b/c"));
+
+    let replay = app.replay_last_ex();
+    assert_eq!(
+        replay.error_text(),
+        Some(CONFIRM_REFUSED),
+        "@: must refuse a prompt it cannot show"
+    );
+    assert!(
+        app.confirming_substitute.is_none(),
+        "@: must not reopen the prompt"
+    );
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        vec!["a"],
+        "@: must leave the buffer unchanged"
+    );
+}

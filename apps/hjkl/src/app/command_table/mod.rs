@@ -717,12 +717,12 @@ fn wqall_force(
 }
 
 /// `:x[it]` — write the buffer only when it is modified, then quit.
-fn x(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
+fn x(app: &mut App, line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     if !arg_is_blank_or_space_led(line) {
         return Handled::FallThrough;
     }
     let save = app.active_is_dirty();
-    app.handle_ex_effect(hjkl_ex::ExEffect::Quit { force: false, save });
+    app.handle_ex_effect(hjkl_ex::ExEffect::Quit { force: false, save }, origin);
     Handled::Done
 }
 
@@ -730,14 +730,14 @@ fn x(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRan
 fn x_force(
     app: &mut App,
     line: &str,
-    _origin: Origin,
+    origin: Origin,
     _range: Option<hjkl_ex::LineRange>,
 ) -> Handled {
     if !arg_is_blank_or_space_led(line) {
         return Handled::FallThrough;
     }
     let save = app.active_is_dirty();
-    app.handle_ex_effect(hjkl_ex::ExEffect::Quit { force: true, save });
+    app.handle_ex_effect(hjkl_ex::ExEffect::Quit { force: true, save }, origin);
     Handled::Done
 }
 
@@ -798,7 +798,7 @@ fn lsp_diagnostics(
 
 /// `:set ...` — host-owned tokens, then `background=` tokens, then the
 /// engine's `:set` (which persists a clean apply back to the config file).
-fn set(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
+fn set(app: &mut App, line: &str, origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     let (_word, args) = split_word(line);
     // Only a space after `set` reached the old `set ` interception; bare
     // `:set` (the engine lists options) and tab-separated forms did not.
@@ -839,14 +839,14 @@ fn set(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineR
         }
     }
     if !any_background {
-        app.dispatch_ex_fallthrough(cmd);
+        app.dispatch_ex_fallthrough(cmd, origin);
         return Handled::Done;
     }
     if remaining.is_empty() {
         return Handled::Done;
     }
     let rest_line = format!("set {}", remaining.join(" "));
-    app.dispatch_ex_fallthrough(&rest_line);
+    app.dispatch_ex_fallthrough(&rest_line, origin);
     Handled::Done
 }
 

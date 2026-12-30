@@ -193,13 +193,12 @@ impl App {
         count: usize,
         origin: Origin,
     ) -> Outcome {
-        let _ = origin;
         let mark = BusMark::take(&self.bus);
         let was_exit = self.exit_requested;
         if action_needs(&action).refuse(self) {
             return Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested);
         }
-        self.dispatch_action_table(action, count.max(1));
+        self.dispatch_action_table(action, count.max(1), origin);
         self.settle_deferred();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
     }

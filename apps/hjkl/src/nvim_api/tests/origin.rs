@@ -68,3 +68,72 @@ fn rpc_commands_do_not_become_the_last_ex_command() {
         "@: must replay the typed :3"
     );
 }
+
+/// `nvim_command("s/a/b/c")` runs as `Origin::Rpc`, which cannot show the
+/// confirm prompt: the call returns an error, no prompt opens and the buffer
+/// is unchanged.
+#[test]
+fn rpc_command_refuses_a_substitute_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rpc_prompt.txt");
+    std::fs::write(&path, "a\n").unwrap();
+    let mut app = build_app(Some(path)).unwrap();
+    let before = app.active_editor().buffer().as_string();
+
+    let resp = call(&mut app, "nvim_command", vec![Value::from("s/a/b/c")]);
+
+    let error = match &resp[2] {
+        Value::Array(a) => a,
+        other => panic!("expected an RPC error array, got {other:?}"),
+    };
+    assert_eq!(
+        error[1].as_str(),
+        Some("E: :s///c needs a prompt, which this caller cannot show"),
+        "nvim_command must report the refusal"
+    );
+    assert!(
+        app.confirming_substitute.is_none(),
+        "an RPC command must not open a confirm prompt"
+    );
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        before,
+        "the buffer must be unchanged"
+    );
+}
+
+/// `nvim_exec2("s/a/b/c")` refuses the same way: an error response, no prompt
+/// and an unchanged buffer.
+#[test]
+fn rpc_exec2_refuses_a_substitute_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rpc_exec2_prompt.txt");
+    std::fs::write(&path, "a\n").unwrap();
+    let mut app = build_app(Some(path)).unwrap();
+    let before = app.active_editor().buffer().as_string();
+
+    let resp = call(
+        &mut app,
+        "nvim_exec2",
+        vec![Value::from("s/a/b/c"), Value::Map(vec![])],
+    );
+
+    let error = match &resp[2] {
+        Value::Array(a) => a,
+        other => panic!("expected an RPC error array, got {other:?}"),
+    };
+    assert_eq!(
+        error[1].as_str(),
+        Some("E: :s///c needs a prompt, which this caller cannot show"),
+        "nvim_exec2 must report the refusal"
+    );
+    assert!(
+        app.confirming_substitute.is_none(),
+        "nvim_exec2 must not open a confirm prompt"
+    );
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        before,
+        "the buffer must be unchanged"
+    );
+}

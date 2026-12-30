@@ -620,6 +620,63 @@ fn cdo_stops_when_the_command_requests_exit() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `:cdo s/a/b/c` runs the inner command as `Origin::Script`, which cannot show
+/// the confirm prompt: each entry refuses with an error, a failing inner
+/// command still lets `:cdo` continue, no prompt opens and no buffer changes.
+#[test]
+fn cdo_refuses_a_substitute_prompt_and_continues() {
+    let (mut app, dir, file_a, file_b) = two_file_quickfix_list("cdo_prompt");
+    // Both visited lines contain a match, so the refusal is the prompt policy
+    // and not "Pattern not found".
+    std::fs::write(&file_a, "aaa\n").unwrap();
+    std::fs::write(&file_b, "aaa\n").unwrap();
+
+    app.handle_quickfix_command(QfCommand::Do {
+        cmd: "s/a/b/c".to_string(),
+        per_file: false,
+    });
+
+    assert_eq!(
+        app.quickfix.cursor(),
+        1,
+        ":cdo must still visit the next entry after the refused command"
+    );
+    assert!(
+        app.confirming_substitute.is_none(),
+        ":cdo must not open a confirm prompt"
+    );
+    for path in [&file_a, &file_b] {
+        let slot = app
+            .slots
+            .iter()
+            .find(|s| s.filename.as_deref() == Some(path.as_path()))
+            .unwrap_or_else(|| panic!(":cdo must open {}", path.display()));
+        let text = slot.buffer().as_string();
+        assert!(
+            text.starts_with("aaa") && !text.contains('b'),
+            "{} must be unchanged by the refused command, got {text:?}",
+            path.display()
+        );
+    }
+    let refusals: u32 = app
+        .bus
+        .history()
+        .filter(|h| h.body == "E: :s///c needs a prompt, which this caller cannot show")
+        .map(|h| h.count)
+        .sum();
+    assert_eq!(
+        refusals,
+        2,
+        "each entry must report the refusal; history: {:?}",
+        app.bus
+            .history()
+            .map(|h| (h.body.as_str(), h.count))
+            .collect::<Vec<_>>()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn cdo_continues_after_a_failing_command() {
     let (mut app, dir, file_a, file_b) = two_file_quickfix_list("cdo_error");

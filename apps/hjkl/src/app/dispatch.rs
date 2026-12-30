@@ -15,6 +15,19 @@ impl App {
         let _ = self.run_action(action, count.max(1) as usize, Origin::Internal);
     }
 
+    /// `QuitOrClose` — vim's `<C-w>q` is `:quit`, so it takes the same path,
+    /// with the same unsaved-changes checks.
+    fn quit_or_close(&mut self, origin: Origin) {
+        self.sync_viewport_from_editor();
+        self.handle_ex_effect(
+            ExEffect::Quit {
+                force: false,
+                save: false,
+            },
+            origin,
+        );
+    }
+
     /// The action dispatch table behind [`Self::run_action`].
     ///
     /// Routing by domain — each cluster delegates to a focused sub-dispatcher
@@ -27,11 +40,12 @@ impl App {
     ///   - prompt actions  → `prompt::dispatch_prompt_action`
     ///   - pending-state   → `pending_actions::dispatch_pending_state_action`
     ///   - engine actions  → `engine_actions::dispatch_engine_action`
-    ///   - QuitOrClose     → inline (app-lifecycle, 5 LOC)
+    ///   - QuitOrClose     → `quit_or_close` (app-lifecycle)
     pub(crate) fn dispatch_action_table(
         &mut self,
         action: crate::keymap_actions::AppAction,
         count: usize,
+        origin: Origin,
     ) {
         use crate::keymap_actions::AppAction;
         match action {
@@ -121,15 +135,7 @@ impl App {
             | AppAction::BeginPendingPlayMacro { .. } => self.dispatch_pending_state_action(action),
 
             // ── App lifecycle ──────────────────────────────────────────────
-            AppAction::QuitOrClose => {
-                // Vim's `<C-w>q` is `:quit`, so it takes the same path, with
-                // the same unsaved-changes checks.
-                self.sync_viewport_from_editor();
-                self.handle_ex_effect(ExEffect::Quit {
-                    force: false,
-                    save: false,
-                });
-            }
+            AppAction::QuitOrClose => self.quit_or_close(origin),
 
             // ── Command-line window (issue #37) ────────────────────────────
             AppAction::OpenCmdLineWindow(kind) => self.open_cmdline_window(kind.into(), None),
