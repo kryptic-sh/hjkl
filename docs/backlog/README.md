@@ -45,6 +45,7 @@ deletes its file and its line.
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
 - [LSP workspace edit and format bypass `modifiable`](lsp-edit-bypasses-modifiable.md)
+- [Picker accept may not settle the opened buffer](picker-accept-settle.md)
 - [A few keys still break a prompt's line and lose the rest](prompt-line-breaks.md)
 - [Quit, tab and command-line window: gaps against vim](quit-and-tab-gaps.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
