@@ -1,7 +1,8 @@
 //! The key route: one path for a key into the app and the editor.
 //!
-//! Owns [`App::feed_key`] (the one route every origin feeds) and the
-//! typed-key [`App::handle_keypress`] wrapper.
+//! Owns [`App::feed_key`] (the one route every origin feeds), the typed-key
+//! [`App::handle_keypress`] wrapper and [`App::feed_rpc_keys`] (RPC key
+//! notation fed through the route as [`Origin::Rpc`]).
 
 use hjkl_engine::VimMode;
 use hjkl_keymap::Chord as KmChord;
@@ -15,6 +16,7 @@ use ttyr::event::{
 use super::App;
 use super::Origin;
 use super::event_loop::KeyOutcome;
+use super::keymap_build::engine_input_to_key_event;
 
 /// Translate a ttyr `KeyEvent` to a `hjkl_keymap::KeyEvent`.
 /// Returns `None` for release events or unsupported key codes.
@@ -38,8 +40,8 @@ impl App {
     /// Feed one key through the app key route on behalf of `origin`.
     ///
     /// This is the one way a key reaches the app and the editor: typed keys
-    /// ([`Origin::Typed`]), mapping replay ([`Origin::Mapping`]) and later RPC
-    /// input all come through here.
+    /// ([`Origin::Typed`]), mapping replay ([`Origin::Mapping`]) and RPC
+    /// input ([`Origin::Rpc`]) all come through here.
     ///
     /// Every origin answers a prompt that is open — the `:` / `!` / `/` / `?`
     /// fields, the `:s///c` confirm, the crash-recovery and disk-change
@@ -69,6 +71,42 @@ impl App {
     /// which-key Backspace), and keymap chord routing live here.
     pub(crate) fn handle_keypress(&mut self, key: KeyEvent) -> KeyOutcome {
         self.feed_key(key, Origin::Typed)
+    }
+
+    /// Feed a key-notation string from an RPC client through the one key
+    /// route as [`Origin::Rpc`].
+    ///
+    /// `nvim_input`, `nvim_feedkeys` and `hjkl_input` all call this: every
+    /// decoded key takes [`App::feed_key`], so mappings expand, `:` opens the
+    /// command line and runs its line, and a command run directly as
+    /// [`Origin::Rpc`] that needs a prompt is refused (the `Rpc` origin cannot
+    /// prompt; a mapping's rhs runs as [`Origin::Mapping`] and can). A key the
+    /// route does not consume falls through to [`App::dispatch_fallthrough_key`].
+    /// The loop stops once a key asked the app to exit. Returns `keys.len()`,
+    /// the byte count `nvim_input` reports as accepted.
+    pub(crate) fn feed_rpc_keys(&mut self, keys: &str) -> usize {
+        for input in hjkl_engine::decode_macro(keys) {
+            if self.exit_requested {
+                break;
+            }
+            // `decode_macro` yields only `Char` and known tags (never `Null`),
+            // but a raw CR or LF byte must become Enter, the key a terminal
+            // reports (nvim treats `\n` as `\r`), for the route and an open
+            // prompt to commit on it.
+            let input = if matches!(input.key, hjkl_engine::Key::Char('\r' | '\n')) {
+                hjkl_engine::Input {
+                    key: hjkl_engine::Key::Enter,
+                    ..input
+                }
+            } else {
+                input
+            };
+            let key = engine_input_to_key_event(input);
+            if let KeyOutcome::FallThrough = self.feed_key(key.clone(), Origin::Rpc) {
+                self.dispatch_fallthrough_key(key);
+            }
+        }
+        keys.len()
     }
 
     /// The body of [`App::feed_key`]: `typed` is `origin == Origin::Typed`.

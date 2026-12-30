@@ -264,12 +264,13 @@ async fn run_case_via_nvim_api_inner(
     // 3. Apply keystrokes.
     //
     // Cases written as `:...<CR>` get routed through `nvim_command` so they
-    // reach `ex::run` directly. hjkl's `nvim_input` runs through the engine
-    // FSM, which (like the in-process oracle driver) does not dispatch `:`
-    // from key replay — that's a separate cmdline-mode gap. The corpus that
-    // uses this driver (`nvim_api_tier.toml`) is curated for ex-command
-    // exercises; non-`:` key sequences fall through to `nvim_input` for any
-    // future normal-mode cases.
+    // reach `ex::run` directly and chained segments dispatch one command at a
+    // time. (The in-process driver `run_case` feeds
+    // `hjkl_vim::dispatch_input` straight to the engine, which does not
+    // dispatch `:` from key replay; `nvim_input` goes through the app's key
+    // route and does.) The corpus that uses this driver
+    // (`nvim_api_tier.toml`) is curated for ex-command exercises; non-`:` key
+    // sequences fall through to `nvim_input` for any future normal-mode cases.
     //
     // Multiple chained ex commands — e.g. `:set foo<CR>:retab<CR>` — are
     // split on `<CR>` and each segment dispatched as a separate nvim_command

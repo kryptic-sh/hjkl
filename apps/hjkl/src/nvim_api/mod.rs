@@ -1147,11 +1147,7 @@ fn dispatch(
                 Ok(s) => s,
                 Err(e) => return err(stdout, msgid, &e),
             };
-            let len = keys.len() as i64;
-            let inputs = hjkl_engine::decode_macro(&keys);
-            for input in inputs {
-                hjkl_vim::dispatch_input(app.active_editor_mut(), input);
-            }
+            let len = app.feed_rpc_keys(&keys) as i64;
             // Use the canonical post-edit sync, NOT settle (#262): settle's
             // reconcile_window_editors rebuilds the focused window editor from
             // its slot when the content Arc diverges, resetting the cursor to
@@ -1159,6 +1155,9 @@ fn dispatch(
             // sync_after_engine_mutation mirrors the TUI keypress path —
             // scrolloff / viewport / syntax sync without a window rebuild.
             app.sync_after_engine_mutation();
+            if app.exit_requested {
+                *should_quit = true;
+            }
             ok(stdout, msgid, Value::from(len))
         }
 
@@ -2302,10 +2301,11 @@ fn dispatch(
         "nvim_feedkeys" => {
             // nvim_feedkeys(keys: string, mode: string, escape_ks: bool)
             //
-            // v1: replays `keys` through the same engine path as nvim_input —
-            // decode_macro parses vim notation and dispatch_input feeds each
-            // key to the active editor. The `mode` flags (remap/typeahead/etc.)
-            // and `escape_ks` are NOT honoured in v1; all keys are dispatched
+            // v1: feeds `keys` through the same key route as `nvim_input`, as
+            // `Origin::Rpc`: vim notation is decoded, mappings expand as for
+            // typed keys, and a command run directly as `Origin::Rpc` that
+            // needs a prompt is refused. The `mode` flags (remap/typeahead/etc.)
+            // and `escape_ks` are NOT honoured in v1; all keys are fed
             // immediately in the current editor mode.
             let p = match as_array(params) {
                 Ok(p) => p,
@@ -2315,13 +2315,14 @@ fn dispatch(
                 Ok(s) => s,
                 Err(e) => return err(stdout, msgid, &e),
             };
-            // params[1]=mode, params[2]=escape_ks — both ignored in v1.
-            let inputs = hjkl_engine::decode_macro(&keys);
-            for input in inputs {
-                hjkl_vim::dispatch_input(app.active_editor_mut(), input);
-            }
+            // params[1]=mode, params[2]=escape_ks — both ignored in v1;
+            // mappings expand regardless of the mode's remap flag.
+            app.feed_rpc_keys(&keys);
             // Canonical post-edit sync, NOT settle — see nvim_input (#262).
             app.sync_after_engine_mutation();
+            if app.exit_requested {
+                *should_quit = true;
+            }
             ok(stdout, msgid, Value::Nil)
         }
 

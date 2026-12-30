@@ -316,6 +316,300 @@ fn test_nvim_feedkeys_insert_x_then_escape() {
     );
 }
 
+// ── nvim_input / nvim_feedkeys take the key route ─────────────────────
+
+/// `nvim_input(":w\r")` opens the command line through the key route and
+/// writes the buffer's file; the call still reports `keys.len()` bytes.
+#[test]
+fn nvim_input_runs_a_command_line_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nvim_input_write.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = build_app(Some(path.clone())).unwrap();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_command",
+        vec![Value::from("s/old/new/")],
+    ));
+    let len = assert_ok(call(&mut app, "nvim_input", vec![Value::from(":w\r")]));
+    assert_eq!(
+        len,
+        Value::from(3i64),
+        "nvim_input must report the bytes accepted"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "new\n",
+        "nvim_input(':w\\r') must write the file"
+    );
+}
+
+/// `nvim_input(":s/a/b/c\r")` runs as `Origin::Rpc`, which cannot show the
+/// confirm prompt: the call itself succeeds (nvim_input reports no command
+/// errors), the prompt never opens and the buffer is unchanged.
+#[test]
+fn nvim_input_refuses_a_substitute_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nvim_input_prompt.txt");
+    std::fs::write(&path, "a\n").unwrap();
+    let mut app = build_app(Some(path)).unwrap();
+    let before = app.active_editor().buffer().as_string();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_input",
+        vec![Value::from(":s/a/b/c\r")],
+    ));
+
+    assert!(
+        app.confirming_substitute.is_none(),
+        "nvim_input must not open a confirm prompt"
+    );
+    assert!(
+        app.command_field.is_none(),
+        "the command prompt must close on its <CR>"
+    );
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        before,
+        "the refused substitute must leave the buffer unchanged"
+    );
+    let msgs: Vec<&str> = app.bus.history().map(|h| h.body.as_str()).collect();
+    assert!(
+        msgs.iter().any(|m| m.contains("needs a prompt")),
+        "the refusal must be reported; got: {msgs:?}"
+    );
+}
+
+/// A mapping is expanded for keys `nvim_input` feeds, as for typed keys.
+#[test]
+fn nvim_input_expands_a_mapping() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nvim_input_map.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = build_app(Some(path.clone())).unwrap();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_command",
+        vec![Value::from("s/old/new/")],
+    ));
+    assert_ok(call(
+        &mut app,
+        "nvim_set_keymap",
+        vec![
+            Value::from("n"),
+            Value::from("Q"),
+            Value::from(":w<CR>"),
+            Value::Map(vec![]),
+        ],
+    ));
+    assert_ok(call(&mut app, "nvim_input", vec![Value::from("Q")]));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "new\n",
+        "nvim_input('Q') must run the mapped `:w<CR>`"
+    );
+}
+
+/// A LF byte in the key string commits the command line like CR: nvim treats
+/// `\n` as `\r`.
+#[test]
+fn nvim_input_runs_a_command_line_command_ending_in_lf() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nvim_input_lf_write.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = build_app(Some(path.clone())).unwrap();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_command",
+        vec![Value::from("s/old/new/")],
+    ));
+    let len = assert_ok(call(&mut app, "nvim_input", vec![Value::from(":w\n")]));
+    assert_eq!(len, Value::from(3i64), "nvim_input reports bytes accepted");
+    assert!(
+        app.command_field.is_none(),
+        "the command prompt must close on its LF"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "new\n",
+        "nvim_input(':w\\n') must write the file"
+    );
+}
+
+/// A LF in insert mode is Enter: it splits the line and applies autoindent,
+/// rather than being inserted as a literal character.
+#[test]
+fn nvim_input_insert_lf_splits_with_autoindent() {
+    let mut app = build_app(None).unwrap();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_input",
+        vec![Value::from("i  foo\nbar<Esc>")],
+    ));
+
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        "  foo\n  bar",
+        "the LF must split the line and autoindent the new one"
+    );
+    assert_eq!(
+        call_get_mode(&mut app),
+        "n",
+        "<Esc> must return to Normal mode"
+    );
+}
+
+/// A mapping triggered by an RPC key replays its rhs as `Origin::Mapping`:
+/// it may open a prompt, and the next RPC key answers it.
+#[test]
+fn nvim_input_mapping_may_answer_its_own_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nvim_input_map_prompt.txt");
+    std::fs::write(&path, "a\n").unwrap();
+    let mut app = build_app(Some(path)).unwrap();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_set_keymap",
+        vec![
+            Value::from("n"),
+            Value::from("Q"),
+            Value::from(":s/a/b/c<CR>"),
+            Value::Map(vec![]),
+        ],
+    ));
+    assert_ok(call(&mut app, "nvim_input", vec![Value::from("Q")]));
+    assert!(
+        app.confirming_substitute.is_some(),
+        "the mapping's rhs runs as Origin::Mapping and opens the confirm prompt"
+    );
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        "a",
+        "nothing is substituted before the prompt is answered"
+    );
+
+    assert_ok(call(&mut app, "nvim_input", vec![Value::from("y")]));
+    assert!(app.confirming_substitute.is_none());
+    assert_eq!(
+        app.active_editor().buffer().as_string(),
+        "b",
+        "the RPC key 'y' answers the mapping's confirm prompt"
+    );
+}
+
+/// A quit requested by keys `nvim_input` feeds ends the loop and the keys
+/// after the quit do not run.
+#[test]
+fn nvim_input_reports_a_quit_and_stops() {
+    let mut app = build_app(None).unwrap();
+    let before = app.active_editor().settings().shiftwidth;
+
+    let mut out: Vec<u8> = Vec::new();
+    let mut quit = false;
+    dispatch(
+        &mut app,
+        &mut quit,
+        "nvim_input",
+        &Value::Array(vec![Value::from(":q\r:set shiftwidth=9\r")]),
+        &mut out,
+        1,
+    )
+    .expect("dispatch error");
+    assert_ok(decode_response(&out));
+    assert!(quit, "nvim_input must report the quit to the run loop");
+    assert_eq!(
+        app.active_editor().settings().shiftwidth,
+        before,
+        "the keys after :q must not run"
+    );
+}
+
+/// `nvim_feedkeys(":w\r")` runs the command line through the key route and
+/// writes the buffer's file.
+#[test]
+fn nvim_feedkeys_runs_a_command_line_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nvim_feedkeys_write.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = build_app(Some(path.clone())).unwrap();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_command",
+        vec![Value::from("s/old/new/")],
+    ));
+    assert_ok(call(
+        &mut app,
+        "nvim_feedkeys",
+        vec![Value::from(":w\r"), Value::from("n"), Value::Boolean(false)],
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "new\n",
+        "nvim_feedkeys(':w\\r') must write the file"
+    );
+}
+
+/// `nvim_feedkeys` expands a mapping, and a quit it requests ends the loop.
+#[test]
+fn nvim_feedkeys_expands_a_mapping_and_reports_a_quit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nvim_feedkeys_map.txt");
+    std::fs::write(&path, "old\n").unwrap();
+    let mut app = build_app(Some(path.clone())).unwrap();
+
+    assert_ok(call(
+        &mut app,
+        "nvim_command",
+        vec![Value::from("s/old/new/")],
+    ));
+    assert_ok(call(
+        &mut app,
+        "nvim_set_keymap",
+        vec![
+            Value::from("n"),
+            Value::from("Q"),
+            Value::from(":w<CR>"),
+            Value::Map(vec![]),
+        ],
+    ));
+    assert_ok(call(
+        &mut app,
+        "nvim_feedkeys",
+        vec![Value::from("Q"), Value::from("n"), Value::Boolean(false)],
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "new\n",
+        "nvim_feedkeys('Q') must run the mapped `:w<CR>`"
+    );
+
+    let mut app = build_app(None).unwrap();
+    let mut out: Vec<u8> = Vec::new();
+    let mut quit = false;
+    dispatch(
+        &mut app,
+        &mut quit,
+        "nvim_feedkeys",
+        &Value::Array(vec![
+            Value::from(":q\r"),
+            Value::from("n"),
+            Value::Boolean(false),
+        ]),
+        &mut out,
+        1,
+    )
+    .expect("dispatch error");
+    assert_ok(decode_response(&out));
+    assert!(quit, "nvim_feedkeys must report the quit to the run loop");
+}
+
 // ── nvim_set_keymap / nvim_del_keymap ────────────────────────────────
 
 #[test]

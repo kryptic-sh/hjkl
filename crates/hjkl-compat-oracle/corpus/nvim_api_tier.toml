@@ -360,8 +360,8 @@ expected_cursor = [0, 0]
 # ── :earlier / :later time-travel undo (#212) ────────────────────────────────
 #
 # These cases create undo history via :s/…/…/ (pure ex-command path) so that
-# the driver's nvim_command routing handles everything without needing the FSM
-# insert-mode → ex-mode transition (which isn't supported in nvim_input replay).
+# the driver's nvim_command routing handles everything; no key sequence has to
+# cross an insert-mode → ex-mode transition.
 #
 # Cursor values verified against nvim v0.12.2:
 #   vim.cmd('s/foo/bar/') vim.cmd('earlier 1') → cursor [1,0] → 0-based (0,0)
@@ -787,9 +787,9 @@ expected_buffer = "hello\n"
 
 # #263: editing the new tab does not corrupt the original tab's buffer.
 # The bare `<CR>` after `<Esc>` is a no-op normal-mode keystroke; it only
-# separates the insert segment from the ex command so the subprocess driver
-# routes `:tabprevious` through nvim_command (its `nvim_input` does not
-# dispatch `:` — a separate, documented cmdline-replay gap).
+# separates the insert segment from the ex command so the subprocess driver's
+# segment split sends `:tabprevious` through `nvim_command` instead of folding
+# it into the preceding `nvim_input` segment.
 [[cases]]
 name = "tabnew_insert_tabprevious_sees_original_buf"
 initial_buffer = "original\n"

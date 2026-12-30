@@ -10,7 +10,7 @@
 # through `nvim_command` or `nvim_input`, so a leading normal-mode segment
 # with no `<CR>` of its own (like a bare `"ayy` prefix) gets misdetected as
 # non-ex and the whole string — including the trailing `:put` — is sent
-# through `nvim_input`, which does NOT dispatch `:` from key replay.
+# through `nvim_input` instead of `nvim_command`.
 # Starting every segment with `:` sidesteps that entirely.
 
 [[cases]]

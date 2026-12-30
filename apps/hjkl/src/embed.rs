@@ -105,11 +105,11 @@ fn dispatch(
                 Ok(k) => k,
                 Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
             };
-            let inputs = hjkl_engine::decode_macro(&keys);
-            for input in inputs {
-                hjkl_vim::dispatch_input(app.active_editor_mut(), input);
+            app.feed_rpc_keys(&keys);
+            non_tty::settle(app);
+            if app.exit_requested {
+                *should_quit = true;
             }
-            app.sync_after_engine_mutation();
             success(id, Value::Null)
         }
 

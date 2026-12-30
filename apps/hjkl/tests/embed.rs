@@ -206,6 +206,85 @@ fn embed_command_substitute() {
     assert_eq!(lines[0], "baz bar baz", "substitution mismatch: {lines:?}");
 }
 
+// ── `hjkl_input` takes the typed key route ───────────────────────────────────
+
+/// `hjkl_input(":w\r")` opens the command line through the key route and
+/// writes the buffer's file.
+#[test]
+fn embed_input_runs_the_command_line_command() {
+    let (mut s, dir, home) = session_with_file("input_write.txt", "a\n");
+
+    s.ok_command("s/a/b/");
+    let r = s.request("hjkl_input", json!([":w\r"]));
+    assert!(r.get("error").is_none(), "hjkl_input failed: {r}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("input_write.txt")).unwrap(),
+        "b\n",
+        "hjkl_input(':w\\r') must write the file"
+    );
+    drop(home);
+}
+
+/// A mapping is expanded for keys `hjkl_input` feeds, as for typed keys.
+#[test]
+fn embed_input_expands_a_mapping() {
+    let (mut s, dir, home) = session_with_file("input_map.txt", "a\n");
+
+    s.ok_command("s/a/b/");
+    s.ok_command("nnoremap Q :w<CR>");
+    let r = s.request("hjkl_input", json!(["Q"]));
+    assert!(r.get("error").is_none(), "hjkl_input failed: {r}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("input_map.txt")).unwrap(),
+        "b\n",
+        "hjkl_input('Q') must run the mapped `:w<CR>`"
+    );
+    drop(home);
+}
+
+/// A mapping triggered by `hjkl_input` replays its rhs as `Origin::Mapping`,
+/// so it may open a prompt that the next `hjkl_input` key answers.
+#[test]
+fn embed_input_mapping_may_answer_its_own_prompt() {
+    let (mut s, _dir, home) = session_with_file("input_map_prompt.txt", "a\n");
+
+    s.ok_command("nnoremap Q :s/a/b/c<CR>");
+    let r = s.request("hjkl_input", json!(["Q"]));
+    assert!(r.get("error").is_none(), "hjkl_input failed: {r}");
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(
+        r["result"],
+        json!(["a"]),
+        "nothing is substituted before the prompt is answered: {r}"
+    );
+
+    let r = s.request("hjkl_input", json!(["y"]));
+    assert!(r.get("error").is_none(), "hjkl_input failed: {r}");
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(
+        r["result"],
+        json!(["b"]),
+        "the RPC key 'y' must answer the mapping's confirm prompt: {r}"
+    );
+    drop(home);
+}
+
+/// A quit requested by keys `hjkl_input` feeds ends the session.
+#[test]
+fn embed_input_quit_ends_the_session() {
+    let (mut s, _dir, home) = session_with_file("input_quit.txt", "a\n");
+
+    let r = s.request("hjkl_input", json!([":q\r"]));
+    assert!(r.get("error").is_none(), "hjkl_input failed: {r}");
+    let status = s.wait_exit("hjkl_input :q");
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "`:q` fed through hjkl_input must exit 0: {status}"
+    );
+    drop(home);
+}
+
 // ── vim `'endofline'` / `'fixendofline'` parity ──────────────────────────────
 //
 // Ground truth measured against nvim 0.12. Same rows as
