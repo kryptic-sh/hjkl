@@ -1195,7 +1195,7 @@ fn dispatch(
                 Err(e) => return err(stdout, msgid, &e),
             };
             let cmd = cmd_raw.strip_prefix(':').unwrap_or(&cmd_raw).to_string();
-            let outcome = app.dispatch_ex(&cmd);
+            let outcome = app.dispatch_ex_from(&cmd, crate::app::Origin::Rpc);
             settle(app);
             if outcome.exit {
                 *should_quit = true;
@@ -2196,7 +2196,8 @@ fn dispatch(
             // nvim_set_keymap(mode: string, lhs: string, rhs: string, opts: dict|nil)
             //
             // Maps the nvim single-char mode to the hjkl ex-command prefix,
-            // then calls dispatch_ex("{prefix}{noremap|map} {lhs} {rhs}").
+            // then calls dispatch_ex_from("{prefix}{noremap|map} {lhs} {rhs}",
+            // Origin::Rpc).
             //
             // Mode character → prefix mapping (confirmed from keymap.rs parse_mode_groups):
             //   "n"  → n   (nmap / nnoremap)
@@ -2256,7 +2257,7 @@ fn dispatch(
                 format!("{prefix}map")
             };
             let cmd = format!("{verb} {lhs} {rhs}");
-            let outcome = app.dispatch_ex(&cmd);
+            let outcome = app.dispatch_ex_from(&cmd, crate::app::Origin::Rpc);
             settle(app);
             match outcome.error_text() {
                 Some(msg) => err(stdout, msgid, msg),
@@ -2292,7 +2293,7 @@ fn dispatch(
             };
             let verb = format!("{prefix}unmap");
             let cmd = format!("{verb} {lhs}");
-            let outcome = app.dispatch_ex(&cmd);
+            let outcome = app.dispatch_ex_from(&cmd, crate::app::Origin::Rpc);
             settle(app);
             match outcome.error_text() {
                 Some(msg) => err(stdout, msgid, msg),
@@ -2384,7 +2385,7 @@ fn dispatch(
                 if line.is_empty() {
                     continue;
                 }
-                let outcome = app.dispatch_ex(line);
+                let outcome = app.dispatch_ex_from(line, crate::app::Origin::Rpc);
                 // Exit is checked before the error: a line that requests exit
                 // cannot also fail today (`:wq` returns before
                 // `exit_requested` is set, and `quit_all` refuses dirty

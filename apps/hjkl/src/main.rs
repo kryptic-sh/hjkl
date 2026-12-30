@@ -794,7 +794,10 @@ fn main() -> Result<()> {
         }
         FileLayout::HSplit => {
             for path in &extra_files {
-                app.dispatch_ex(&format!("split {}", path.display()));
+                app.dispatch_ex_from(
+                    &format!("split {}", path.display()),
+                    crate::app::Origin::Script,
+                );
             }
             if !extra_files.is_empty() {
                 // Return focus to the first file's window (id 0, allocated
@@ -805,7 +808,10 @@ fn main() -> Result<()> {
         }
         FileLayout::VSplit => {
             for path in &extra_files {
-                app.dispatch_ex(&format!("vsplit {}", path.display()));
+                app.dispatch_ex_from(
+                    &format!("vsplit {}", path.display()),
+                    crate::app::Origin::Script,
+                );
             }
             if !extra_files.is_empty() {
                 app.switch_focus(0);
@@ -813,7 +819,10 @@ fn main() -> Result<()> {
         }
         FileLayout::Tabs => {
             for path in &extra_files {
-                app.dispatch_ex(&format!("tabnew {}", path.display()));
+                app.dispatch_ex_from(
+                    &format!("tabnew {}", path.display()),
+                    crate::app::Origin::Script,
+                );
             }
             if !extra_files.is_empty() {
                 // Return focus to the first tab (index 0), matching nvim's
@@ -847,13 +856,13 @@ fn main() -> Result<()> {
     // implements exactly this read-parse-populate-jump sequence (see
     // `App::qf_run_from_file`), so `-q` just dispatches it as an ex command.
     if let Some(errfile) = &args.quickfix {
-        app.dispatch_ex(&format!("cfile {errfile}"));
+        app.dispatch_ex_from(&format!("cfile {errfile}"), crate::app::Origin::Script);
     }
     // Run any +cmd / -c CMD tokens before entering raw mode. Errors surface
     // as toasts on the notification bus and become visible on the first frame.
     // Matches vim/nvim: `nvim +vsp file.txt` opens the file then runs `:vsp`.
     for cmd in &args.commands {
-        if app.dispatch_ex(cmd).exit {
+        if app.dispatch_ex_from(cmd, crate::app::Origin::Script).exit {
             // A `+wq` / `+q!` style command requested exit before the loop
             // even runs — honour it without entering the alternate screen.
             // `with_lsp` may already have attached a manager above, so it

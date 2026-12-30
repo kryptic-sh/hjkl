@@ -25,6 +25,7 @@ use hjkl_quickfix::{
 };
 use ratatui::style::Style as RStyle;
 
+use crate::app::Origin;
 use crate::app::types::DiagSeverity;
 
 /// Which list a quickfix action targets: the global quickfix list (`:c*`) or
@@ -622,7 +623,7 @@ impl crate::app::App {
         for i in indices {
             self.qf_list_mut(w).set_cursor(i);
             self.qf_jump_to_current(w);
-            let outcome = self.dispatch_ex(&cmd_owned);
+            let outcome = self.dispatch_ex_from(&cmd_owned, Origin::Script);
             // Vim stops `:cdo` on a failed jump or an exit request; a failing
             // command continues. Only the exit request is observable here (a
             // failed jump is not detected — pre-existing).

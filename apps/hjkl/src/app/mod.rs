@@ -3200,9 +3200,12 @@ impl App {
 
     /// `@:` — replay the last ex command. No-op when nothing has been
     /// dispatched yet. Phase 5d of kryptic-sh/hjkl#71.
+    ///
+    /// The replay runs as [`Origin::Internal`], so it does not rewrite
+    /// `last_ex_command` or the ex history.
     pub(crate) fn replay_last_ex(&mut self) -> Outcome {
         match self.last_ex_command.clone() {
-            Some(cmd) => self.dispatch_ex(&cmd),
+            Some(cmd) => self.dispatch_ex_from(&cmd, Origin::Internal),
             None => Outcome::default(),
         }
     }
