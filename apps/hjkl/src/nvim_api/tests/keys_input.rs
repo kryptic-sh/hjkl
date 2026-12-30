@@ -182,7 +182,65 @@ fn nvim_command_reports_command_errors() {
     );
 }
 
-// ── nvim_exec2 stops on exit ────────────────────────────────────────
+/// `nvim_command` splits a bar-separated line and runs every command.
+#[test]
+fn nvim_command_runs_bar_separated_commands() {
+    let mut app = build_app(None).unwrap();
+
+    let resp = call(
+        &mut app,
+        "nvim_command",
+        vec![Value::from("set number | set relativenumber")],
+    );
+
+    assert_eq!(
+        resp[2],
+        Value::Nil,
+        "a successful split line must not error"
+    );
+    assert!(app.active_editor().settings().number);
+    assert!(app.active_editor().settings().relativenumber);
+}
+
+// ── nvim_exec2 stops on exit and on an error ────────────────────────
+
+/// `nvim_exec2` stops a bar-separated line at an error: the segment after the
+/// failing one must not run, and a split line with no error runs both.
+#[test]
+fn nvim_exec2_splits_bar_separated_lines_and_stops_at_an_error() {
+    let mut app = build_app(None).unwrap();
+
+    let resp = call(
+        &mut app,
+        "nvim_exec2",
+        vec![
+            Value::from("set number | definitely_not_a_command | set relativenumber"),
+            Value::Nil,
+        ],
+    );
+    let msg = match &resp[2] {
+        Value::Array(a) => a[1].as_str().unwrap_or_default().to_string(),
+        other => panic!("expected an error array, got {other:?}"),
+    };
+    assert!(msg.contains("E492"), "expected E492, got: {msg:?}");
+    assert!(
+        app.active_editor().settings().number,
+        "the segment before the error must run"
+    );
+    assert!(
+        !app.active_editor().settings().relativenumber,
+        "the segment after the error must not run"
+    );
+
+    let mut app = build_app(None).unwrap();
+    assert_ok(call(
+        &mut app,
+        "nvim_exec2",
+        vec![Value::from("set number | set relativenumber"), Value::Nil],
+    ));
+    assert!(app.active_editor().settings().number);
+    assert!(app.active_editor().settings().relativenumber);
+}
 
 /// `nvim_exec2` stops at the first line that asks for exit: the lines after
 /// `:q` must not run.

@@ -374,8 +374,12 @@ fn open_escaping_app(layout: &Layout) -> App {
 }
 
 /// The stub directory on `PATH` and the marker file the stubs write.
+///
+/// `PATH` is process-global; under `cargo nextest` (the project's runner) each
+/// test is its own process, but under `cargo test` the override is visible to
+/// every test thread in this binary until the guard drops.
 #[cfg(unix)]
-struct StubPath {
+pub(super) struct StubPath {
     stubs: tempfile::TempDir,
     marker: std::path::PathBuf,
     prev_path: Option<std::ffi::OsString>,
@@ -383,7 +387,7 @@ struct StubPath {
 
 #[cfg(unix)]
 impl StubPath {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let stubs = tempfile::tempdir().unwrap();
         let marker = stubs.path().join("spawn.log");
         for name in STUB_PROGRAMS {
@@ -406,7 +410,7 @@ impl StubPath {
         std::fs::write(&self.marker, b"").unwrap();
     }
 
-    fn lines(&self) -> Vec<String> {
+    pub(super) fn lines(&self) -> Vec<String> {
         std::fs::read_to_string(&self.marker)
             .unwrap_or_default()
             .lines()

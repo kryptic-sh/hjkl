@@ -3,6 +3,7 @@
 use super::*;
 
 mod anvil;
+mod bar;
 mod buffers;
 mod colorscheme;
 mod command_table;
