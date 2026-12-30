@@ -1,9 +1,9 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1 done; C2–C9 remain.** Asked by the owner
-after a review found bugs that had one cause: each place that runs a command
-does its own checks before it and its own cleanup after it, and some forget a
-step.
+**Status: in progress (2026-12-30): C1–C2 done; C3–C9 remain.** Asked by the
+owner after a review found bugs that had one cause: each place that runs a
+command does its own checks before it and its own cleanup after it, and some
+forget a step.
 
 ## Where it stands
 
@@ -63,7 +63,8 @@ beside the one it introduces.
   and format paths and `nvim_set_current_line`. It runs after ex commands too.
   Done 2026-12-30.
 - **C2. Outcome.** `dispatch_ex` returns it. `-c`, `:cdo`, mapping and macro
-  replay and `nvim_exec2` stop on exit; `nvim_command` reports an error.
+  replay and `nvim_exec2` stop on exit; `nvim_command` reports an error. Done
+  2026-12-30.
 - **C3. Origin.** Only typed commands enter history and `@:`. Internal callers
   (pickers, explorer, menu, `gt`) stop building command lines and call the
   action.
