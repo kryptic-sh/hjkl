@@ -2,7 +2,7 @@
 //!
 //! Spawns `sway` with `WLR_BACKENDS=headless` and Xwayland off, scrapes the
 //! socket name out of `$XDG_RUNTIME_DIR`, points hjkl-clipboard at it, and
-//! exercises the bind handshake + roundtrip set/get.
+//! exercises the bind handshake + set.
 //!
 //! Skips if `sway` is not in `PATH`. Lives in its own test binary so the
 //! env mutation doesn't bleed into the in-process unit tests.
@@ -26,7 +26,11 @@ use std::time::{
     Instant,
 };
 
-use hjkl_clipboard::Clipboard;
+use hjkl_clipboard::{
+    Clipboard,
+    MimeType,
+    Selection,
+};
 
 #[path = "../src/backend/test_process.rs"]
 mod test_process;
@@ -107,6 +111,7 @@ fn spawn_sway() -> Option<Sway> {
         .arg(&config)
         .env("WLR_BACKENDS", "headless")
         .env("WLR_LIBINPUT_NO_DEVICES", "1")
+        .env("WLR_RENDERER", "pixman")
         .env("XDG_RUNTIME_DIR", &runtime_dir)
         .env_remove("WAYLAND_DISPLAY")
         .stdout(Stdio::null())
@@ -179,4 +184,9 @@ fn sway_headless_wayland_backend_selected() {
         "expected wayland backend, got {}",
         cb.backend_name()
     );
+    // `Clipboard::new` only opens the connection in the calling thread; the
+    // bind handshake runs in the bg thread, so an op that returns Ok is what
+    // shows the handshake completed.
+    cb.set(Selection::Clipboard, MimeType::Text, b"sway")
+        .expect("set must succeed after the bind handshake");
 }

@@ -209,6 +209,37 @@ jobs:
           cargo build -p hjkl-buffer --no-default-features --target
           wasm32-unknown-unknown
 
+  # The wayland clipboard test against a real compositor, headless sway.
+  # Ubuntu's sway is too old for ext_data_control_manager_v1, so the check
+  # runs in an Arch container (Arch ships wlroots with that protocol, sway >=
+  # 1.10). The test copies sway out of PATH before spawning it: Arch's binary
+  # carries cap_sys_nice, which a container's default capability set lacks,
+  # and the copy carries none.
+  sway:
+    name: Wayland clipboard against headless sway
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 15
+    steps:
+      # The base image carries neither git (for checkout) nor sway. Refresh
+      # the keyring first: `pacman -Syu` fails PGP verification on a stale
+      # image.
+      - name: Install git, sway and Rust
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm base-devel rust cargo sway git
+      - uses: actions/checkout@v7
+      # The test skips when sway is missing, which would leave the job green
+      # with nothing exercised. Run the copy the test spawns: the Arch binary
+      # itself only execs after a copy, its cap_sys_nice being outside the
+      # container's bounding set.
+      - name: Check sway is on PATH and runs
+        run: |
+          cp "$(command -v sway)" /tmp/sway
+          /tmp/sway --version
+      - name: Run the sway clipboard test
+        run: cargo test --locked -p hjkl-clipboard --test wayland_sway
+
   # 'beta' job removed: MSRV tracks current stable, so beta is
   # frequently behind the workspace rust-version. Forward-compat signal
   # comes from the cron job's nightly fuzz/miri runs instead. Re-add
@@ -257,7 +288,7 @@ jobs:
     # Every check job gates it, because the release is built from it: one red
     # check skips the build and everything after it. So does the preflight,
     # which runs the tag and changelog checks first.
-    needs: [linux, windows, macos, no_std, preflight]
+    needs: [linux, windows, macos, no_std, sway, preflight]
     # Runs on every main push, every v* tag push and workflow_dispatch, and
     # skips on PRs: a dry run of the packaging that proves the matrix builds
     # and packages cleanly before a tag. It writes nothing to the release: on
@@ -641,7 +672,7 @@ jobs:
   # use only the job token.
   publish-crates:
     name: Publish to crates.io
-    needs: [linux, windows, macos, no_std, build, release-assets]
+    needs: [linux, windows, macos, no_std, sway, build, release-assets]
     if: startsWith(github.ref, 'refs/tags/v')
     # crates-publish allows a 90-minute 429 wait budget plus ~30 minutes to publish.
     runs-on: ubuntu-latest
@@ -723,7 +754,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' && !startsWith(github.ref,
       'refs/tags/v')
-    needs: [linux, windows, macos, no_std]
+    needs: [linux, windows, macos, no_std, sway]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -830,7 +861,7 @@ jobs:
   ci-result:
     name: CI result
     needs:
-      [linux, windows, macos, no_std, preflight, build, rehearse-release]
+      [linux, windows, macos, no_std, sway, preflight, build, rehearse-release]
     # Do not start a verdict runner for a cancelled run.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
