@@ -2,7 +2,31 @@
 
 use super::Editor;
 
+/// E21 text for an edit to a `'nomodifiable'` buffer.
+pub const E21_NOMODIFIABLE: &str = "E21: Cannot make changes, 'modifiable' is off";
+
+/// E21 text for an edit in the read-only blame view.
+pub const E21_BLAME_VIEW: &str = "E21: Cannot make changes in the read-only blame view";
+
 impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
+    /// Why an edit to this buffer is refused, or `None` when it may be
+    /// edited: `'modifiable'` is off, or the read-only blame view is active
+    /// — checked in that order. One helper so [`Editor::mutate_edit`],
+    /// [`Editor::restore`], `apply_substitute`, the ex needs gate and the
+    /// app all report the same text.
+    ///
+    /// [`Editor::mutate_edit`]: Editor::mutate_edit
+    /// [`Editor::restore`]: Editor::restore
+    pub fn unmodifiable_reason(&self) -> Option<&'static str> {
+        if !self.settings.modifiable {
+            Some(E21_NOMODIFIABLE)
+        } else if self.view == crate::ViewMode::Blame {
+            Some(E21_BLAME_VIEW)
+        } else {
+            None
+        }
+    }
+
     /// Set the read-only view overlay (Normal / Blame).
     pub fn set_view_mode(&mut self, v: crate::ViewMode) {
         self.view = v;

@@ -49,6 +49,8 @@ pub use discipline::{
 pub use editor::{
     ChangeBank,
     CursorScrollTarget,
+    E21_BLAME_VIEW,
+    E21_NOMODIFIABLE,
     Editor,
     GlobalMarks,
     LspIntent,

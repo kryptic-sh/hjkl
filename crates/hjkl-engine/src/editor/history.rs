@@ -51,7 +51,15 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// and returns the parent snapshot to restore. Behaviourally identical to
     /// the old pop-undo / push-redo dance — the moved-across node inherits the
     /// destination's timestamp, exactly as the old redo entry did.
+    ///
+    /// Refuses (nothing changes) when the buffer cannot be edited
+    /// ([`Editor::unmodifiable_reason`]): `:undo`/`u` refuse on a
+    /// `nomodifiable` buffer and in the blame view, as vim refuses them. (`U`
+    /// goes through [`Editor::undo_line`], which refuses the same way.)
     fn undo_core(&mut self) {
+        if self.unmodifiable_reason().is_some() {
+            return;
+        }
         if !self.buffer.undo_stack_is_empty() {
             let (cur_rope, cur_cursor) = self.snapshot();
             let cur_marks = self.snapshot_marks();
@@ -64,7 +72,13 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     }
 
     /// Rope-level redo, then return the discipline to idle.
+    ///
+    /// Refuses like [`Self::undo_core`] when the buffer cannot be edited
+    /// (`nomodifiable` or the blame view).
     fn redo_core(&mut self) {
+        if self.unmodifiable_reason().is_some() {
+            return;
+        }
         if !self.buffer.redo_stack_is_empty() {
             let (cur_rope, cur_cursor) = self.snapshot();
             let cur_marks = self.snapshot_marks();
@@ -162,8 +176,12 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// `[count]u` — undo `n` times, BRANCH-LOCAL (each step walks to the parent
     /// on the current branch, not the seq order). This is what `u` binds to;
     /// `g-`/`:earlier` use the tree-wide [`earlier_by_steps`](Self::earlier_by_steps)
-    /// seq walk instead. Stops at the branch root.
+    /// seq walk instead. Stops at the branch root, and returns `0` when the
+    /// buffer refuses the undo ([`Editor::unmodifiable_reason`]).
     pub fn undo_by_steps(&mut self, n: usize) -> usize {
+        if self.unmodifiable_reason().is_some() {
+            return 0;
+        }
         let mut count = 0;
         for _ in 0..n {
             if self.buffer.undo_stack_is_empty() {
@@ -176,8 +194,13 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     }
 
     /// `[count]<C-r>` — redo `n` times, BRANCH-LOCAL (each step follows
-    /// `last_child`). Counterpart to [`undo_by_steps`](Self::undo_by_steps).
+    /// `last_child`). Counterpart to [`undo_by_steps`](Self::undo_by_steps);
+    /// returns `0` when the buffer refuses the redo
+    /// ([`Editor::unmodifiable_reason`]).
     pub fn redo_by_steps(&mut self, n: usize) -> usize {
+        if self.unmodifiable_reason().is_some() {
+            return 0;
+        }
         let mut count = 0;
         for _ in 0..n {
             if self.buffer.redo_stack_is_empty() {
@@ -199,8 +222,13 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// `U` is itself a change: it pushes one undo entry (so a plain `u`
     /// right after `U` undoes the restore), and it swaps the stored
     /// snapshot to the text it just replaced, so a second `U` toggles
-    /// back and re-applies the changes the first one undid.
+    /// back and re-applies the changes the first one undid. Refuses before
+    /// pushing undo when the buffer cannot be edited
+    /// ([`Editor::unmodifiable_reason`]).
     pub fn undo_line(&mut self) {
+        if self.unmodifiable_reason().is_some() {
+            return;
+        }
         let target = self.change_bank.lock().unwrap().u_line.clone();
         let Some((row, snapshot)) = target else {
             return;
@@ -232,8 +260,13 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// One `g-` step: restore the next-lower-`seq` state anywhere in the undo
     /// tree. Branch-crossing counterpart of
     /// [`undo_core`](Self::undo_core); restores the destination snapshot exactly
-    /// like an undo. Returns `false` when already at the lowest state.
+    /// like an undo. Returns `false` when already at the lowest state, and
+    /// refuses in the read-only blame view — vim allows `:earlier`/`:later` on
+    /// a `nomodifiable` buffer.
     fn seq_earlier_core(&mut self) -> bool {
+        if self.view == crate::ViewMode::Blame {
+            return false;
+        }
         let (cur_rope, cur_cursor) = self.snapshot();
         let cur_marks = self.snapshot_marks();
         if let Some(entry) = self
@@ -252,8 +285,12 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// One `g+` step: restore the next-higher-`seq` state anywhere in the undo
     /// tree. Branch-crossing counterpart of [`redo_core`](Self::redo_core),
     /// including its vim-parity cursor-park at the start of the reapplied
-    /// change. Returns `false` when already at the highest state.
+    /// change. Returns `false` when already at the highest state, and refuses
+    /// in the read-only blame view.
     fn seq_later_core(&mut self) -> bool {
+        if self.view == crate::ViewMode::Blame {
+            return false;
+        }
         let (cur_rope, cur_cursor) = self.snapshot();
         let cur_marks = self.snapshot_marks();
         let before = cur_rope.clone();
@@ -740,5 +777,125 @@ mod undo_group_tests {
         );
         ed.undo();
         assert_eq!(line0(&ed), "hello");
+    }
+}
+
+#[cfg(test)]
+mod undo_refusal_tests {
+    use super::*;
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
+    use hjkl_buffer::{
+        Edit,
+        Position,
+        View,
+    };
+
+    /// An editor holding one change ("a" → "Xa") with the pre-change state on
+    /// the undo stack, so undo, redo and `:earlier`/`:later` all have a step.
+    fn edited(content: &str) -> Editor<View, DefaultHost> {
+        let mut ed = Editor::new(
+            View::from_str(content),
+            DefaultHost::default(),
+            Options::default(),
+        );
+        ed.push_undo();
+        ed.mutate_edit(Edit::InsertStr {
+            at: Position::new(0, 0),
+            text: "X".to_string(),
+        });
+        ed
+    }
+
+    #[test]
+    fn undo_and_redo_refuse_a_nomodifiable_buffer() {
+        let mut ed = edited("a");
+        assert_eq!(ed.buffer().rope().to_string(), "Xa");
+        ed.settings_mut().modifiable = false;
+        ed.undo();
+        assert_eq!(ed.buffer().rope().to_string(), "Xa", "undo must refuse");
+        assert_eq!(ed.undo_by_steps(1), 0, "counted undo must report no steps");
+        assert_eq!(
+            ed.buffer().rope().to_string(),
+            "Xa",
+            "counted undo must refuse"
+        );
+        ed.settings_mut().modifiable = true;
+        ed.undo();
+        assert_eq!(
+            ed.buffer().rope().to_string(),
+            "a",
+            "undo still works when modifiable"
+        );
+        ed.settings_mut().modifiable = false;
+        ed.redo();
+        assert_eq!(ed.buffer().rope().to_string(), "a", "redo must refuse");
+        assert_eq!(ed.redo_by_steps(1), 0, "counted redo must report no steps");
+        assert_eq!(
+            ed.buffer().rope().to_string(),
+            "a",
+            "counted redo must refuse"
+        );
+        ed.settings_mut().modifiable = true;
+        ed.redo();
+        assert_eq!(
+            ed.buffer().rope().to_string(),
+            "Xa",
+            "redo still works when modifiable"
+        );
+    }
+
+    #[test]
+    fn undo_and_redo_refuse_the_blame_view() {
+        let mut ed = edited("a");
+        ed.set_view_mode(crate::ViewMode::Blame);
+        ed.undo();
+        assert_eq!(ed.buffer().rope().to_string(), "Xa");
+        ed.set_view_mode(crate::ViewMode::Normal);
+        ed.undo();
+        assert_eq!(ed.buffer().rope().to_string(), "a");
+        ed.set_view_mode(crate::ViewMode::Blame);
+        ed.redo();
+        assert_eq!(ed.buffer().rope().to_string(), "a");
+    }
+
+    #[test]
+    fn earlier_and_later_still_travel_on_a_nomodifiable_buffer() {
+        let mut ed = edited("a");
+        ed.settings_mut().modifiable = false;
+        assert_eq!(ed.earlier_by_steps(1), 1);
+        assert_eq!(ed.buffer().rope().to_string(), "a");
+        assert_eq!(ed.later_by_steps(1), 1);
+        assert_eq!(ed.buffer().rope().to_string(), "Xa");
+    }
+
+    #[test]
+    fn earlier_and_later_refuse_the_blame_view() {
+        let mut ed = edited("a");
+        ed.set_view_mode(crate::ViewMode::Blame);
+        assert_eq!(ed.earlier_by_steps(1), 0, "the blame view is read-only");
+        assert_eq!(ed.buffer().rope().to_string(), "Xa");
+        ed.set_view_mode(crate::ViewMode::Normal);
+        assert_eq!(ed.earlier_by_steps(1), 1);
+        assert_eq!(ed.buffer().rope().to_string(), "a");
+        ed.set_view_mode(crate::ViewMode::Blame);
+        assert_eq!(ed.later_by_steps(1), 0, "the blame view is read-only");
+        assert_eq!(ed.buffer().rope().to_string(), "a");
+    }
+
+    #[test]
+    fn undo_line_refuses_a_nomodifiable_buffer() {
+        let mut ed = edited("a");
+        let undo_len = ed.undo_stack_len();
+        ed.settings_mut().modifiable = false;
+        ed.undo_line();
+        assert_eq!(ed.buffer().rope().to_string(), "Xa");
+        assert_eq!(
+            ed.undo_stack_len(),
+            undo_len,
+            "a refused `U` pushes no undo entry"
+        );
     }
 }

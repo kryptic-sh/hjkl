@@ -203,6 +203,13 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// cursor to `cursor`. Used by undo / `:e!` / snapshot restore
     /// paths. Marks the editor dirty.
     ///
+    /// Refused (the buffer is left unchanged) when the buffer cannot be edited
+    /// ([`Editor::unmodifiable_reason`]): `'modifiable'` is off or the
+    /// read-only blame view is active. Reload restores through `set_content`,
+    /// which stays allowed as in vim; undo and redo refuse through
+    /// `unmodifiable_reason` too, while `:earlier`/`:later` travel on a
+    /// `nomodifiable` buffer as vim allows and refuse in the blame view only.
+    ///
     /// Emits a single whole-buffer `ContentEdit` describing the
     /// transition so the syntax layer can apply it as an `InputEdit`
     /// on the retained tree and run an INCREMENTAL parse — tree-sitter
@@ -212,6 +219,9 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// that revert a large paste now refresh in ~1ms per affected
     /// row instead of a ~30ms full-viewport sync walk.
     pub fn restore(&mut self, lines: &[String], cursor: (usize, usize)) {
+        if self.unmodifiable_reason().is_some() {
+            return;
+        }
         let text = lines.join("\n");
         self.restore_text(&text, cursor);
     }
@@ -256,5 +266,51 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// `hjkl_vim::VimEditorExt` (#267).
     pub fn line_char_count(&self, row: usize) -> usize {
         buf_line_chars(&self.buffer, row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{
+        DefaultHost,
+        Options,
+    };
+
+    fn editor_with(content: &str) -> Editor<hjkl_buffer::View, DefaultHost> {
+        let mut e = Editor::new(
+            hjkl_buffer::View::new(),
+            DefaultHost::new(),
+            Options::default(),
+        );
+        e.set_content(content);
+        e
+    }
+
+    /// A whole-buffer swap through [`Editor::restore`] (how `:sort`, `:m`,
+    /// `:comment` and the rest write) is refused on a `nomodifiable` buffer.
+    #[test]
+    fn restore_refuses_a_nomodifiable_buffer() {
+        let mut e = editor_with("foo");
+        e.settings_mut().modifiable = false;
+        e.restore(&["bar".to_string()], (0, 0));
+        assert_eq!(e.buffer().rope().to_string(), "foo");
+    }
+
+    /// And the read-only blame view, with `modifiable` still on.
+    #[test]
+    fn restore_refuses_the_blame_view() {
+        let mut e = editor_with("foo");
+        e.set_view_mode(crate::ViewMode::Blame);
+        e.restore(&["bar".to_string()], (0, 0));
+        assert_eq!(e.buffer().rope().to_string(), "foo");
+    }
+
+    /// The refusal is not a blanket one: a modifiable buffer still restores.
+    #[test]
+    fn restore_replaces_a_modifiable_buffer() {
+        let mut e = editor_with("foo");
+        e.restore(&["bar".to_string()], (0, 0));
+        assert_eq!(e.buffer().rope().to_string(), "bar");
     }
 }

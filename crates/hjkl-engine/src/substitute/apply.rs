@@ -110,12 +110,18 @@ fn emit_whole_buffer_change<H: crate::types::Host>(
 ///
 /// # Errors
 ///
-/// Returns an error when pattern resolution fails or the regex is invalid.
+/// Returns an error when the buffer cannot be edited
+/// ([`Editor::unmodifiable_reason`]: `'modifiable'` is off or the read-only
+/// blame view is active), when pattern resolution fails, or when the regex is
+/// invalid.
 pub fn apply_substitute<H: crate::types::Host>(
     ed: &mut Editor<hjkl_buffer::View, H>,
     cmd: &SubstituteCmd,
     line_range: std::ops::RangeInclusive<u32>,
 ) -> Result<SubstituteOutcome, SubstError> {
+    if let Some(reason) = ed.unmodifiable_reason() {
+        return Err(reason.to_string());
+    }
     let compiled = resolve_substitute_regex(ed, cmd)?;
 
     ed.push_undo();
@@ -1371,5 +1377,41 @@ mod tests {
         assert_eq!(apply_collected_matches(&mut e, &matches, &accepted), 1);
         assert_eq!(e.cursor(), (1, 0));
         assert_eq!(e.sticky_col(), Some(0), "curswant follows the cursor");
+    }
+
+    // ── edit refusal (nomodifiable / blame) ────────────────────────────────
+
+    /// `:s` on a `nomodifiable` buffer is refused with E21, leaves the text
+    /// unchanged and pushes no undo entry.
+    #[test]
+    fn apply_substitute_refuses_a_nomodifiable_buffer() {
+        let mut e = editor_with("foo");
+        e.settings_mut().modifiable = false;
+        let cmd = parse_substitute("/foo/bar/").unwrap();
+        assert_eq!(
+            apply_substitute(&mut e, &cmd, 0..=0),
+            Err("E21: Cannot make changes, 'modifiable' is off".to_string())
+        );
+        assert_eq!(e.buffer().rope().to_string(), "foo");
+        assert_eq!(
+            e.undo_stack_len(),
+            0,
+            "a refused substitute pushes no undo entry"
+        );
+    }
+
+    /// The read-only blame view refuses with its own E21 text, with
+    /// `modifiable` still on.
+    #[test]
+    fn apply_substitute_refuses_the_blame_view() {
+        let mut e = editor_with("foo");
+        e.set_view_mode(crate::ViewMode::Blame);
+        let cmd = parse_substitute("/foo/bar/").unwrap();
+        assert_eq!(
+            apply_substitute(&mut e, &cmd, 0..=0),
+            Err("E21: Cannot make changes in the read-only blame view".to_string())
+        );
+        assert_eq!(e.buffer().rope().to_string(), "foo");
+        assert_eq!(e.undo_stack_len(), 0);
     }
 }

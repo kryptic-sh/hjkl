@@ -26,6 +26,10 @@ mod syntax_spans;
 mod viewport;
 
 pub use changes::ChangeBank;
+pub use discipline::{
+    E21_BLAME_VIEW,
+    E21_NOMODIFIABLE,
+};
 #[expect(
     unused_imports,
     reason = "keeps UndoGroup on editor::* path alongside the other re-exports"

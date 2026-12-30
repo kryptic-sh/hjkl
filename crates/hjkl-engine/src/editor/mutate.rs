@@ -75,7 +75,7 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         // current cursor) so callers that push the return value onto an undo
         // stack still get a structurally valid round trip.
         // Note: `readonly` no longer blocks edits here — it only gates `:w`.
-        if !self.settings.modifiable || self.view == crate::ViewMode::Blame {
+        if self.unmodifiable_reason().is_some() {
             Some(hjkl_buffer::Edit::InsertStr {
                 at: buf_cursor_pos(&self.buffer),
                 text: String::new(),
