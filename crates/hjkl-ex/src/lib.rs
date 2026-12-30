@@ -58,6 +58,11 @@ pub use registry::{
     HostRegistry,
     Registry,
 };
+pub use rules::{
+    BarRule,
+    bar_rule,
+    split_commands,
+};
 
 mod builtins;
 mod complete;
@@ -69,6 +74,7 @@ mod listings;
 mod parse;
 mod range;
 mod registry;
+mod rules;
 mod setopt;
 mod shell;
 #[cfg(test)]
