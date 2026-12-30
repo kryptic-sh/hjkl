@@ -352,15 +352,15 @@ impl App {
                 format!("{head}{}", hjkl_ex::expand_args(&ctx, after_range))
             }
         };
-        // Shadow both `raw` and `cmd` so all dispatch arms see the expanded text.
+        // Shadow both `raw` and `cmd` so dispatch sees the expanded text.
         let raw = cmd_expanded.as_str();
         let cmd = raw;
 
         // Resolve abbreviations via hjkl-ex registry (replaces legacy
         // ex::canonical_command_name). Splits the first word, resolves it
         // through the registry's prefix-match table, and reconstructs the
-        // full command with the canonical name so the local match arms see
-        // `"wall"` when the user typed `:wa`, etc.
+        // full command with the canonical name so the command table and the
+        // host registry see `"wall"` when the user typed `:wa`, etc.
         let canon_buf: String;
         let cmd: &str = {
             let reg = hjkl_ex::default_registry::<TuiHost>();
