@@ -40,6 +40,9 @@ patch bumps.
   dropped, and the `format_on_save`/`trim_trailing_whitespace` save hooks skip
   such a buffer instead of rewriting it.
 - A chord that resolves when its timeout fires now repaints the screen.
+- Accepting a picker entry (or clicking a file in the explorer) now settles the
+  opened buffer before the next frame, like every other edit path, so its syntax
+  spans and viewport are installed immediately.
 - `:checktime` under the confined filesystem policy now refuses an escaping
   active buffer name up front, so the whole command is skipped instead of
   reporting that slot and checking the others.
