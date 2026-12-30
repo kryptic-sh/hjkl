@@ -52,9 +52,27 @@ pub struct ArgSources<'a> {
     /// Bundled colorscheme names for `:colorscheme <Tab>`. Empty disables.
     pub colorschemes: &'a [String],
     /// Fixed enum-value choices for an [`ArgKind::Enum`] argument (e.g.
-    /// `:syntax on`). Populated by [`complete`] from the resolved command's
-    /// [`HostCmd::arg_choices`]; empty disables.
+    /// `:syntax on`). [`complete`] and [`complete_with_lookup`] fill this from
+    /// the resolved command (a host command's [`HostCmd::arg_choices`] or
+    /// [`ResolvedCommand::arg_choices`]), overwriting any caller-supplied value
+    /// for an [`ArgKind::Enum`] argument; empty disables.
     pub enum_choices: &'a [&'a str],
+}
+
+/// What a resolved ex command takes: its canonical name, argument kind, and
+/// the fixed choices for an [`ArgKind::Enum`] argument.
+///
+/// A caller that resolves commands through its own lookup (for example an
+/// application command table) returns this from the lookup passed to
+/// [`complete_with_lookup`] and [`complete_command_meta_with_lookup`].
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ResolvedCommand {
+    /// Canonical command name.
+    pub name: &'static str,
+    /// What kind of argument the command takes.
+    pub arg_kind: ArgKind,
+    /// Fixed enum-value choices for [`ArgKind::Enum`]; empty otherwise.
+    pub arg_choices: &'static [&'static str],
 }
 
 /// Completion candidates for an input line at a given caret offset.
@@ -301,6 +319,35 @@ pub struct CommandCandidate {
     pub usage: &'static str,
 }
 
+/// Resolve a command word through the editor and host registries, host first.
+///
+/// Host-first matches the old `complete` arg-kind order. The old `complete`
+/// read the canonical name for [`ArgKind::ExCommand`] from the editor registry
+/// first; that cannot change the canonical here because no host command takes
+/// [`ArgKind::ExCommand`] and no host name or alias shadows one that does.
+fn resolve_registry_command<H, Ctx>(
+    word: &str,
+    editor_reg: &Registry<H>,
+    host_reg: &HostRegistry<Ctx>,
+) -> Option<ResolvedCommand>
+where
+    H: hjkl_engine::Host,
+{
+    if let Some(cmd) = host_reg.resolve(word) {
+        return Some(ResolvedCommand {
+            name: cmd.name(),
+            arg_kind: cmd.arg_kind(),
+            arg_choices: cmd.arg_choices(),
+        });
+    }
+    let cmd = editor_reg.resolve(word)?;
+    Some(ResolvedCommand {
+        name: cmd.name,
+        arg_kind: cmd.arg_kind,
+        arg_choices: &[],
+    })
+}
+
 /// Like [`complete`], but for the COMMAND-NAME position it returns enriched
 /// [`CommandCandidate`]s (name + arg metadata) instead of bare strings. Returns
 /// `(replace_range, Vec<CommandCandidate>)`. For ARG positions (caret past the
@@ -323,6 +370,24 @@ pub fn complete_command_meta<H, Ctx>(
 ) -> (std::ops::Range<usize>, Vec<CommandCandidate>)
 where
     H: hjkl_engine::Host,
+{
+    complete_command_meta_with_lookup(line, caret, names, |word| {
+        resolve_registry_command(word, editor_reg, host_reg)
+    })
+}
+
+/// Like [`complete_command_meta`], but resolves each candidate through
+/// `resolve` instead of the two registries. `resolve` is the caller's one
+/// command lookup (for example the app command table followed by its
+/// fallbacks); `None` for an unknown command is treated as [`ArgKind::None`].
+pub fn complete_command_meta_with_lookup<F>(
+    line: &str,
+    caret: usize,
+    names: &[String],
+    resolve: F,
+) -> (std::ops::Range<usize>, Vec<CommandCandidate>)
+where
+    F: Fn(&str) -> Option<ResolvedCommand>,
 {
     let caret = caret.min(line.len());
     // Skip past any leading range/count prefix so `:%sort`, `:2d`, `:'a,'bmove`
@@ -348,11 +413,7 @@ where
     let candidates: Vec<CommandCandidate> = names
         .into_iter()
         .map(|name| {
-            let arg_kind = host_reg
-                .resolve(&name)
-                .map(|c| c.arg_kind())
-                .or_else(|| editor_reg.resolve(&name).map(|c| c.arg_kind))
-                .unwrap_or(ArgKind::None);
+            let arg_kind = resolve(&name).map_or(ArgKind::None, |c| c.arg_kind);
             let takes_arg = arg_kind != ArgKind::None;
             let usage = arg_kind_usage(arg_kind);
             CommandCandidate {
@@ -716,6 +777,28 @@ pub fn complete<H, Ctx>(
 where
     H: hjkl_engine::Host,
 {
+    complete_with_lookup(line, caret, names, sources, |word| {
+        resolve_registry_command(word, editor_reg, host_reg)
+    })
+}
+
+/// Like [`complete`], but resolves the command word through `resolve` instead
+/// of the two registries. `resolve` is the caller's one command lookup (for
+/// example the app command table followed by its fallbacks); `None` for an
+/// unknown command is treated as [`ArgKind::None`].
+/// [`ResolvedCommand::arg_choices`] is consulted only when the resolved kind
+/// is [`ArgKind::Enum`], where its choices overwrite
+/// [`ArgSources::enum_choices`].
+pub fn complete_with_lookup<F>(
+    line: &str,
+    caret: usize,
+    names: &[String],
+    sources: &ArgSources<'_>,
+    resolve: F,
+) -> Completions
+where
+    F: Fn(&str) -> Option<ResolvedCommand>,
+{
     let caret = caret.min(line.len());
     // Skip a leading range/count prefix for the command-NAME position only; the
     // arg path below is unchanged (still keyed off the full line).
@@ -736,11 +819,8 @@ where
     // `has_arg_space` gate because `:g/foo/d` has no space after the command
     // word — its separator abuts the name.)
     let cmd_name = &line[..cmd_token_end];
-    let arg_kind = host_reg
-        .resolve(cmd_name)
-        .map(|c| c.arg_kind())
-        .or_else(|| editor_reg.resolve(cmd_name).map(|c| c.arg_kind))
-        .unwrap_or(ArgKind::None);
+    let resolved = resolve(cmd_name);
+    let arg_kind = resolved.map_or(ArgKind::None, |c| c.arg_kind);
 
     // `ExCommand`: the argument is itself an inner ex command whose NAME we
     // complete. Two forms, distinguished by the resolved CANONICAL name:
@@ -751,11 +831,10 @@ where
     //     command; it starts at the first non-blank after the command word, and
     //     any ex command name is a candidate (the merged `names` set).
     if arg_kind == ArgKind::ExCommand {
-        let canonical = editor_reg
-            .resolve(cmd_name)
-            .map(|c| c.name)
-            .or_else(|| host_reg.resolve(cmd_name).map(|c| c.name()));
-        let is_global = matches!(canonical, Some("global" | "global!" | "vglobal"));
+        let is_global = matches!(
+            resolved.map(|c| c.name),
+            Some("global" | "global!" | "vglobal")
+        );
         let (inner_start, candidates): (usize, Vec<String>) = if is_global {
             match global_inner_start(line, cmd_token_end, caret) {
                 Some(start) => (
@@ -792,14 +871,12 @@ where
         return Completions::empty(caret);
     }
     // For `ArgKind::Enum`, augment the sources with the resolved command's
-    // fixed choice list (host commands only — the editor registry carries no
-    // enum values) so `complete_arg` can offer them.
+    // fixed choice list (host commands and table entries carry them; the
+    // editor registry carries no enum values) so `complete_arg` can offer them.
     let mut owned;
     let sources = if arg_kind == ArgKind::Enum {
         owned = *sources;
-        owned.enum_choices = host_reg
-            .resolve(cmd_name)
-            .map_or(&[][..], |c| c.arg_choices());
+        owned.enum_choices = resolved.map_or(&[][..], |c| c.arg_choices);
         &owned
     } else {
         sources
@@ -2170,5 +2247,147 @@ mod tests {
         uniq.dedup();
         assert_eq!(merged.len(), uniq.len(), "merged names must be deduped");
         assert_eq!(merged.len(), 7);
+    }
+
+    // ── lookup-driven completion ───────────────────────────────────────────
+
+    #[test]
+    fn complete_with_lookup_takes_arg_kind_and_choices_from_the_lookup() {
+        let names = str_vec(&["debug", "write"]);
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), b"x").unwrap();
+        let sources = ArgSources {
+            cwd: Some(tmp.path()),
+            ..Default::default()
+        };
+        let lookup = |word: &str| match word {
+            "debug" => Some(ResolvedCommand {
+                name: "debug",
+                arg_kind: ArgKind::Enum,
+                arg_choices: &["on", "off"],
+            }),
+            "write" => Some(ResolvedCommand {
+                name: "write",
+                arg_kind: ArgKind::Path,
+                arg_choices: &[],
+            }),
+            _ => None,
+        };
+
+        // Enum choices come from the lookup, sorted and filtered by prefix.
+        let r = complete_with_lookup("debug ", 6, &names, &sources, lookup);
+        assert_eq!(r.kind, CompletionKind::Choice);
+        assert_eq!(r.candidates, vec!["off".to_string(), "on".to_string()]);
+        let r = complete_with_lookup("debug o", 7, &names, &sources, lookup);
+        assert_eq!(r.candidates, vec!["off".to_string(), "on".to_string()]);
+        let r = complete_with_lookup("debug on", 8, &names, &sources, lookup);
+        assert_eq!(r.candidates, vec!["on".to_string()]);
+
+        // Arg kind comes from the lookup too: `write` completes paths.
+        let r = complete_with_lookup("write ", 6, &names, &sources, lookup);
+        assert_eq!(r.kind, CompletionKind::Path);
+        assert_eq!(r.candidates, vec!["a.txt".to_string()]);
+
+        // Command-candidate metadata comes from the lookup.
+        let (range, cands) = complete_command_meta_with_lookup("deb", 3, &names, lookup);
+        assert_eq!(range, 0..3);
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].name, "debug");
+        assert_eq!(cands[0].arg_kind, ArgKind::Enum);
+        assert!(cands[0].takes_arg);
+        assert_eq!(cands[0].usage, "<value>");
+    }
+
+    #[test]
+    fn complete_with_lookup_never_falls_back_to_the_registries() {
+        use crate::ExCommand;
+        use hjkl_engine::DefaultHost;
+
+        fn noop(
+            _: &mut hjkl_engine::Editor<hjkl_buffer::View, DefaultHost>,
+            _: &str,
+            _: Option<crate::range::LineRange>,
+        ) -> Option<crate::effect::ExEffect> {
+            None
+        }
+
+        let mut reg = Registry::<DefaultHost>::new();
+        reg.add(ExCommand {
+            name: "write",
+            aliases: &[],
+            arg_kind: ArgKind::Path,
+            min_prefix: 1,
+            run: noop,
+        });
+        let host_reg = HostRegistry::<()>::new();
+        let names = merged_command_names(&reg, &host_reg, &[]);
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), b"x").unwrap();
+        let sources = ArgSources {
+            cwd: Some(tmp.path()),
+            ..Default::default()
+        };
+        let lookup = |_: &str| None;
+
+        // The registry knows `write` takes a Path, but the lookup is the only
+        // resolver these entry points consult.
+        let r = complete_with_lookup("write ", 6, &names, &sources, lookup);
+        assert_eq!(r.kind, CompletionKind::None);
+        assert!(r.candidates.is_empty());
+        let (_, cands) = complete_command_meta_with_lookup("write", 5, &names, lookup);
+        assert_eq!(cands[0].arg_kind, ArgKind::None);
+        assert!(!cands[0].takes_arg);
+
+        // The registry-driven entry points still see the Path, so the fixture
+        // really carries the metadata the lookup overrides.
+        let r = complete("write ", 6, &names, &reg, &host_reg, &sources);
+        assert_eq!(r.kind, CompletionKind::Path);
+        assert_eq!(r.candidates, vec!["a.txt".to_string()]);
+        let (_, cands) = complete_command_meta("write", 5, &names, &reg, &host_reg);
+        assert_eq!(cands[0].arg_kind, ArgKind::Path);
+    }
+
+    #[test]
+    fn complete_with_lookup_completes_inner_commands_for_ex_command_kinds() {
+        let names = str_vec(&["global", "cdo", "substitute", "delete", "d"]);
+        let sources = ArgSources::default();
+        let lookup = |word: &str| match word {
+            "cdo" => Some(ResolvedCommand {
+                name: "cdo",
+                arg_kind: ArgKind::ExCommand,
+                arg_choices: &[],
+            }),
+            "g" | "global" => Some(ResolvedCommand {
+                name: "global",
+                arg_kind: ArgKind::ExCommand,
+                arg_choices: &[],
+            }),
+            _ => None,
+        };
+
+        // `:cdo ` → the inner command names from the caller's merged set.
+        let r = complete_with_lookup("cdo ", 4, &names, &sources, lookup);
+        assert_eq!(r.kind, CompletionKind::Command);
+        for want in ["substitute", "delete", "d"] {
+            assert!(
+                r.candidates.contains(&want.to_string()),
+                "expected {want:?} in {:?}",
+                r.candidates
+            );
+        }
+
+        // `:g/pat/d` → the alias resolves to canonical `global`, so the inner
+        // `:g` sub-command set is used and filtered to `d`.
+        let line = "g/pat/d";
+        let r = complete_with_lookup(line, line.len(), &names, &sources, lookup);
+        assert_eq!(r.kind, CompletionKind::Command);
+        assert_eq!(r.candidates, vec!["d".to_string()]);
+        assert_eq!(r.replace_range, 6..7);
+
+        // Candidate metadata reports the lookup's ExCommand kind and usage.
+        let (_, cands) = complete_command_meta_with_lookup("cdo", 3, &names, lookup);
+        assert_eq!(cands[0].arg_kind, ArgKind::ExCommand);
+        assert!(cands[0].takes_arg);
+        assert_eq!(cands[0].usage, "<cmd>");
     }
 }
