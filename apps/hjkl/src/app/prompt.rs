@@ -750,11 +750,8 @@ impl App {
         let last = self.active_editor().last_search();
         match last {
             Some(p) if !p.is_empty() => {
-                if let Ok(re) = regex::Regex::new(&p) {
-                    self.active_editor_mut().set_search_pattern(Some(re));
-                } else {
-                    self.active_editor_mut().set_search_pattern(None);
-                }
+                let compiled = self.compile_search_pattern(&p).ok();
+                self.active_editor_mut().set_search_pattern(compiled);
             }
             _ => self.active_editor_mut().set_search_pattern(None),
         }
@@ -884,18 +881,30 @@ impl App {
             self.active_editor_mut().set_search_pattern(None);
             return;
         }
-        let case_insensitive = self.active_editor().settings().ignore_case
-            && !(self.active_editor().settings().smartcase
-                && pattern.chars().any(|c| c.is_uppercase()));
-        let effective: std::borrow::Cow<'_, str> = if case_insensitive {
-            std::borrow::Cow::Owned(format!("(?i){pattern}"))
-        } else {
-            std::borrow::Cow::Borrowed(pattern.as_str())
+        let compiled = self.compile_search_pattern(&pattern).ok();
+        self.active_editor_mut().set_search_pattern(compiled);
+    }
+
+    /// Compile a `/` or `?` pattern the way the engine's search commit does:
+    /// translate vim regex magic (`\v`, `\V`, `\m`, `\M`, …), strip `\c`/`\C`
+    /// case overrides and apply `ignorecase`/`smartcase` before building the
+    /// regex (the compile half of `Editor::push_search_pattern`).
+    fn compile_search_pattern(&self, pattern: &str) -> Result<regex::Regex, regex::Error> {
+        use hjkl_engine::search::{
+            CaseMode,
+            resolve_case_mode,
         };
-        match regex::Regex::new(&effective) {
-            Ok(re) => self.active_editor_mut().set_search_pattern(Some(re)),
-            Err(_) => self.active_editor_mut().set_search_pattern(None),
-        }
+        let editor = self.active_editor();
+        let base =
+            CaseMode::from_options(editor.settings().ignore_case, editor.settings().smartcase);
+        let last_sub = editor.last_substitute_replacement();
+        let (stripped, mode) = resolve_case_mode(pattern, base, &last_sub);
+        let src = if mode == CaseMode::Insensitive {
+            format!("(?i){stripped}")
+        } else {
+            stripped
+        };
+        regex::Regex::new(&src)
     }
 
     pub(crate) fn commit_search(&mut self, pattern: &str) {
@@ -908,14 +917,8 @@ impl App {
             self.active_editor_mut().set_search_pattern(None);
             return;
         };
-        let case_insensitive = self.active_editor().settings().ignore_case
-            && !(self.active_editor().settings().smartcase && p.chars().any(|c| c.is_uppercase()));
-        let compile_src: std::borrow::Cow<'_, str> = if case_insensitive {
-            std::borrow::Cow::Owned(format!("(?i){p}"))
-        } else {
-            std::borrow::Cow::Borrowed(p.as_str())
-        };
-        match regex::Regex::new(&compile_src) {
+        let compiled = self.compile_search_pattern(&p);
+        match compiled {
             Ok(re) => {
                 self.active_editor_mut().set_search_pattern(Some(re));
                 let forward = self.search_dir == SearchDir::Forward;

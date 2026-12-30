@@ -192,6 +192,92 @@ fn search_backward_prompt_uses_question_dir() {
     assert!(!app.active_editor().last_search_forward());
 }
 
+/// `\c` forces a case-insensitive search even though `smartcase` would make
+/// the uppercase `Foo` sensitive — the app prompt resolves case the same way
+/// the engine's search commit does.
+#[test]
+fn search_lower_c_override_finds_uppercase_under_smartcase() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "bar\nFOO\nbaz");
+    feed_keys(&mut app, ":set ignorecase smartcase\r");
+    feed_keys(&mut app, "/\\cFoo\r");
+    assert_eq!(app.active_editor().cursor(), (1, 0));
+    assert_eq!(
+        app.active_editor().last_search(),
+        Some("\\cFoo".to_string())
+    );
+}
+
+/// `\V` (very nomagic) makes `.` a literal, so the app prompt skips "acb"
+/// and lands on the literal "a.b".
+#[test]
+fn search_very_nomagic_dot_is_literal() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "acb\na.b");
+    feed_keys(&mut app, "/\\Va.b\r");
+    assert_eq!(app.active_editor().cursor(), (1, 0));
+    assert_eq!(
+        app.active_editor().last_search(),
+        Some("\\Va.b".to_string())
+    );
+}
+
+/// `\v` (very magic) makes `\d+` a digit run, matching the engine's
+/// translation rather than a vertical-tab escape that matches nothing.
+#[test]
+fn search_very_magic_digit_run() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "abc 123 def");
+    feed_keys(&mut app, "/\\v\\d+\r");
+    assert_eq!(app.active_editor().cursor(), (0, 4));
+    assert_eq!(
+        app.active_editor().last_search(),
+        Some("\\v\\d+".to_string())
+    );
+}
+
+/// The live preview compiles with the same `\c` override as a committed
+/// search, so highlights appear while typing.
+#[test]
+fn live_preview_search_honours_lower_c_override() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "bar\nFOO\nbaz");
+    feed_keys(&mut app, ":set ignorecase smartcase\r");
+    app.open_search_prompt(SearchDir::Forward);
+    type_search(&mut app, "\\cFoo");
+    let pattern = app
+        .active_editor()
+        .search_state()
+        .pattern
+        .clone()
+        .expect("live preview must compile \\cFoo");
+    assert!(pattern.is_match("FOO"));
+}
+
+/// Cancelling a search prompt restores the last committed pattern through the
+/// same compile, so a `\c` pattern keeps its override instead of clearing the
+/// highlight.
+#[test]
+fn cancelling_search_prompt_restores_last_search_with_case_override() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "bar\nFOO\nbaz");
+    feed_keys(&mut app, ":set ignorecase smartcase\r");
+    feed_keys(&mut app, "/\\cFoo\r");
+    assert_eq!(app.active_editor().cursor(), (1, 0));
+
+    feed_keys(&mut app, "/x");
+    app.handle_search_field_key(key(KeyCode::Esc));
+    app.handle_search_field_key(key(KeyCode::Esc));
+    assert!(app.search_field.is_none(), "Esc Esc must close the prompt");
+    let pattern = app
+        .active_editor()
+        .search_state()
+        .pattern
+        .clone()
+        .expect("the restored last search must compile");
+    assert!(pattern.is_match("FOO"));
+}
+
 // ── :set background= tests ───────────────────────────────────────────────
 
 #[test]
