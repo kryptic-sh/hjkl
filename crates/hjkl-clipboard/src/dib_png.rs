@@ -434,6 +434,26 @@ pub fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, ClipboardError> {
 /// bitmap (a PrintScreen capture, say) leaves the fourth byte unused at 0, and
 /// pasting a wholly transparent picture is never what was copied.
 pub fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, ClipboardError> {
+    let header = read_dib_header(dib)?;
+    let image_data = &dib[DIB_HEADER_SIZE as usize..];
+    let rows = dib_pixels(image_data, &header);
+    Ok(write_png(&header, &rows))
+}
+
+/// Validated `BITMAPV5HEADER` fields and the sizes derived from them.
+struct DibHeader {
+    width: u32,
+    height: u32,
+    top_down: bool,
+    channels: usize,
+    /// Where each channel sits in a stored pixel: (red, green, blue, alpha).
+    layout: (usize, usize, usize, Option<usize>),
+    row_bytes: usize,
+    stride: usize,
+}
+
+/// Parse and validate the `BITMAPV5HEADER` fields of `dib`.
+fn read_dib_header(dib: &[u8]) -> Result<DibHeader, ClipboardError> {
     let bad = |msg: &'static str| ClipboardError::io_other(msg);
 
     if dib.len() < DIB_HEADER_SIZE as usize {
@@ -515,13 +535,28 @@ pub fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, ClipboardError> {
         return Err(bad("DIB pixel data shorter than expected"));
     }
 
-    // --- Extract rows, converting BGR(A) -> RGB(A) ---
-    let mut rows: Vec<Vec<u8>> = Vec::with_capacity(height as usize);
-    for r in 0..height as usize {
-        let src = &image_data[r * stride..r * stride + width as usize * channels];
-        let mut row = Vec::with_capacity(width as usize * channels);
+    Ok(DibHeader {
+        width,
+        height,
+        top_down,
+        channels,
+        layout,
+        row_bytes,
+        stride,
+    })
+}
+
+/// Extract rows from `image_data`, converting BGR(A) -> RGB(A).
+fn dib_pixels(image_data: &[u8], header: &DibHeader) -> Vec<Vec<u8>> {
+    let width = header.width as usize;
+    let channels = header.channels;
+    let stride = header.stride;
+    let mut rows: Vec<Vec<u8>> = Vec::with_capacity(header.height as usize);
+    for r in 0..header.height as usize {
+        let src = &image_data[r * stride..r * stride + width * channels];
+        let mut row = Vec::with_capacity(width * channels);
         if channels == 4 {
-            let (r, g, b, a) = layout;
+            let (r, g, b, a) = header.layout;
             for px in src.as_chunks::<4>().0 {
                 row.extend_from_slice(&[px[r], px[g], px[b], a.map_or(u8::MAX, |a| px[a])]);
             }
@@ -543,17 +578,25 @@ pub fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, ClipboardError> {
     }
 
     // Bottom-up DIB stores rows in reverse order — flip so index 0 is the top.
-    if !top_down {
+    if !header.top_down {
         rows.reverse();
     }
 
-    // --- Build PNG ---
+    rows
+}
+
+/// Write `rows` as a PNG byte stream.
+fn write_png(header: &DibHeader, rows: &[Vec<u8>]) -> Vec<u8> {
+    let width = header.width;
+    let height = header.height;
+    let channels = header.channels;
+    let row_bytes = header.row_bytes;
     let color_type: u8 = if channels == 4 {
         PNG_COLOR_RGBA
     } else {
         PNG_COLOR_RGB
     };
-    // `row_bytes` (width * channels) was computed with checked math above.
+    // `row_bytes` (width * channels) is checked in `read_dib_header`.
 
     // IHDR data
     let mut ihdr = Vec::with_capacity(13);
@@ -567,7 +610,7 @@ pub fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, ClipboardError> {
 
     // Build raw filtered scanline data (filter type 0 = None per row).
     let mut raw = Vec::with_capacity(height as usize * (1 + row_bytes));
-    for row in &rows {
+    for row in rows {
         raw.push(0); // filter type: None
         raw.extend_from_slice(row);
     }
@@ -584,7 +627,7 @@ pub fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, ClipboardError> {
     write_chunk(&mut out, b"IDAT", &compressed);
     write_chunk(&mut out, b"IEND", &[]);
 
-    Ok(out)
+    out
 }
 
 // ---------------------------------------------------------------------------
