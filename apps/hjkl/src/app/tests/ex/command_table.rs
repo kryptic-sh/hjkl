@@ -1097,9 +1097,9 @@ fn unsaved_need_refuses_with_the_exact_e37() {
     assert_eq!(app.bus.last_body_or_empty(), expected);
 }
 
-/// The special need refuses the command-line window with E11, and `:only`
-/// there leaves the layout open. `only_focused_window` keeps its own guard
-/// for its `<C-w>o` caller, so `:only` refuses through that too.
+/// The special need refuses the command-line window with E11, and both `:only`
+/// and the `<C-w>o` action there leave the layout open. The gate enforces it
+/// for both callers; the handler has no guard of its own.
 #[test]
 fn special_need_refuses_the_cmdline_window_with_e11() {
     let mut app = App::new(None, false, None, None).unwrap();
@@ -1121,10 +1121,20 @@ fn special_need_refuses_the_cmdline_window_with_e11() {
     assert_eq!(app.bus.last_body_or_empty(), crate::app::window::E11);
 
     let leaves_before = app.layout().leaves().len();
+    app.bus.info("before :only");
     app.dispatch_ex("only");
     assert!(
         app.cmdline_win.is_some(),
         "a refused :only must leave the command-line window open"
+    );
+    assert_eq!(app.layout().leaves().len(), leaves_before);
+    assert_eq!(app.bus.last_body_or_empty(), crate::app::window::E11);
+
+    app.bus.info("before <C-w>o");
+    app.dispatch_action(crate::keymap_actions::AppAction::OnlyFocusedWindow, 1);
+    assert!(
+        app.cmdline_win.is_some(),
+        "a refused <C-w>o action must leave the command-line window open"
     );
     assert_eq!(app.layout().leaves().len(), leaves_before);
     assert_eq!(app.bus.last_body_or_empty(), crate::app::window::E11);

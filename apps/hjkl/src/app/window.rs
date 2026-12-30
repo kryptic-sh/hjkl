@@ -331,14 +331,11 @@ impl App {
     ///
     /// When the focused window IS a dock this is a no-op: `:only` from a
     /// special window must not collapse the regular splits behind it (vim's
-    /// behaviour), and `only(dock, pinned)` would keep only docks. In the
-    /// command-line window it is refused with E11, and from an editor window it
-    /// closes that window.
+    /// behaviour), and `only(dock, pinned)` would keep only docks. The
+    /// command-line window is refused with E11 by the needs gate (`:only` and
+    /// `AppAction::OnlyFocusedWindow` both declare `NotCmdlineWindow`); from an
+    /// editor window it closes that window.
     pub fn only_focused_window(&mut self) {
-        if self.is_cmdline_win_focused() {
-            self.bus.error(E11);
-            return;
-        }
         let focused = self.focused_window();
         if self.window_is_pane(focused) {
             return;

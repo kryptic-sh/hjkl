@@ -26,6 +26,7 @@ use crate::picker::PickerAction;
 use super::command_table::{
     Needs,
     ShellRule,
+    SpecialRule,
 };
 use super::{
     App,
@@ -57,15 +58,21 @@ pub enum Command<'a> {
 ///
 /// The same [`Needs`] the command table declares, checked with the same
 /// [`Needs::refuse`] messages: an action gated here carries no second guard
-/// in its handler. Only `shell` and `file` are set; no unsaved-changes need
-/// is expressed here yet (actions such as `QuitOrClose` keep that logic, and
-/// actions that read the buffer file by name but are not gated here, such as
-/// `GitFileHistory`, keep their own guard).
+/// in its handler. Only `shell`, `file` and `special` are set; no
+/// unsaved-changes need is expressed here yet (actions such as `QuitOrClose`
+/// keep that logic, and actions that read the buffer file by name but are not
+/// gated here, such as `GitFileHistory`, keep their own guard).
 fn action_needs(action: &AppAction) -> Needs {
     match action {
         // The grep picker's source runs a grep program.
         AppAction::OpenGrepPicker => Needs {
             shell: ShellRule::ShellOut,
+            ..Needs::NONE
+        },
+        // `:only`'s handler refuses the command-line window through the table's
+        // special need; the `<C-w>o` action runs the same handler.
+        AppAction::OnlyFocusedWindow => Needs {
+            special: SpecialRule::NotCmdlineWindow,
             ..Needs::NONE
         },
         _ => Needs::NONE,

@@ -108,20 +108,39 @@ fn changing_commands_are_refused_in_the_blame_view() {
     }
 }
 
-/// `:!`, `:r !cmd`, `:%!cmd`, `:grep` and `:make` all need a shell: each is
-/// refused with the `E: `-prefixed message while shell-out is disabled, and
-/// none of them runs or changes the buffer.
+/// `:!`, `:r !cmd`, `:%!cmd`, `:grep`, `:lgrep`, `:make` and `:lmake` all
+/// need a shell: each is refused with the `E: `-prefixed message while
+/// shell-out is disabled, and none of them runs, changes the buffer or fills a
+/// list.
 #[test]
 fn shell_commands_are_refused_while_shell_out_is_disabled() {
     let mut app = App::new(None, false, None, None).unwrap();
     seed_buffer(&mut app, "a\nb");
     hjkl_engine::policy::with_shell_disabled_for_test(|| {
-        for cmd in ["!echo hi", "%!cat", "r !echo hi", "grep needle", "make"] {
+        for cmd in [
+            "!echo hi",
+            "%!cat",
+            "r !echo hi",
+            "grep needle",
+            "lgrep needle",
+            "make",
+            "lmake",
+        ] {
             app.dispatch_ex(cmd);
             assert_eq!(
                 app.bus.last_body_or_empty(),
                 "E: shell commands are disabled in this mode (pass --allow-shell to enable)",
                 "`:{}`",
+                cmd
+            );
+            assert!(
+                app.quickfix.is_empty(),
+                "`:{}` must not fill the quickfix list",
+                cmd
+            );
+            assert!(
+                app.loclist.is_empty(),
+                "`:{}` must not fill the location list",
                 cmd
             );
         }

@@ -54,7 +54,7 @@ fn quickfix_make_parses_output_into_list() {
 
     let mut app = App::new(None, false, None, None).unwrap();
     app.active_editor_mut().settings_mut().makeprg = script.to_string_lossy().into_owned();
-    app.handle_quickfix_command(QfCommand::Make(String::new()));
+    app.dispatch_ex("make");
 
     assert_eq!(app.quickfix.len(), 1, ":make should populate the list");
     assert!(app.quickfix_open(), ":make with errors opens the dock");
@@ -1425,7 +1425,9 @@ fn no_close_path_leaves_a_dock_as_the_last_window() {
         }),
         ("<C-w>c", |a| a.close_focused_window()),
         ("<C-w>q", |a| a.dispatch_action(AppAction::QuitOrClose, 1)),
-        ("<C-w>o", |a| a.only_focused_window()),
+        ("<C-w>o", |a| {
+            a.dispatch_action(AppAction::OnlyFocusedWindow, 1)
+        }),
     ];
 
     for (name, run) in paths {

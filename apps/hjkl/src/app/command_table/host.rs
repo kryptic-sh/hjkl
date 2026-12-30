@@ -636,9 +636,10 @@ fn lsp_info(
 /// whole surface (install/uninstall/update and the no-arg picker, whose
 /// selection triggers installs) in `--embed` / `--nvim-api` / `--headless`
 /// mode unless the host passed `--allow-shell`, before this handler runs.
-/// Auditors: see the `:!` gate in `hjkl-ex/src/shell.rs` and the `:make` /
-/// `:grep` guards in `quickfix.rs` — same policy; `:!` prints the same
-/// message, `:make`/`:grep` the shell-out one.
+/// Auditors: the shell gate lives in `crates/hjkl-ex/src/builtins/needs.rs`
+/// (`Needs::refuse` / `SHELL_COMMANDS_DISABLED`) — same policy; `:!`,
+/// `:grep`/`:lgrep` and `:make`/`:lmake` print this same `E: ` message (the
+/// app-table `ShellRule::ShellOut` entries print `SHELL_OUT_DISABLED`).
 fn anvil(
     app: &mut App,
     line: &str,
