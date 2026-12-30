@@ -2833,87 +2833,6 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
     (build_normal_status_bar(app, width), None)
 }
 
-/// Format the status line as a plain string (unit-test helper).
-///
-/// `readonly` and `is_new_file` mirror the app state flags.
-/// Filename is truncated with `…` when necessary.
-#[cfg(test)]
-pub fn format_status_line(
-    mode: &str,
-    filename: &str,
-    dirty: bool,
-    row: usize,
-    col: usize,
-    total_lines: usize,
-    width: u16,
-) -> String {
-    format_status_line_full(
-        mode,
-        filename,
-        dirty,
-        false,
-        false,
-        row,
-        col,
-        total_lines,
-        width,
-    )
-}
-
-/// Full status line formatter with readonly + new-file flags.
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub fn format_status_line_full(
-    mode: &str,
-    filename: &str,
-    dirty: bool,
-    readonly: bool,
-    is_new_file: bool,
-    row: usize,
-    col: usize,
-    total_lines: usize,
-    width: u16,
-) -> String {
-    let dirty_marker = if dirty { "*" } else { " " };
-    let ro_tag = if readonly { " [RO]" } else { "" };
-    let new_tag = if is_new_file { " [New File]" } else { "" };
-    let pct = ((row + 1) * 100).checked_div(total_lines).unwrap_or(0);
-    let pos = format!("{}:{}", row + 1, col + 1);
-    let pct_str = format!("{pct}%");
-    let right = format!("{pos}  {pct_str} ");
-    let left_prefix = format!(" {mode}  {dirty_marker} ");
-    let suffix = format!("{ro_tag}{new_tag}");
-    let w = width as usize;
-    let reserved = left_prefix.len() + suffix.len() + right.len();
-    let avail_for_name = w.saturating_sub(reserved);
-    let truncated: String = if filename.chars().count() <= avail_for_name {
-        filename.to_string()
-    } else if avail_for_name <= 1 {
-        String::new()
-    } else {
-        let keep = avail_for_name.saturating_sub(1);
-        // Walk from the end to find the byte start of the last `keep` chars,
-        // avoiding a panic when `filename` contains multibyte characters.
-        let start_byte = filename
-            .char_indices()
-            .rev()
-            .nth(keep.saturating_sub(1))
-            .map_or(0, |(byte_idx, _)| byte_idx);
-        format!("\u{2026}{}", &filename[start_byte..])
-    };
-    let left = format!("{left_prefix}{truncated}{suffix}");
-    let used = left.len() + right.len();
-    let pad_count = w.saturating_sub(used);
-    let spacer = " ".repeat(pad_count);
-    format!("{left}{spacer}{right}")
-}
-
-/// Format the write-success status message. Used in tests.
-#[cfg(test)]
-pub fn format_write_message(path: &str, lines: usize, bytes: usize) -> String {
-    format!("\"{}\" {}L, {}B written", path, lines, bytes)
-}
-
 /// Render the status-line content for `app` at the given `width` and return
 /// the concatenated plaintext string. Used in unit tests to assert which
 /// branch (full-line banner vs normal bar) fires.
@@ -3197,98 +3116,145 @@ fn centered_rect(pct_x: u16, pct_y: u16, area: Rect) -> Rect {
 mod tests {
     use super::*;
 
+    /// An `App` with an unnamed, empty, non-splash buffer for the status-line
+    /// tests.
+    fn status_app() -> App {
+        let mut app = App::new(None, false, None, None).unwrap();
+        app.start_screen = None;
+        app
+    }
+
+    /// Open `path` in `app` without touching the user's swap, undo or cursor
+    /// stores: swap is disabled for the session, and the undo/cursor
+    /// persistence is off.
+    fn open_isolated(app: &mut App, path: &std::path::Path) {
+        app.disable_swapfiles();
+        app.config.editor.undofile = false;
+        app.config.editor.restore_cursor = false;
+        app.dispatch_ex(&format!("e {}", path.display()));
+    }
+
+    /// Replace the active buffer's content (marks the buffer dirty).
+    fn set_content(app: &mut App, content: &str) {
+        hjkl_engine::BufferEdit::replace_all(app.active_editor_mut().buffer_mut(), content);
+    }
+
+    /// A numbered buffer of `count` lines, cursor at `(row, col)`.
+    fn app_at_line(count: usize, row: usize, col: usize) -> App {
+        let mut app = status_app();
+        let content: String = (1..=count)
+            .map(|i| format!("line{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        set_content(&mut app, &content);
+        app.active_editor_mut().jump_cursor(row, col);
+        app
+    }
+
     #[test]
     fn status_line_normal_mode_no_name() {
-        let s = format_status_line("NORMAL", "[No Name]", false, 0, 0, 1, 60);
-        assert!(s.contains("NORMAL"));
-        assert!(s.contains("[No Name]"));
-        assert!(s.contains("1:1"));
-        assert!(s.contains("100%"));
+        let app = status_app();
+        let s = status_line_text(&app, 60);
+        assert!(s.contains("NORMAL"), "got {s:?}");
+        assert!(s.contains("[No Name]"), "got {s:?}");
+        assert!(s.contains("1:1"), "got {s:?}");
+        assert!(s.contains("100%"), "got {s:?}");
     }
 
     #[test]
     fn status_line_dirty_marker() {
-        let clean = format_status_line("NORMAL", "foo.txt", false, 0, 0, 1, 60);
-        let dirty = format_status_line("NORMAL", "foo.txt", true, 0, 0, 1, 60);
-        assert!(clean.contains(" [No Name]") || clean.contains(" foo.txt"));
-        // dirty marker is `*` in dirty, ` ` in clean
-        let dirty_idx = dirty.find('*');
-        assert!(dirty_idx.is_some(), "dirty status should contain '*'");
-        let clean_contains_star = clean.contains('*');
-        assert!(!clean_contains_star, "clean status should not contain '*'");
+        let mut app = status_app();
+        app.active_mut().filename = Some(std::path::PathBuf::from("foo.txt"));
+        let clean = status_line_text(&app, 60);
+        assert!(clean.contains("foo.txt"), "got {clean:?}");
+        assert!(
+            !clean.contains('\u{25cf}'),
+            "clean status must not show the dirty marker: {clean:?}"
+        );
+        set_content(&mut app, "edited");
+        let dirty = status_line_text(&app, 60);
+        assert!(
+            dirty.contains('\u{25cf}'),
+            "dirty status must show the dirty marker: {dirty:?}"
+        );
     }
 
     #[test]
     fn status_line_percentage() {
-        let s = format_status_line("NORMAL", "f.txt", false, 4, 0, 10, 60);
         // row 4 of 10 = 50%
-        assert!(s.contains("50%"));
+        let app = app_at_line(10, 4, 0);
+        let s = status_line_text(&app, 60);
+        assert!(s.contains("50%"), "got {s:?}");
     }
 
     #[test]
     fn status_line_fits_width() {
+        let mut app = app_at_line(100, 0, 0);
+        app.active_mut().filename = Some(std::path::PathBuf::from("myfile.rs"));
+        app.active_editor_mut().enter_insert_i(1);
         let width: u16 = 40;
-        let s = format_status_line("INSERT", "myfile.rs", true, 0, 0, 100, width);
-        assert_eq!(s.len(), width as usize);
-    }
-
-    #[test]
-    fn write_message_format() {
-        let msg = format_write_message("/tmp/foo.txt", 10, 128);
-        assert_eq!(msg, "\"/tmp/foo.txt\" 10L, 128B written");
+        let s = status_line_text(&app, width);
+        assert!(s.contains("INSERT"), "got {s:?}");
+        assert_eq!(s.chars().count(), width as usize, "got {s:?}");
     }
 
     #[test]
     fn status_line_readonly_tag() {
-        let s = format_status_line_full("NORMAL", "foo.txt", false, true, false, 0, 0, 1, 80);
-        assert!(s.contains("[RO]"), "readonly tag must appear");
+        let mut app = status_app();
+        app.active_mut().filename = Some(std::path::PathBuf::from("foo.txt"));
+        let without_tag = status_line_text(&app, 80);
+        assert!(!without_tag.contains("[RO]"), "got {without_tag:?}");
+        app.active_editor_mut().settings_mut().readonly = true;
+        let s = status_line_text(&app, 80);
+        assert!(s.contains("[RO]"), "readonly tag must appear: {s:?}");
     }
 
     #[test]
     fn status_line_new_file_tag() {
-        let s = format_status_line_full("NORMAL", "newfile.txt", false, false, true, 0, 0, 1, 80);
-        assert!(s.contains("[New File]"), "new-file tag must appear");
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("newfile.txt");
+        let mut app = status_app();
+        open_isolated(&mut app, &path);
+        let s = status_line_text(&app, 80);
+        assert!(s.contains("newfile.txt"), "got {s:?}");
+        assert!(s.contains("[New File]"), "new-file tag must appear: {s:?}");
     }
 
     #[test]
     fn status_line_truncates_long_filename() {
-        // Very narrow terminal — filename must be truncated.
+        let mut app = status_app();
         let long = "some/very/long/path/to/a/deeply/nested/file.rs";
-        let s = format_status_line_full("NORMAL", long, false, false, false, 0, 0, 1, 30);
-        // Truncated filename starts with `…`
+        app.active_mut().filename = Some(std::path::PathBuf::from(long));
+        let width: u16 = 30;
+        let s = status_line_text(&app, width);
         assert!(
-            s.contains('\u{2026}'),
-            "truncated filename must start with …"
+            s.contains("\u{2026}/file.rs"),
+            "truncated filename must keep the tail behind …: {s:?}"
         );
+        assert_eq!(s.chars().count(), width as usize, "got {s:?}");
     }
 
-    /// Truncating a filename that contains multibyte chars must not panic.
-    ///
-    /// Before the fix, `format_status_line_full` computed
-    /// `start = filename.len().saturating_sub(keep)` and sliced `&filename[start..]`.
-    /// `keep` is a display-width value, not a byte count; on a filename like
-    /// "éàü.rs" (each accent = 2 UTF-8 bytes), `filename.len() - keep` can land
-    /// inside a multibyte char, causing a panic "byte index N is not a char boundary".
+    /// Truncating a filename that contains multibyte chars must not panic and
+    /// must cut on a char boundary.
     #[test]
     fn status_line_truncates_multibyte_filename_no_panic() {
-        // 6 accented chars (2 bytes each) + ".rs" = 15 bytes, 9 chars.
-        // Force truncation with a narrow width so keep < byte_len.
-        let name = "éàüöïâ.rs";
-        // width=30 will likely force truncation; the exact geometry doesn't
-        // matter — we just need it to not panic and produce valid UTF-8.
-        let s = format_status_line_full("NORMAL", name, false, false, false, 0, 0, 1, 30);
-        // Result must be valid UTF-8 (String guarantees this on success).
-        // Also verify the ellipsis is present when the name was truncated.
-        let _ = s; // no panic = success
+        let mut app = status_app();
+        app.active_mut().filename = Some(std::path::PathBuf::from("éàüöïâ.rs"));
+        let width: u16 = 24;
+        let s = status_line_text(&app, width);
+        assert!(
+            s.contains("\u{2026}rs"),
+            "truncated multibyte name must keep the tail behind …: {s:?}"
+        );
+        assert_eq!(s.chars().count(), width as usize, "got {s:?}");
     }
 
     #[test]
-    fn status_line_arg_parsing_plus_n() {
-        // Smoke test: +5 → goto_line=Some(5). Tested via parse logic in main.
-        // Here we verify the status-line can handle being on line 5.
-        let s = format_status_line("NORMAL", "file.txt", false, 4, 0, 10, 60);
+    fn status_line_reports_cursor_position_at_line_five() {
         // row 4 (0-based) → 5 in display
-        assert!(s.contains("5:1"));
+        let app = app_at_line(10, 4, 0);
+        let s = status_line_text(&app, 60);
+        assert!(s.contains("5:1"), "got {s:?}");
     }
 
     #[test]

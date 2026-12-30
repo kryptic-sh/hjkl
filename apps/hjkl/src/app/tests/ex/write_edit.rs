@@ -242,3 +242,25 @@ fn colon_e_path_opens_file_via_hjkl_ex() {
 
     let _ = std::fs::remove_file(&path);
 }
+
+/// A successful `:w` reports the path, line count and byte count on the bus.
+#[test]
+fn a_write_reports_the_path_line_count_and_bytes() {
+    let td = tempfile::tempdir().unwrap();
+    let path = td.path().join("foo.txt");
+    std::fs::write(&path, "seed").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    // Keep swap, undo and cursor stores off the user's XDG dirs.
+    app.disable_swapfiles();
+    app.config.editor.undofile = false;
+    app.config.editor.restore_cursor = false;
+    app.dispatch_ex(&format!("e {}", path.display()));
+    seed_buffer(&mut app, "ab\ncd");
+    app.dispatch_ex("w");
+    let expected = format!("\"{}\" 2L, 6B written", path.display());
+    let msgs: Vec<&str> = app.bus.history().map(|h| h.body.as_str()).collect();
+    assert!(
+        msgs.iter().any(|m| *m == expected),
+        "expected {expected:?} on the bus, got {msgs:?}"
+    );
+}
