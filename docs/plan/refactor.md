@@ -1,16 +1,16 @@
 # Refactor: file sizes, seams, names and Rust idiom
 
-**Status: in progress (2026-12-29).** The owner asked for a plan that brings all
+**Status: in progress (2026-12-30).** The owner asked for a plan that brings all
 the code in line with the organisation rules in `AGENTS.md`, and gave the
-go-ahead on 2026-12-26. Test files (T1–T6) and engine and vim (E1a–E17,
-EC1–EC18) done 2026-12-29.
+go-ahead on 2026-12-26. Test files (T1–T6), engine and vim (E1a–E17, EC1–EC18)
+and libraries (L1–L15, LC1–LC14) done.
 
 This file holds the rules, the survey, the names, the idiom changes, the checks
 and the decisions. The slices for each area are in their own files:
 
 - test files: slices T1 to T6 — done 2026-12-29.
 - engine and vim: slices E1a–E17 and cuts EC1–EC18 — done 2026-12-29.
-- [libraries](./refactor-libraries.md): slices L1 to L15, then cuts LC1 to LC14.
+- libraries: moves L1–L15 and cuts LC1–LC14 — done 2026-12-30.
 - [the editor](./refactor-app.md): slices A1 to A17, then cuts AC1 to AC22.
 
 The line counts in the survey were measured at `5299c8a1`, with inline
