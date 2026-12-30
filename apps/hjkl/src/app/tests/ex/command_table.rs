@@ -1,6 +1,9 @@
 //! The app's command table: its names, its lookup, and the commands it
 //! carries where the old dispatch chain matched them by hand.
 
+use super::super::*;
+use super::app_with_file;
+
 use crate::app::command_table::{
     self as table,
     BarRule,
@@ -225,4 +228,141 @@ fn the_table_covers_the_completion_only_names() {
             .unwrap_or_else(|| panic!("`{name}` is offered by completion but not in the table"));
         assert_eq!(spec.name, name, "completion name `{name}` must be exact");
     }
+}
+
+/// `:wall` is in the table and wins over `hjkl-ex`'s single-buffer `:wall`:
+/// every changed buffer is written, not only the active one.
+#[test]
+fn wall_in_the_table_writes_every_changed_buffer() {
+    let td = tempfile::tempdir().unwrap();
+    let a = td.path().join("a.txt");
+    let b = td.path().join("b.txt");
+    std::fs::write(&a, "a\n").unwrap();
+    std::fs::write(&b, "b\n").unwrap();
+    let mut app = App::new(Some(a.clone()), false, None, None).unwrap();
+    seed_buffer(&mut app, "new a");
+    app.dispatch_ex(&format!("e {}", b.display()));
+    seed_buffer(&mut app, "new b");
+
+    app.dispatch_ex("wa");
+
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "new a\n");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "new b\n");
+}
+
+/// `:wall foo` never matched the app's whole-line `wall` arm and still falls
+/// through to the host/`hjkl-ex` path, where `:wall` saves only the active
+/// buffer. Pinned so the fallthrough shape is not changed silently.
+#[test]
+fn wall_with_an_argument_still_falls_through_to_the_ex_registry() {
+    let td = tempfile::tempdir().unwrap();
+    let a = td.path().join("a.txt");
+    let b = td.path().join("b.txt");
+    std::fs::write(&a, "a\n").unwrap();
+    std::fs::write(&b, "b\n").unwrap();
+    let mut app = App::new(Some(a.clone()), false, None, None).unwrap();
+    seed_buffer(&mut app, "new a");
+    app.dispatch_ex(&format!("e {}", b.display()));
+    seed_buffer(&mut app, "new b");
+
+    app.dispatch_ex("wall ignored");
+
+    assert_eq!(
+        std::fs::read_to_string(&b).unwrap(),
+        "new b\n",
+        "the fallthrough saves the active buffer"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&a).unwrap(),
+        "a\n",
+        "the app's write_all did not run"
+    );
+    assert!(app.is_dirty(0));
+}
+
+#[test]
+fn b_hash_reaches_the_table_and_reports_a_lone_buffer() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("b#");
+    assert_eq!(app.active_index(), 0);
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(
+        msg.contains("only one buffer"),
+        "expected the alt-buffer message, got: {msg}"
+    );
+}
+
+/// With an alternate file, `#` in `:b#` expands before dispatch (pre-expansion
+/// runs on the whole line), so the table's `b#` entry is not reached and the
+/// expanded line goes to the host `:b` command. Pre-existing behaviour, pinned
+/// here; C9 gates expansion per entry (`b#` expands nothing).
+#[test]
+fn b_hash_with_an_alternate_file_still_expands_the_hash_first() {
+    let td = tempfile::tempdir().unwrap();
+    let a = td.path().join("a.txt");
+    let b = td.path().join("b.txt");
+    std::fs::write(&a, "a\n").unwrap();
+    std::fs::write(&b, "b\n").unwrap();
+    let mut app = App::new(Some(a), false, None, None).unwrap();
+    app.dispatch_ex(&format!("e {}", b.display()));
+    assert_eq!(app.active_index(), 1);
+
+    app.dispatch_ex("b#");
+
+    assert_eq!(
+        app.active_index(),
+        1,
+        "the expanded `:b /path/to/a.txt` does not match the alternate buffer"
+    );
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(msg.contains("E94"), "expected E94, got: {msg}");
+}
+
+#[test]
+fn debug_with_other_words_still_errors_and_leaves_the_flag_alone() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("debug on");
+    assert!(app.debug_mode);
+
+    app.dispatch_ex("debug maybe");
+
+    assert!(app.debug_mode, "`:debug maybe` must not toggle the flag");
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(msg.contains("E492"), "expected E492, got: {msg}");
+}
+
+/// The `:se` abbreviation reaches the engine's `:set` through the table.
+#[test]
+fn set_abbreviation_reaches_the_engine() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("se nu");
+    assert!(
+        app.active_editor().settings().number,
+        "`:se nu` must reach the engine `:set`"
+    );
+}
+
+/// `:set background=light nu` is rejected whole because the `background=`
+/// branch parses the whole rest of the line as one value. Pre-existing
+/// behaviour, pinned here (not introduced by the command table); the plan's
+/// C9 list records the vim gap.
+#[test]
+fn set_background_with_trailing_tokens_is_rejected() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("set background=light nu");
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert_eq!(msg, "E: unknown background value: light nu");
+}
+
+#[test]
+fn ex_only_names_still_dispatch_through_the_ex_registry() {
+    let (mut app, _td) = app_with_file("alpha\nbeta\nalpha");
+    assert!(table::lookup("substitute").is_none());
+    assert!(table::lookup("global").is_none());
+
+    app.dispatch_ex("s/alpha/omega/");
+    app.dispatch_ex("g/beta/d");
+
+    let lines = rope_to_lines_vec(&app.active_editor().buffer().rope());
+    assert_eq!(lines, vec!["omega", "alpha"]);
 }
