@@ -8,6 +8,9 @@
   23,311 entries; how many come from tests was not checked. Give the test build
   its own cache and state directory, as the clipboard has its own host. Don't
   clear an existing directory: it can hold real recovery files.
+  `render::tests::status_line_returns_once_the_splash_is_gone` opens its temp
+  file with `themed_app(Some(path))` and so still leaves a swap, lock and undo
+  lock in the real directories.
 - `copen_dock_vim_navigate_then_enter_jumps_to_correct_entry` and
   `recovery_restores_undo_tree_after_crash` fail under a long `TMPDIR`. The
   second has also failed on macOS, whose temp paths are long
