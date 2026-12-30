@@ -509,11 +509,11 @@ pub struct BufferSlot {
     pub disk_state: DiskState,
     /// Who owns this slot's swap file on disk, plus flush/decline state.
     pub(crate) swap: SwapState,
-    /// `dirty_gen` at which auto-folds (from `foldmethod=expr`) were last
-    /// applied to the buffer. `None` = never applied.
-    /// Used to skip re-extraction when the tree hasn't changed since the
-    /// last fold pass.
-    pub(super) last_fold_dirty_gen: Option<u64>,
+    /// `(dirty_gen, foldmethod)` at which auto-folds were last applied.
+    /// `None` = never applied. Keying on the method too means switching
+    /// `'foldmethod'` re-runs the fold pass at the same text generation.
+    /// Used to skip re-extraction when neither the tree nor the method changed.
+    pub(super) last_fold_applied: Option<(u64, hjkl_engine::types::FoldMethod)>,
     /// Cached result of `hjkl_app::git::path_in_repo` for this slot's file.
     /// `None` = not yet probed (probe runs lazily on first git-signs refresh).
     /// `Some(false)` = outside a repo — git-sign jobs are skipped entirely.
@@ -606,7 +606,7 @@ impl BufferSlot {
             disk: None,
             disk_state: DiskState::Synced,
             swap: SwapState::default(),
-            last_fold_dirty_gen: None,
+            last_fold_applied: None,
             git_repo_present: None,
             commit_ctx: None,
         }
@@ -745,17 +745,27 @@ impl BufferSlot {
         self.view.mark_content_dirty();
     }
 
-    /// Whole-buffer content replace that preserves undo history — headless
-    /// counterpart of `Editor::set_content_undoable`, for a slot with no
-    /// live window editor to drive (#151 Stage 2b escape hatch, rule 5: e.g.
-    /// an async format-worker result landing after the buffer's window was
-    /// closed). Prefer routing through a live window editor
-    /// (`Editor::set_content_undoable`) when one exists — this uses the
-    /// slot's own `View` cursor (not necessarily where a user last looked)
-    /// and an empty `MarkSnapshot` (explicitly supported as a no-op restore
-    /// target — see `hjkl_buffer::UndoEntry` doc) since a windowless slot
-    /// has no live marks/jumplist/changelist to snapshot.
+    /// Whole-buffer content replace for a slot with no live window editor to
+    /// drive (#151 Stage 2b escape hatch, rule 5: e.g. an async format-worker
+    /// result landing after the buffer's window was closed). Prefer routing
+    /// through a live window editor (`Editor::set_content_undoable`) when one
+    /// exists — this uses the slot's own `View` cursor (not necessarily where
+    /// a user last looked) and an empty `MarkSnapshot` (explicitly supported as
+    /// a no-op restore target — see `hjkl_buffer::UndoEntry` doc) since a
+    /// windowless slot has no live marks/jumplist/changelist to snapshot.
+    ///
+    /// NOTE: it snapshots with [`Self::push_undo_headless`] and then calls
+    /// [`Self::set_content`], which runs `clear_undo_redo` — so the snapshot
+    /// just pushed is discarded and this path currently loses its undo step.
+    /// Tracked as a backlog item; do not rely on undo surviving here.
     pub(crate) fn set_content_undoable_headless(&mut self, text: &str) {
+        self.push_undo_headless();
+        self.set_content(text);
+    }
+
+    /// Push the slot's own view onto the shared undo stack — the headless
+    /// snapshot for an edit made with no live window editor in scope.
+    pub(crate) fn push_undo_headless(&mut self) {
         let entry = hjkl_buffer::UndoEntry {
             rope: self.view.rope(),
             cursor: {
@@ -768,7 +778,6 @@ impl BufferSlot {
         self.view.push_undo_entry(entry);
         self.view.cap_undo(self.settings.undo_levels as usize);
         self.view.clear_redo();
-        self.set_content(text);
     }
 
     /// Live settings (read-only) — the buffer-local template; see the
@@ -870,7 +879,7 @@ mod tests {
         assert_eq!(slot.swap.ownership, SwapOwnership::None);
         assert_eq!(slot.swap.last_flushed_gen, None);
         assert_eq!(slot.swap.declined_file_swap, None);
-        assert_eq!(slot.last_fold_dirty_gen, None);
+        assert_eq!(slot.last_fold_applied, None);
         assert_eq!(slot.git_repo_present, None);
         assert!(slot.commit_ctx.is_none());
     }

@@ -608,19 +608,20 @@ impl App {
             (s.foldmethod, s.foldenable, s.foldlevelstart)
         };
         let dg = self.slots[active_idx].buffer().dirty_gen();
-        let last_fold_dg = self.slots[active_idx].last_fold_dirty_gen;
+        let last_fold = self.slots[active_idx].last_fold_applied;
+        let fold_key = (dg, fdm);
 
-        if fen && last_fold_dg != Some(dg) {
+        if fen && last_fold != Some(fold_key) {
             use hjkl_engine::types::FoldMethod;
             match fdm {
                 FoldMethod::Expr => {
                     // Extract fold ranges from the (now fresh) tree.
                     // `extract_fold_ranges` returns `None` when the grammar is
                     // not yet ready (still loading or unknown extension). In
-                    // that case we must NOT record the dirty_gen as processed —
+                    // that case we must NOT record the fold memo as processed —
                     // the next recompute after the grammar finishes loading will
-                    // see `last_fold_dg != Some(dg)` and re-run against the
-                    // now-ready tree.
+                    // see `last_fold_applied != Some((dg, fdm))` and re-run
+                    // against the now-ready tree.
                     let ranges_opt = {
                         let buf = self.slots[active_idx].buffer();
                         self.syntax.extract_fold_ranges(buffer_id, buf)
@@ -639,11 +640,11 @@ impl App {
                             .buffer_mut()
                             .set_auto_folds(&ranges, fls);
                         // Grammar was ready and extraction ran (even if no
-                        // folds found). Mark this dirty_gen as processed.
-                        self.slots[active_idx].last_fold_dirty_gen = Some(dg);
+                        // folds found). Mark this generation+method as processed.
+                        self.slots[active_idx].last_fold_applied = Some(fold_key);
                     }
                     // If ranges_opt is None (grammar not ready),
-                    // last_fold_dirty_gen stays at the old value — retried on
+                    // last_fold_applied stays at the old value — retried on
                     // the next recompute_and_install when the load completes.
                 }
                 FoldMethod::Marker => {
@@ -681,7 +682,7 @@ impl App {
                     self.slots[active_idx]
                         .buffer_mut()
                         .set_auto_folds(&ranges, fls);
-                    self.slots[active_idx].last_fold_dirty_gen = Some(dg);
+                    self.slots[active_idx].last_fold_applied = Some(fold_key);
                 }
                 FoldMethod::Manual => {
                     // Drop folds the auto engine created under a previous
@@ -689,7 +690,7 @@ impl App {
                     // changes, and `manual` starts from none. Manual (`zf`)
                     // folds are kept: they are exactly what this mode owns.
                     self.slots[active_idx].buffer_mut().set_auto_folds(&[], fls);
-                    self.slots[active_idx].last_fold_dirty_gen = Some(dg);
+                    self.slots[active_idx].last_fold_applied = Some(fold_key);
                 }
             }
         }

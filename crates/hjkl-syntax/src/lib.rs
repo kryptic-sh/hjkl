@@ -1020,10 +1020,11 @@ mod tests {
     // Before the fix (commit edbe2e99), `extract_fold_ranges` returned
     // `Vec::new()` for BOTH "grammar not ready" and "grammar ready but no
     // folds". The caller in `syntax_glue.rs::recompute_and_install` could not
-    // distinguish the two cases, so it set `last_fold_dirty_gen = Some(dg)`
-    // even when the grammar was still loading. When the grammar finished
-    // loading, `dirty_gen` was unchanged → the fold-extraction condition
-    // (`last_fold_dg != Some(dg)`) was false → folds were NEVER extracted.
+    // distinguish the two cases, so it recorded the auto-fold memo
+    // (`last_fold_applied = Some((dirty_gen, foldmethod))`) even when the
+    // grammar was still loading. When the grammar finished loading,
+    // `dirty_gen` and `foldmethod` were unchanged → the memo matched
+    // (`last_fold_applied == Some((dg, fdm))`) → folds were NEVER extracted.
     //
     // The fix changes `extract_fold_ranges` to return `Option<Vec<...>>`:
     // - `None`  = grammar not ready yet — caller must NOT update dirty_gen,

@@ -1,5 +1,4 @@
 use hjkl_engine::Query;
-use hjkl_engine_tui::EditorRatatuiExt;
 use hjkl_ex::ExEffect;
 use hjkl_info_popup::InfoPopup;
 use std::path::PathBuf;
@@ -262,8 +261,13 @@ impl crate::set_tokens::SetHost for App {
 }
 
 impl App {
-    /// Execute an ex command string (without the leading `:`).
+    /// Execute an ex command string (without the leading `:`) and settle.
     pub(crate) fn dispatch_ex(&mut self, cmd: &str) {
+        self.dispatch_ex_inner(cmd);
+        self.settle();
+    }
+
+    fn dispatch_ex_inner(&mut self, cmd: &str) {
         let raw = cmd.trim();
         if raw.is_empty() {
             return;
@@ -723,23 +727,6 @@ impl App {
                 count,
                 lines_changed,
             } => {
-                // Engine applied the substitution in-place; drain the change
-                // flag and fan ContentEdits into the syntax tree.
-                let aslot = self.focused_slot_idx();
-                if self.slots[aslot].take_dirty() {
-                    let buffer_id = self.slots[aslot].buffer_id;
-                    if self.slots[aslot].take_content_reset() {
-                        self.syntax.reset(buffer_id);
-                    }
-                    let edits = self.slots[aslot].take_content_edits();
-                    if !edits.is_empty() {
-                        self.syntax.apply_edits(buffer_id, &edits);
-                    }
-                    self.lsp_notify_change_active(&edits);
-                    let excluded = Some(self.focused_window());
-                    self.rebase_sibling_cursors(aslot, excluded, &edits);
-                    self.recompute_and_install();
-                }
                 if count == 0 {
                     self.bus.warn("Pattern not found");
                 } else {
@@ -896,10 +883,27 @@ impl App {
         // introduce a blank line at the end.
         let text = slot_text.trim_end_matches('\n').to_string();
         let pasted_lines = text.matches('\n').count() + 1;
+        // Mirror the engine's edit refusal (`Editor::refuse_edit`):
+        // `nomodifiable` and the read-only blame view refuse every mutation.
+        // Bail before taking the editor or pushing undo so a refused paste
+        // reports, leaves no undo entry, and never sizes the cursor on the
+        // unchanged buffer (which panics past EOF).
+        if !self.active_editor().is_modifiable() {
+            self.bus
+                .error("E21: Cannot make changes, 'modifiable' is off");
+            return;
+        }
+        if self.active_editor().view_mode() == hjkl_engine::ViewMode::Blame {
+            self.bus
+                .error("E21: Cannot make changes in the read-only blame view");
+            return;
+        }
         // The focused window's own editor is the right (and only meaningfully
         // cursor-visible) target for the paste (#151 Stage 2b — was the slot
         // bridge editor).
         let editor = self.active_editor_mut();
+        // One undo step for the whole paste.
+        editor.push_undo();
         let (cursor_row, _) = editor.cursor();
         // Resolve the 1-based target line: an explicit range wins, else the
         // cursor's own line (1-based). `0` (`:0put`) always means "before
@@ -934,8 +938,10 @@ impl App {
                 row + 1
             }
         };
-        // Cursor → first non-blank of the LAST pasted line.
-        let last_pasted_row = first_pasted_row + pasted_lines - 1;
+        // Cursor → first non-blank of the LAST pasted line, clamped to the
+        // buffer as defence against a refused or short buffer.
+        let last_pasted_row = (first_pasted_row + pasted_lines - 1)
+            .min(editor.buffer().row_count().saturating_sub(1));
         let last_line_col = {
             let rope = editor.buffer().rope();
             let line = hjkl_buffer::rope_line_str(&rope, last_pasted_row);
@@ -1353,25 +1359,8 @@ impl App {
 
                 // The format-on-save / trim hooks may have rewritten the buffer
                 // (via `set_content_undoable` → whole-buffer reset, or content
-                // edits). Fan those changes into the syntax tree NOW so the next
-                // render doesn't query a stale tree (old byte offsets) against
-                // the new rope — that mismatch slices a node range mid-char and
-                // panics `ropey::byte_slice`.
-                {
-                    let bid = self.slots[idx].buffer_id;
-                    let was_reset = self.slots[idx].take_content_reset();
-                    if was_reset {
-                        self.syntax.reset(bid);
-                    }
-                    let edits = self.slots[idx].take_content_edits();
-                    if !edits.is_empty() {
-                        self.syntax.apply_edits(bid, &edits);
-                    }
-                    // Rebuild spans for the active buffer before the next draw.
-                    if (was_reset || !edits.is_empty()) && idx == self.focused_slot_idx() {
-                        self.pending_recompute = true;
-                    }
-                }
+                // edits); settle at the end of the ex command fans those
+                // changes into the syntax tree before the next render.
 
                 // Reuse the per-dirty_gen Arc<String> from content_joined() so
                 // saves share the same allocation that LSP / git / syntax paths
@@ -1863,17 +1852,15 @@ impl App {
         let name = self.active().filename.clone();
         self.active_mut().disk = name.and_then(|name| DiskBaseline::record(&name, &path));
         self.active_mut().disk_state = DiskState::Synced;
-        let buffer_id = self.active().buffer_id;
         // Non-blocking: Loading case activates via poll_grammar_loads each tick.
         // Re-detect through the filetype seam — a reload is a load (vim
         // re-runs filetype detection on BufRead), so a shebang / modeline `ft=`
         // added since open is picked up here.
         self.redetect_language_for_slot(self.focused_slot_idx(), &content);
-        self.syntax.reset(buffer_id);
-
-        self.active_editor_mut().install_ratatui_syntax_spans(&[]);
-        // recompute_and_install runs render_viewport sync — no preview warm-up needed.
-        self.recompute_and_install();
+        // `set_content` above left `pending_content_reset` + a bumped
+        // `dirty_gen`: settle resets the syntax tree, rebuilds the spans and
+        // refreshes git signs for the reloaded buffer.
+        self.settle();
         self.active_mut().snapshot_saved();
         self.refresh_git_signs_force();
         self.bus.info(format!(
@@ -1891,6 +1878,9 @@ impl App {
         for idx in 0..self.slots.len() {
             self.checktime_slot(idx, &mut messages);
         }
+        // Any reload's `set_content` left `pending_content_reset` + a bumped
+        // `dirty_gen`; settle drains them for every reloaded slot.
+        self.settle();
         if !messages.is_empty() {
             self.bus.info(messages.join(" | "));
         }
@@ -2025,20 +2015,14 @@ impl App {
                     self.slots[idx].disk = Some(seen);
                     self.slots[idx].disk_state = DiskState::Synced;
                     self.slots[idx].snapshot_saved();
-                    // Refresh syntax + git for the reloaded slot.
-                    let buffer_id = self.slots[idx].buffer_id;
                     // Non-blocking: Loading case activates via poll_grammar_loads
                     // each tick. Re-detect through the filetype seam (a reload
                     // is a load), so a shebang / modeline `ft=` gained on disk
-                    // is picked up here.
+                    // is picked up here. `set_content` above left
+                    // `pending_content_reset` + a bumped `dirty_gen`; the
+                    // caller settles (`checktime_all` / `apply_fs_events`).
                     self.redetect_language_for_slot(idx, &content);
-                    self.syntax.reset(buffer_id);
-
                     if idx == self.focused_slot_idx() {
-                        self.install_syntax_spans_for_slot(idx, &[]);
-                        // recompute_and_install runs render_viewport sync — no
-                        // preview warm-up needed.
-                        self.recompute_and_install();
                         self.refresh_git_signs_force();
                     }
                     messages.push(format!("\"{}\" reloaded from disk", path.display()));

@@ -1013,13 +1013,14 @@ fn notify_change_skipped_when_dirty_gen_unchanged() {
     // second call would be a no-op (it would return early). We assert
     // the guard value is set correctly after a manual seed.
     let mut app = App::new(None, false, None, None).unwrap();
-    // No LSP manager attached — lsp_notify_change_active returns early.
+    // No LSP manager attached — lsp_notify_change_for_slot returns early.
     // Manually set last_lsp_dirty_gen to simulate a prior send.
     let dg = app.active_editor().buffer().dirty_gen();
     app.active_mut().last_lsp_dirty_gen = Some(dg);
 
     // Call again — must not panic and must not reset the guard.
-    app.lsp_notify_change_active(&[]);
+    let idx = app.focused_slot_idx();
+    app.lsp_notify_change_for_slot(idx, &[]);
     assert_eq!(
         app.active().last_lsp_dirty_gen,
         Some(dg),

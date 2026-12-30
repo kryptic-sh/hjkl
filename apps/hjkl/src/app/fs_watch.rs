@@ -256,6 +256,11 @@ impl App {
                 }
             }
         }
+        if reloaded {
+            // The reload's `set_content` left `pending_content_reset` + a
+            // bumped `dirty_gen`; settle drains it for every reloaded slot.
+            self.settle();
+        }
         if !messages.is_empty() {
             self.bus.info(messages.join(" | "));
         }

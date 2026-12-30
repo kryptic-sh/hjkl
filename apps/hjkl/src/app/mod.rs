@@ -2237,13 +2237,10 @@ impl App {
                     // Dismiss the "formatting…" toast.
                     self.bus.clear_active();
 
-                    // Propagate syntax/LSP state — same as the old sync path.
-                    // Only do this when the formatted slot is the active one,
-                    // otherwise we'd pollute the active editor's syntax state.
-                    let active_bid = self.active().buffer_id;
-                    if result.buffer_id == active_bid {
-                        self.sync_after_engine_mutation();
-                    }
+                    // Settle every slot: the formatted slot may not be the
+                    // active one, and settle only touches slots whose
+                    // generation changed.
+                    self.settle();
 
                     redraw = true;
                     tracing::debug!(buffer_id = result.buffer_id, "format result installed");

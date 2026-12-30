@@ -598,24 +598,6 @@ impl App {
         slot.diag_signs_lsp = diag_signs_lsp;
     }
 
-    /// Send a `textDocument/didChange` notification for the active buffer,
-    /// but only when the buffer's `dirty_gen` has advanced since the last
-    /// send. This naturally batches rapid keystroke edits.
-    ///
-    /// `edits` is the batch of [`hjkl_engine::ContentEdit`]s that produced
-    /// the new buffer state — same list passed to `syntax.apply_edits`. When
-    /// non-empty and the active server supports incremental sync over
-    /// UTF-8 positions, sends an incremental `contentChanges` array (one
-    /// element per edit, with replacement text sliced from the post-edit
-    /// `content_joined()` cache). Otherwise falls back to full-document
-    /// sync — the only choice when the buffer was wholesale-replaced
-    /// (`:e!` / formatter), the server uses a non-UTF-8 position
-    /// encoding, or no edits are tracked.
-    pub(crate) fn lsp_notify_change_active(&mut self, edits: &[hjkl_engine::ContentEdit]) {
-        let slot_idx = self.focused_slot_idx();
-        self.lsp_notify_change_for_slot(slot_idx, edits);
-    }
-
     /// Send a `textDocument/didChange` notification for the buffer in
     /// `slot_idx`, which need not be the focused slot — `apply_workspace_edit`
     /// uses this to keep OTHER files' server-side documents in sync when a
@@ -2119,6 +2101,19 @@ impl App {
         edit: lsp_types::WorkspaceEdit,
         encoding: hjkl_lsp::PositionEncoding,
     ) -> Result<usize, String> {
+        let result = self.apply_workspace_edit_inner(edit, encoding);
+        // Settle every slot the edit touched even when the inner body
+        // returned early (e.g. a later entry naming a non-file URI), so the
+        // slots edited before the error are still drained and notified.
+        self.settle();
+        result
+    }
+
+    fn apply_workspace_edit_inner(
+        &mut self,
+        edit: lsp_types::WorkspaceEdit,
+        encoding: hjkl_lsp::PositionEncoding,
+    ) -> Result<usize, String> {
         // Collect (url, Vec<TextEdit>) pairs from either .changes or .document_changes.
         let mut file_edits: Vec<(url::Url, Vec<lsp_types::TextEdit>)> = Vec::new();
 
@@ -2271,6 +2266,11 @@ impl App {
                 let eb = (b.range.end.line, b.range.end.character);
                 eb.cmp(&ea)
             });
+            if edits.is_empty() {
+                continue;
+            }
+            // One undo step per touched slot for the whole batch.
+            self.push_undo_for_slot(slot_idx);
 
             use hjkl_engine::BufferEdit;
             for te in edits {
@@ -2299,28 +2299,14 @@ impl App {
                     &te.new_text,
                 );
             }
-
-            // Drain this slot's engine-emitted edits into syntax + LSP
-            // immediately — for every touched slot, not just the focused
-            // one. Without this, a slot the workspace edit reached but the
-            // user hadn't focused kept a stale server-side document (wrong
-            // diagnostics / cross-file positions) until the user happened
-            // to focus it (audit R2, fix 3).
-            let buffer_id = self.slots[slot_idx].buffer_id;
-            if self.slots[slot_idx].take_content_reset() {
-                self.syntax.reset(buffer_id);
-            }
-            let slot_edits = self.slots[slot_idx].take_content_edits();
-            if !slot_edits.is_empty() {
-                self.syntax.apply_edits(buffer_id, &slot_edits);
-            }
-            self.lsp_notify_change_for_slot(slot_idx, &slot_edits);
+            // `replace_range` bumps `dirty_gen` only. Record the edit as a
+            // content reset + dirty so settle resets the syntax tree, tells
+            // the LSP (full sync) and clears `[New File]` for every touched
+            // slot, focused or not.
+            let view = self.slots[slot_idx].buffer_mut();
+            view.set_pending_content_reset(true);
+            view.mark_content_dirty();
         }
-        // The active buffer's syntax spans may now be stale (if it was
-        // among the touched slots) — refresh on the next frame flush
-        // rather than reparsing inline here (event-loop invariant: only
-        // keystroke arms and the top-of-loop flush call recompute_and_install).
-        self.pending_recompute = true;
 
         if !out_of_root.is_empty() {
             let names = out_of_root
@@ -2537,6 +2523,8 @@ impl App {
             let eb = (b.range.end.line, b.range.end.character);
             eb.cmp(&ea)
         });
+        // One undo step for the whole format.
+        self.push_undo_for_slot(slot_idx);
 
         use hjkl_engine::BufferEdit;
         for te in sorted {
@@ -2553,6 +2541,13 @@ impl App {
                 wire_position_to_pos(&rope, te.range.end.line, te.range.end.character, encoding);
             BufferEdit::replace_range(self.slots[slot_idx].buffer_mut(), start..end, &te.new_text);
         }
+        // `replace_range` bumps `dirty_gen` only; record the format as a
+        // content reset + dirty so settle resets the syntax tree, tells the
+        // LSP and clears `[New File]`.
+        let view = self.slots[slot_idx].buffer_mut();
+        view.set_pending_content_reset(true);
+        view.mark_content_dirty();
+        self.settle();
 
         self.bus.info("formatted");
     }
@@ -2699,9 +2694,9 @@ impl App {
 
         // Replace [anchor_col, cur_col) with actual_text via the editor's
         // tracked mutation funnel. Going through `mutate_edit` (rather than
-        // poking `buffer_mut()` directly) records a `ContentEdit` so the host's
-        // `sync_after_engine_mutation` drains it → `syntax.apply_edits` updates
-        // the tree-sitter tree and `lsp_notify_change_active` fires a didChange.
+        // poking `buffer_mut()` directly) records a `ContentEdit` so settle
+        // drains it → `syntax.apply_edits` updates the tree-sitter tree and
+        // the LSP is told (didChange).
         // Without this, accepting a completion left the parse tree and the LSP
         // server with stale text — diagnostics / parse-error gutter signs for
         // the now-fixed line lingered until the next manual edit (#143).

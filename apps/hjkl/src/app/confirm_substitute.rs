@@ -120,6 +120,7 @@ impl App {
         let mut scratch = self.make_view_editor(idx);
         scratch.push_undo();
         let applied = apply_collected_matches(&mut scratch, &cs.matches, &cs.accepted);
+        self.settle();
 
         // Count distinct lines changed.
         let lines_changed = {
@@ -133,19 +134,6 @@ impl App {
             rows.dedup();
             rows.len()
         };
-
-        // Propagate the change through the usual pipeline.
-        if self.slots[idx].take_dirty() {
-            let buffer_id = self.slots[idx].buffer_id;
-            if self.slots[idx].take_content_reset() {
-                self.syntax.reset(buffer_id);
-            }
-            let edits = self.slots[idx].take_content_edits();
-            if !edits.is_empty() {
-                self.syntax.apply_edits(buffer_id, &edits);
-            }
-            self.recompute_and_install();
-        }
 
         self.bus
             .info(format!("{applied} substitutions on {lines_changed} lines"));

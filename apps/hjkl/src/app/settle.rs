@@ -31,6 +31,32 @@ impl App {
         self.settle_inner(true);
     }
 
+    /// Push one undo step for slot `idx` before an edit made outside a key
+    /// dispatch (an LSP edit or format). Prefers the focused window when it
+    /// shows the slot, else the first window showing it, so the snapshot
+    /// carries a live window's cursor and marks; a slot with no window
+    /// snapshots its own view headlessly.
+    pub(crate) fn push_undo_for_slot(&mut self, idx: usize) {
+        let focused_window = self.focused_window();
+        let focused_shows_slot = self
+            .windows
+            .get(focused_window)
+            .and_then(|w| w.as_ref())
+            .is_some_and(|w| w.slot == idx);
+        let wid = if focused_shows_slot {
+            Some(focused_window)
+        } else {
+            self.windows_for_slot(idx).into_iter().next()
+        };
+        if let Some(wid) = wid
+            && let Some(ed) = self.window_editors.get_mut(&wid)
+        {
+            ed.push_undo();
+            return;
+        }
+        self.slots[idx].push_undo_headless();
+    }
+
     fn settle_inner(&mut self, defer_recompute: bool) {
         // Keymap-dispatched motions go through `apply_motion_kind` which does
         // not call `ensure_cursor_in_scrolloff` (the engine FSM `step()` path
