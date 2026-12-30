@@ -12,7 +12,7 @@
   (read).
 - The command-line window allows focus moves, resize and maximize, which vim
   refuses with E11, and an edited one lights the tab bar's modified dot.
-- `--headless` and `--embed` quit without a check for modified buffers. Settled
-  by slice C7 of [the command plan](../plan/command-seam.md).
+- `--embed` quits without a check for modified buffers. Settled by slice C7 of
+  [the command plan](../plan/command-seam.md); `--headless` is done.
 
 Run unless marked as read.
