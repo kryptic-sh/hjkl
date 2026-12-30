@@ -146,7 +146,12 @@ fn table_abbreviations_resolve_to_the_expected_names() {
 fn table_rule_fields_are_declared() {
     let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
     for spec in table::entries() {
-        assert_eq!(spec.range, RangeRule::None, "`{}`", spec.name);
+        let expected_range = match spec.name {
+            // Vim's `:[range]w[rite]` and `:[range]x[it]` forms take a range.
+            "write" | "write!" | "x" | "x!" => RangeRule::Optional,
+            _ => RangeRule::None,
+        };
+        assert_eq!(spec.range, expected_range, "`{}`", spec.name);
         assert_eq!(spec.bar, BarRule::Splits, "`{}`", spec.name);
         assert_eq!(spec.expand, ExpandRule::Args, "`{}`", spec.name);
         assert!(

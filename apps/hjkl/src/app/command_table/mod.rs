@@ -35,12 +35,15 @@ use super::{
 
 mod host;
 
-/// Whether a leading range is allowed on the command. Declared for the host
-/// commands moving onto the table; every app entry here is
-/// [`RangeRule::None`] and range handling stays in the `hjkl-ex` fallback.
+/// Whether a leading range is allowed on the command.
+///
+/// Dispatch parses the leading range once with `hjkl_ex::parse_range` and
+/// passes it to the handler. A range on a [`RangeRule::None`] entry does not
+/// claim the line — it falls through to the `hjkl-ex` registry exactly as it
+/// did before the table existed.
 #[expect(
     dead_code,
-    reason = "declared for commands moving onto the table; no entry carries it yet"
+    reason = "`Required` has no entry yet; declared for the table's range rules"
 )]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum RangeRule {
@@ -50,6 +53,17 @@ pub enum RangeRule {
     Optional,
     /// The command needs a leading range.
     Required,
+}
+
+impl RangeRule {
+    /// Whether a command with this rule accepts `range`.
+    pub fn admits(self, range: Option<hjkl_ex::LineRange>) -> bool {
+        match self {
+            Self::None => range.is_none(),
+            Self::Optional => true,
+            Self::Required => range.is_some(),
+        }
+    }
 }
 
 /// Where a `|` after the command goes (vim's `:help :bar`). Declared for the
@@ -119,12 +133,18 @@ pub enum Handled {
     FallThrough,
 }
 
+/// The handler a table entry runs.
+///
+/// It gets the expanded, canonicalised command line (range stripped) and the
+/// parsed leading range, if any.
+pub type Handler = fn(&mut App, &str, Origin, Option<hjkl_ex::LineRange>) -> Handled;
+
 /// One entry of the app's command table.
 #[cfg_attr(
     not(test),
     allow(
         dead_code,
-        reason = "range, bar and needs are declared for later enforcement and read by the table tests"
+        reason = "bar and needs are declared for later enforcement and read by the table tests"
     )
 )]
 pub struct CommandSpec {
@@ -148,8 +168,9 @@ pub struct CommandSpec {
     pub expand: ExpandRule,
     /// What the command needs.
     pub needs: Needs,
-    /// Runs the command with the whole expanded, canonicalised line.
-    pub handler: fn(&mut App, &str, Origin) -> Handled,
+    /// Runs the command with the expanded, canonicalised line (range
+    /// stripped) and the parsed leading range.
+    pub handler: Handler,
 }
 
 /// Split `line` into the command word and the rest of the line, the separator
@@ -257,7 +278,7 @@ static TABLE: &[CommandSpec] = &[
         min_prefix: 1,
         arg: ArgKind::Path,
         arg_choices: &[],
-        range: RangeRule::None,
+        range: RangeRule::Optional,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
         needs: Needs::NONE,
@@ -269,7 +290,7 @@ static TABLE: &[CommandSpec] = &[
         min_prefix: 6,
         arg: ArgKind::Path,
         arg_choices: &[],
-        range: RangeRule::None,
+        range: RangeRule::Optional,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
         needs: Needs::NONE,
@@ -377,7 +398,7 @@ static TABLE: &[CommandSpec] = &[
         min_prefix: 1,
         arg: ArgKind::None,
         arg_choices: &[],
-        range: RangeRule::None,
+        range: RangeRule::Optional,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
         needs: Needs::NONE,
@@ -389,7 +410,7 @@ static TABLE: &[CommandSpec] = &[
         min_prefix: 2,
         arg: ArgKind::None,
         arg_choices: &[],
-        range: RangeRule::None,
+        range: RangeRule::Optional,
         bar: BarRule::Splits,
         expand: ExpandRule::Args,
         needs: Needs::NONE,
@@ -498,7 +519,12 @@ fn arg_is_blank_or_space_led(line: &str) -> bool {
 }
 
 /// `:write [path]` — the app's `do_save` path (a path writes to that file).
-fn write(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn write(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     let (_word, args) = split_word(line);
     // The old write arm took `:`write``, `:`write`` followed by a space, and
     // `:`write!``; a tab after `write` fell through to `hjkl-ex`. Keep that.
@@ -510,7 +536,12 @@ fn write(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:write! [path]`.
-fn write_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn write_force(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     let (_word, args) = split_word(line);
     save_to(app, args.trim(), true);
     Handled::Done
@@ -527,7 +558,7 @@ fn save_to(app: &mut App, path: &str, force: bool) {
 }
 
 /// `:wa[ll]` — write every changed buffer.
-fn wall(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn wall(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     if !arg_is_blank(line) {
         return Handled::FallThrough;
     }
@@ -536,7 +567,12 @@ fn wall(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:wa[ll]!`.
-fn wall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn wall_force(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     if !arg_is_blank(line) {
         return Handled::FallThrough;
     }
@@ -545,7 +581,7 @@ fn wall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:qa[ll]` — quit all without writing.
-fn qall(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn qall(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     if !arg_is_blank(line) {
         return Handled::FallThrough;
     }
@@ -554,7 +590,12 @@ fn qall(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:qa[ll]!`.
-fn qall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn qall_force(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     if !arg_is_blank(line) {
         return Handled::FallThrough;
     }
@@ -563,7 +604,12 @@ fn qall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:wqa[ll]` / `:xa[ll]` — write every changed buffer, then quit.
-fn wqall(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn wqall(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     if !arg_is_blank(line) {
         return Handled::FallThrough;
     }
@@ -572,7 +618,12 @@ fn wqall(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:wqa[ll]!` / `:xa[ll]!`.
-fn wqall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn wqall_force(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     if !arg_is_blank(line) {
         return Handled::FallThrough;
     }
@@ -581,7 +632,7 @@ fn wqall_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:x[it]` — write the buffer only when it is modified, then quit.
-fn x(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn x(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     if !arg_is_blank_or_space_led(line) {
         return Handled::FallThrough;
     }
@@ -591,7 +642,12 @@ fn x(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:x[it]!`.
-fn x_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn x_force(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     if !arg_is_blank_or_space_led(line) {
         return Handled::FallThrough;
     }
@@ -601,7 +657,12 @@ fn x_force(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:b#` — switch to the previously active buffer.
-fn buffer_alt(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn buffer_alt(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     if !arg_is_blank(line) {
         return Handled::FallThrough;
     }
@@ -610,7 +671,12 @@ fn buffer_alt(app: &mut App, line: &str, _origin: Origin) -> Handled {
 }
 
 /// `:debug [on|off]` — toggle or set the global debug flag.
-fn debug(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn debug(
+    app: &mut App,
+    line: &str,
+    _origin: Origin,
+    _range: Option<hjkl_ex::LineRange>,
+) -> Handled {
     match split_word(line).1 {
         "" => {
             app.debug_mode = !app.debug_mode;
@@ -634,7 +700,7 @@ fn debug(app: &mut App, line: &str, _origin: Origin) -> Handled {
 
 /// `:set ...` — host-owned tokens, then `background=`, then the engine's
 /// `:set` (which persists a clean apply back to the config file).
-fn set(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn set(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     let (_word, args) = split_word(line);
     // Only a space after `set` reached the old `set ` interception; bare
     // `:set` (the engine lists options) and tab-separated forms did not.
@@ -687,7 +753,7 @@ fn apply_set_background(app: &mut App, cmd: &str) -> bool {
 }
 
 /// A `:map`-family verb — the parser reads the whole line itself.
-fn map(app: &mut App, line: &str, _origin: Origin) -> Handled {
+fn map(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     if app.try_handle_runtime_map(line) {
         Handled::Done
     } else {

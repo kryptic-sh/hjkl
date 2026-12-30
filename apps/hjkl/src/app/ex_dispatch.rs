@@ -254,6 +254,16 @@ impl App {
             return;
         }
 
+        // Parse the leading range once: the argument expansion below must
+        // never rewrite it, and a table entry that accepts a range receives
+        // it. A parse error is left to the `hjkl-ex` tail to report, as it was
+        // before the table existed.
+        let (range, after_range) = match hjkl_ex::parse_range(raw, self.active_editor()) {
+            Ok((range, rest)) => (range, rest),
+            Err(_) => (None, raw),
+        };
+        let range_len = raw.len() - after_range.len();
+
         // Phase 7: expand `%`, `#`, `<cword>`, `<cWORD>` tokens in the command
         // line BEFORE dispatch so file-argument commands see literal paths.
         //
@@ -264,12 +274,6 @@ impl App {
         // characters (`:s/100%/done/`). Without these, `:%s/foo/bar/g` rewrote
         // the leading `%` to the filename and the command failed to dispatch.
         let cmd_expanded = {
-            // Strip the leading range (its text is preserved for re-dispatch).
-            let after_range = match hjkl_ex::parse_range(raw, self.active_editor()) {
-                Ok((_, rest)) => rest,
-                Err(_) => raw,
-            };
-            let range_len = raw.len() - after_range.len();
             // Canonical command name of the body (resolve abbreviations).
             let name: String = after_range
                 .chars()
@@ -295,49 +299,51 @@ impl App {
                 format!("{head}{}", hjkl_ex::expand_args(&ctx, after_range))
             }
         };
-        // Shadow both `raw` and `cmd` so dispatch sees the expanded text.
+        // Shadow `raw` so dispatch sees the expanded text.
         let raw = cmd_expanded.as_str();
-        let cmd = raw;
+        let body = &raw[range_len..];
 
         // Resolve abbreviations via hjkl-ex registry (replaces legacy
         // ex::canonical_command_name). Splits the first word, resolves it
         // through the registry's prefix-match table, and reconstructs the
-        // full command with the canonical name so the command table and the
-        // host registry see `"wall"` when the user typed `:wa`, etc.
+        // full command with the canonical name so the command table sees
+        // `"wall"` when the user typed `:wa`, etc.
         let canon_buf: String;
-        let cmd: &str = {
+        let body: &str = {
             let reg = hjkl_ex::default_registry::<TuiHost>();
-            let first_space = cmd.find(' ');
-            let first_word = first_space.map_or(cmd, |i| &cmd[..i]);
+            let first_space = body.find(' ');
+            let first_word = first_space.map_or(body, |i| &body[..i]);
             if let Some(resolved) = reg.resolve(first_word) {
                 if resolved.name != first_word {
                     canon_buf = match first_space {
-                        Some(i) => format!("{}{}", resolved.name, &cmd[i..]),
+                        Some(i) => format!("{}{}", resolved.name, &body[i..]),
                         None => resolved.name.to_string(),
                     };
                     &canon_buf
                 } else {
-                    cmd
+                    body
                 }
             } else {
-                cmd
+                body
             }
         };
 
         // The app's command table: one lookup decides the app-side commands
-        // (and the `:map` family). A handler that does not claim this
-        // invocation (e.g. `:wall foo`, which never matched the old whole-line
-        // arm) falls through to the host registry and `hjkl-ex` below.
-        if let Some(spec) = command_table::lookup(command_table::word_of(cmd))
+        // (and the `:map` family). A range on an entry that declares none
+        // leaves the line to the `hjkl-ex` tail, as it did before the table;
+        // a handler that does not claim its invocation (e.g. `:wall foo`) also
+        // falls through.
+        if let Some(spec) = command_table::lookup(command_table::word_of(body))
+            && spec.range.admits(range)
             && matches!(
-                (spec.handler)(self, cmd, origin),
+                (spec.handler)(self, body, origin, range),
                 command_table::Handled::Done
             )
         {
             return;
         }
 
-        self.dispatch_ex_fallthrough(cmd);
+        self.dispatch_ex_fallthrough(raw);
     }
 
     /// The rest of ex dispatch for commands the app table does not claim:
