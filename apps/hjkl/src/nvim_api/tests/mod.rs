@@ -7,6 +7,7 @@ mod buffer;
 mod hardening;
 mod keys_input;
 mod lists;
+mod origin;
 mod run_loop;
 mod tabpage;
 mod vars_options;

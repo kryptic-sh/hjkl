@@ -40,6 +40,41 @@ fn type_str(app: &mut App, text: &str) {
     }
 }
 
+/// Type `cmd` into the `:` prompt and run it, as a user would (dismissing the
+/// completion popup first when one is open).
+fn run_typed_ex(app: &mut App, cmd: &str) {
+    app.open_command_prompt();
+    type_str(app, cmd);
+    if app.completion.is_some() {
+        app.handle_command_field_key(key(KeyCode::Esc));
+    }
+    app.handle_command_field_key(key(KeyCode::Enter));
+    assert!(app.command_field.is_none(), "prompt must close on Enter");
+}
+
+/// The open must name the literal token path, never the expanded word (an
+/// ex-route `expand_args` turns `a<cword>b.txt` into `aalphab.txt` with the
+/// cursor on `alpha`). On a platform whose filesystem refuses `<`/`>` in a
+/// name, the refusal message must still name the literal path.
+pub(super) fn assert_literal_token_path(app: &App, name: &str) {
+    let expanded = name.replace("<cword>", "alpha");
+    let opened = app
+        .active()
+        .filename
+        .as_ref()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned());
+    let msg = app.bus.last_body_or_empty().to_string();
+    assert!(
+        opened.as_deref() == Some(name) || (opened.is_none() && msg.contains(name)),
+        "open must use the literal path {name:?}; opened={opened:?}, message={msg:?}"
+    );
+    assert!(
+        !msg.contains(&expanded),
+        "the path must not be expanded to {expanded:?}; message={msg:?}"
+    );
+}
+
 fn type_search(app: &mut App, text: &str) {
     for c in text.chars() {
         app.handle_search_field_key(key(KeyCode::Char(c)));
@@ -606,6 +641,7 @@ fn shift_tab_key() -> KeyEvent {
 pub mod cmdline_window;
 pub mod diff;
 pub mod ex;
+pub mod explorer;
 pub mod formatter;
 pub mod hop;
 pub mod key_event_kind;

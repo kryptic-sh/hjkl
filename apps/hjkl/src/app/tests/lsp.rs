@@ -239,6 +239,54 @@ fn lnext_jumps_to_next_diag() {
     assert_eq!(col, 6, "lnext must place cursor at diag start_col");
 }
 
+/// The DiagNext / DiagPrev key actions call the same jump as `:lnext`/`:lprev`
+/// and do not record an ex command.
+#[test]
+fn diag_next_and_prev_actions_jump_without_recording_ex() {
+    use crate::keymap_actions::AppAction;
+    let mut app = App::new(None, false, None, None).unwrap();
+    let path = tmp_path("hjkl_diag_action.rs");
+    app.active_mut().filename = Some(path.clone());
+    seed_buffer(&mut app, "a\nb\nc\nhello world");
+
+    let params = pub_diags_params(
+        &file_url(&path),
+        serde_json::json!([
+            {
+                "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 1 } },
+                "severity": 1,
+                "message": "first"
+            },
+            {
+                "range": { "start": { "line": 3, "character": 6 }, "end": { "line": 3, "character": 11 } },
+                "severity": 2,
+                "message": "second"
+            }
+        ]),
+    );
+    app.handle_publish_diagnostics(params, hjkl_lsp::PositionEncoding::Utf8);
+
+    app.dispatch_action(AppAction::DiagNext, 1);
+    assert_eq!(
+        app.active_editor().cursor().0,
+        1,
+        "DiagNext must jump to the next diagnostic"
+    );
+    app.dispatch_action(AppAction::DiagNext, 1);
+    assert_eq!(app.active_editor().cursor().0, 3);
+    app.dispatch_action(AppAction::DiagPrev, 1);
+    assert_eq!(
+        app.active_editor().cursor().0,
+        1,
+        "DiagPrev must jump back to the previous diagnostic"
+    );
+    assert!(
+        app.last_ex_command.is_none(),
+        "the diagnostic key actions must not record an ex command"
+    );
+    assert!(app.ex_history.is_empty());
+}
+
 #[test]
 fn gg_scrolls_window_viewport_to_top() {
     // Regression: gg moved cursor to (0,0) and the engine called

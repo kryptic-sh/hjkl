@@ -437,6 +437,17 @@ fn cdo_runs_command_per_entry() {
         buf_row(&app, 3)
     );
     assert_eq!(buf_row(&app, 4), "epsilon", "row 4 must be untouched");
+
+    // `:cdo`'s inner command runs as Script origin: it is not a typed
+    // command, so it records neither history nor the `@:` target.
+    assert!(
+        app.ex_history.is_empty(),
+        ":cdo's inner command must not enter ex history"
+    );
+    assert!(
+        app.last_ex_command.is_none(),
+        ":cdo's inner command must not become the @: target"
+    );
 }
 
 #[test]
@@ -544,6 +555,39 @@ fn two_file_quickfix_list(
         },
     ]);
     (app, dir, file_a, file_b)
+}
+
+/// A typed `:cdo` records the outer line exactly once; the inner per-entry
+/// commands run as Script origin and record nothing.
+#[test]
+fn typed_cdo_records_only_the_outer_line() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.active_editor_mut()
+        .set_content("alpha\nbeta\ngamma\ndelta\nepsilon\n");
+    app.active_editor_mut().settings_mut().errorformat = "%l:%c:%m".to_string();
+    app.handle_quickfix_command(QfCommand::Expr {
+        text: r#""2:1:a\n4:1:b""#.to_string(),
+        append: false,
+        jump: false,
+    });
+    assert_eq!(app.quickfix.len(), 2, "should have 2 entries");
+
+    run_typed_ex(&mut app, "cdo s/^/X/");
+
+    assert_eq!(
+        app.ex_history,
+        vec!["cdo s/^/X/".to_string()],
+        "only the typed outer :cdo line must be recorded"
+    );
+    assert_eq!(app.last_ex_command.as_deref(), Some("cdo s/^/X/"));
+    assert!(
+        buf_row(&app, 1).starts_with('X'),
+        "the inner command must still run on row 1"
+    );
+    assert!(
+        buf_row(&app, 3).starts_with('X'),
+        "the inner command must still run on row 3"
+    );
 }
 
 #[test]

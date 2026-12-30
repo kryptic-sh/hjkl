@@ -46,6 +46,78 @@ fn ex_history_caps_at_100() {
     );
 }
 
+/// Enter on the `:` prompt is a typed command: it records `last_ex_command`,
+/// the `":` register and the ex history.
+#[test]
+fn command_field_enter_records_history_last_ex_and_register() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.open_command_prompt();
+    type_str(&mut app, "set nu");
+    if app.completion.is_some() {
+        app.handle_command_field_key(key(KeyCode::Esc));
+    }
+    app.handle_command_field_key(key(KeyCode::Enter));
+    assert_eq!(app.ex_history, vec!["set nu".to_string()]);
+    assert_eq!(app.last_ex_command.as_deref(), Some("set nu"));
+    assert_eq!(
+        app.registers
+            .lock()
+            .unwrap()
+            .read(':')
+            .map(|s| s.text.clone()),
+        Some("set nu".to_string()),
+        "typed command must fill the \": register"
+    );
+}
+
+/// Script, internal and RPC origins run the command but record nothing: they
+/// leave `last_ex_command`, the `":` register and the ex history alone.
+#[test]
+fn non_typed_origins_do_not_record_history_last_ex_or_register() {
+    for origin in [Origin::Script, Origin::Internal, Origin::Rpc] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        assert!(
+            app.active_editor().settings().number,
+            "precondition: :set number defaults on"
+        );
+        app.dispatch_ex_from("set nonu", origin);
+        assert!(
+            !app.active_editor().settings().number,
+            "the non-typed command must actually run"
+        );
+        assert!(app.ex_history.is_empty(), "ex history must stay empty");
+        assert!(
+            app.last_ex_command.is_none(),
+            "last_ex_command must stay unset"
+        );
+        assert!(
+            app.registers.lock().unwrap().read(':').is_none(),
+            "the \": register must stay unset"
+        );
+
+        app.dispatch_ex("set nu");
+        assert!(
+            app.active_editor().settings().number,
+            "the typed command must actually run"
+        );
+        app.dispatch_ex_from("set nonu", origin);
+        assert!(
+            !app.active_editor().settings().number,
+            "the second non-typed command must actually run"
+        );
+        assert_eq!(app.ex_history, vec!["set nu".to_string()]);
+        assert_eq!(app.last_ex_command.as_deref(), Some("set nu"));
+        assert_eq!(
+            app.registers
+                .lock()
+                .unwrap()
+                .read(':')
+                .map(|s| s.text.clone()),
+            Some("set nu".to_string())
+        );
+    }
+}
+
 // ── Phase 2: prompt Ctrl-P / Ctrl-N recall ──────────────────────────────────
 
 #[test]

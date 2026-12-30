@@ -900,6 +900,11 @@ fn gt_switches_tab() {
     drive_key(&mut app, key(KeyCode::Char('g')));
     drive_key(&mut app, key(KeyCode::Char('t')));
     assert_eq!(app.active_tab, 1, "gt must advance to the next tab");
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "tab 2/2",
+        "gt must keep the tab switch message"
+    );
 }
 
 #[test]
@@ -2348,4 +2353,62 @@ fn ctrl_h_from_bottom_right_pane_returns_to_left_pane() {
         left,
         "<C-h> from the bottom-right pane must focus the left pane (was {bottom_right})"
     );
+}
+
+/// `<C-w>n` splits with a fresh unnamed buffer, reports `new`, and leaves ex
+/// history untouched.
+#[test]
+fn new_split_action_splits_and_reports_new() {
+    use crate::keymap_actions::AppAction;
+    let mut app = App::new(None, false, None, None).unwrap();
+    let windows_before = app.windows.iter().filter(|w| w.is_some()).count();
+    app.dispatch_action(AppAction::NewSplit, 1);
+    assert_eq!(
+        app.windows.iter().filter(|w| w.is_some()).count(),
+        windows_before + 1,
+        "<C-w>n must open a split"
+    );
+    assert_eq!(app.slots.len(), 2, "<C-w>n must create a fresh buffer");
+    assert_eq!(app.active().filename, None);
+    assert_eq!(app.bus.last_body_or_empty(), "new");
+    assert!(
+        app.last_ex_command.is_none(),
+        "the split action must not record an ex command"
+    );
+    assert!(app.ex_history.is_empty());
+}
+
+/// The context menu's TabClose and WindowClose actions run the action
+/// directly and leave ex history untouched.
+#[test]
+fn menu_tabclose_and_window_close_actions_run_directly() {
+    use crate::menu::MenuAction;
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_ex("tabnew");
+    assert_eq!(app.tabs.len(), 2);
+
+    let history_before = app.ex_history.clone();
+    let last_before = app.last_ex_command.clone();
+    app.invoke_menu_action(MenuAction::TabClose);
+    assert_eq!(app.tabs.len(), 1, "menu TabClose must close the tab");
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "tab 1/1",
+        "TabClose must keep the tab switch message"
+    );
+    assert_eq!(app.ex_history, history_before);
+    assert_eq!(app.last_ex_command, last_before);
+
+    app.dispatch_ex("split");
+    let windows_before = app.windows.iter().filter(|w| w.is_some()).count();
+    let history_before = app.ex_history.clone();
+    let last_before = app.last_ex_command.clone();
+    app.invoke_menu_action(MenuAction::WindowClose);
+    assert_eq!(
+        app.windows.iter().filter(|w| w.is_some()).count(),
+        windows_before - 1,
+        "menu WindowClose must close the focused window"
+    );
+    assert_eq!(app.ex_history, history_before);
+    assert_eq!(app.last_ex_command, last_before);
 }

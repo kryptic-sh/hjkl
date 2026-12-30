@@ -531,3 +531,139 @@ fn editor_target_prefers_last_focused_regular_window() {
         "target must be the last regular window focused before the explorer"
     );
 }
+
+/// A picker source with a single row whose path is fixed.
+struct SinglePathSource(std::path::PathBuf);
+
+impl crate::picker::PickerLogic for SinglePathSource {
+    fn title(&self) -> &str {
+        "one path"
+    }
+    fn item_count(&self) -> usize {
+        1
+    }
+    fn label(&self, _idx: usize) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+    fn match_text(&self, idx: usize) -> String {
+        self.label(idx)
+    }
+    fn has_preview(&self) -> bool {
+        false
+    }
+    fn select(&self, _idx: usize) -> crate::picker::PickerAction {
+        crate::picker::PickerAction::None
+    }
+    fn requery_mode(&self) -> crate::picker::RequeryMode {
+        crate::picker::RequeryMode::FilterInMemory
+    }
+    fn enumerate(
+        &mut self,
+        _query: Option<&str>,
+        _cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        None
+    }
+    fn preview_path(&self, _idx: usize) -> Option<std::path::PathBuf> {
+        Some(self.0.clone())
+    }
+}
+
+/// Picker split/vsplit/tab pass the raw path to the action, so a file named
+/// with `%` or a space opens verbatim and the action's own message is kept.
+#[test]
+fn picker_opens_percent_and_space_path_verbatim() {
+    use crate::picker::Picker;
+    let tmp = tempfile::tempdir().unwrap();
+    let split = tmp.path().join("100% split file.txt");
+    let vsplit = tmp.path().join("100% vsplit file.txt");
+    let tab = tmp.path().join("100% tab file.txt");
+    for path in [&split, &vsplit, &tab] {
+        std::fs::write(path, "content\n").unwrap();
+    }
+    let mut app = App::new(None, false, None, None).unwrap();
+    let open = |app: &App| {
+        app.active()
+            .filename
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+    };
+
+    app.picker = Some(Picker::new(Box::new(SinglePathSource(split))));
+    app.picker_open_in_split();
+    assert!(app.picker.is_none(), "picker must close on open");
+    assert_eq!(app.windows.iter().filter(|w| w.is_some()).count(), 2);
+    assert_eq!(open(&app).as_deref(), Some("100% split file.txt"));
+    assert_eq!(app.bus.last_body_or_empty(), "split");
+
+    app.picker = Some(Picker::new(Box::new(SinglePathSource(vsplit))));
+    app.picker_open_in_vsplit();
+    assert_eq!(app.windows.iter().filter(|w| w.is_some()).count(), 3);
+    assert_eq!(open(&app).as_deref(), Some("100% vsplit file.txt"));
+    assert_eq!(app.bus.last_body_or_empty(), "vsplit");
+
+    app.picker = Some(Picker::new(Box::new(SinglePathSource(tab))));
+    app.picker_open_in_tab();
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(open(&app).as_deref(), Some("100% tab file.txt"));
+    assert_eq!(app.bus.last_body_or_empty(), "tabnew");
+}
+
+/// The picker passes the literal path to the action; `<cword>` is expanded
+/// only by the ex route (the old `escape_ex_path` + `:split` path turned
+/// `a<cword>b.txt` into `aalphab.txt` with the cursor on `alpha`).
+#[test]
+fn picker_opens_cword_token_path_literally() {
+    use crate::picker::Picker;
+    let tmp = tempfile::tempdir().unwrap();
+    // No file on disk: `:split` opens an unknown path as a new buffer, and a
+    // name with `<`/`>` cannot exist on every platform.
+    let token_path = tmp.path().join("a<cword>b.txt");
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "alpha beta");
+    app.active_editor_mut().jump_cursor(0, 0);
+
+    app.picker = Some(Picker::new(Box::new(SinglePathSource(token_path))));
+    app.picker_open_in_split();
+
+    assert_literal_token_path(&app, "a<cword>b.txt");
+}
+
+/// A context-menu picker open settles synchronously: the new window's view is
+/// recorded for syntax and its recompute runs instead of waiting for the
+/// event loop (the mouse and context-menu keys do not settle afterwards).
+#[test]
+fn menu_picker_open_settles_the_new_window() {
+    use crate::menu::MenuAction;
+    use crate::picker::Picker;
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("settled.rs");
+    std::fs::write(&target, "fn main() {}\n").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    assert!(
+        app.pending_recompute,
+        "precondition: a fresh app has a pending recompute"
+    );
+
+    app.picker = Some(Picker::new(Box::new(SinglePathSource(target))));
+    app.invoke_menu_action(MenuAction::PickerOpenSplit);
+
+    assert_eq!(
+        app.active().filename.as_ref().and_then(|p| p.file_name()),
+        Some(std::ffi::OsStr::new("settled.rs")),
+        "PickerOpenSplit must open the file in a split"
+    );
+    let dg = app.active_editor().buffer().dirty_gen();
+    let vp = app.active_editor().host().viewport();
+    let view_now = (app.active().buffer_id, vp.top_row, vp.height, dg);
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(view_now),
+        "the menu action must settle synchronously — the new window's view is recorded"
+    );
+    assert!(
+        !app.pending_recompute,
+        "a synchronous settle runs the recompute instead of queuing it"
+    );
+}

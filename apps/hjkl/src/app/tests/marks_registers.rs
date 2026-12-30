@@ -1185,6 +1185,80 @@ fn at_colon_within_macro_does_not_recurse() {
     assert!(!app.active_editor().is_recording_macro());
 }
 
+/// `gt` is a key action, not a typed ex command: it must not become the `@:`
+/// target or enter the ex history.
+#[test]
+fn at_colon_repeats_typed_command_after_gt() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "line0\nline1\nline2\nline3\nline4");
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.do_tabnew("");
+    app.switch_tab(0);
+
+    run_typed_ex(&mut app, "3");
+    assert_eq!(app.last_ex_command.as_deref(), Some("3"));
+
+    app.dispatch_action(crate::keymap_actions::AppAction::Tabnext, 1);
+    assert_eq!(app.active_tab, 1, "gt must switch to the next tab");
+    assert_eq!(
+        app.last_ex_command.as_deref(),
+        Some("3"),
+        "gt must not overwrite the last typed command"
+    );
+    assert_eq!(app.ex_history, vec!["3".to_string()]);
+
+    app.switch_tab(0);
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.replay_last_ex();
+    assert_eq!(
+        app.active_editor().cursor().0,
+        2,
+        "@: must replay the typed :3, not gt"
+    );
+}
+
+/// Opening a file from the explorer is an internal action: it must not become
+/// the `@:` target or enter the ex history.
+#[test]
+fn at_colon_repeats_typed_command_after_explorer_open() {
+    use crate::keymap_actions::AppAction;
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("target.txt"), "a\nb\nc\nd\ne").unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+    let mut app = App::new(None, false, None, None).unwrap();
+
+    run_typed_ex(&mut app, "3");
+    assert_eq!(app.last_ex_command.as_deref(), Some("3"));
+
+    app.dispatch_action(AppAction::ToggleExplorer, 1);
+    // Row 0 is the root dir; row 1 is target.txt.
+    app.set_explorer_window_cursor(1, 0, None);
+    app.explorer_activate();
+    let active = app
+        .active()
+        .filename
+        .clone()
+        .expect("explorer activation must open target.txt");
+    assert_eq!(active.file_name().unwrap(), "target.txt");
+    assert_eq!(
+        app.last_ex_command.as_deref(),
+        Some("3"),
+        "explorer open must not overwrite the last typed command"
+    );
+    assert_eq!(app.ex_history, vec!["3".to_string()]);
+
+    app.active_editor_mut().jump_cursor(0, 0);
+    app.sync_viewport_from_editor();
+    app.replay_last_ex();
+    assert_eq!(
+        app.active_editor().cursor().0,
+        2,
+        "@: must replay the typed :3, not the explorer's :edit"
+    );
+}
+
 // ── Phase 5e: count + register audit tests ───────────────────────────────────
 //
 // These tests verify the dispatch path for count-prefixed register-targeted
