@@ -224,108 +224,20 @@ impl Renderer<'_> {
 
     fn event(&mut self, ev: &Event) {
         match ev {
-            Event::Heading { level, text } => {
-                let fg = if *level == 1 {
-                    self.theme.heading1
-                } else {
-                    self.theme.heading
-                };
-                let style = Style::default().fg(fg).add_modifier(Modifier::BOLD);
-                let label = format!("{} {text}", "#".repeat(*level as usize));
-                for w in wrap_str(&label, self.inner_width()) {
-                    self.push_line(vec![Span::styled(w, style)]);
-                }
-            }
-            Event::CodeBlock { lang, content } => {
-                self.flush();
-                if !lang.is_empty() {
-                    self.push_line(vec![Span::styled(
-                        format!("[{lang}]"),
-                        Style::default()
-                            .fg(self.theme.code_block)
-                            .add_modifier(Modifier::DIM),
-                    )]);
-                }
-                let style = Style::default().fg(self.theme.code_block);
-                for src in content.lines() {
-                    // Code is whitespace-significant: hard-wrap by display
-                    // width so leading indentation and internal spaces survive
-                    // (word-wrap would collapse them).
-                    for w in hard_wrap(src, self.inner_width()) {
-                        self.push_line(vec![Span::styled(w, style)]);
-                    }
-                }
-            }
-            Event::Rule => {
-                let bar = "─".repeat(self.inner_width());
-                self.push_line(vec![Span::styled(
-                    bar,
-                    Style::default().fg(self.theme.rule),
-                )]);
-            }
+            Event::Heading { level, text } => self.heading(*level, text),
+            Event::CodeBlock { lang, content } => self.code_block(lang, content),
+            Event::Rule => self.rule(),
             Event::ListItem {
                 depth,
                 bullet,
                 number,
                 task,
-            } => {
-                self.flush();
-                let indent = "  ".repeat(*depth as usize);
-                let (marker, mstyle) = match task {
-                    Some(true) => (
-                        "[x] ".to_string(),
-                        Style::default().fg(self.theme.list_bullet),
-                    ),
-                    Some(false) => (
-                        "[ ] ".to_string(),
-                        Style::default().fg(self.theme.list_bullet),
-                    ),
-                    None if *bullet == '\0' => (
-                        format!("{number}. "),
-                        Style::default().fg(self.theme.list_bullet),
-                    ),
-                    None => (
-                        "• ".to_string(),
-                        Style::default().fg(self.theme.list_bullet),
-                    ),
-                };
-                if !indent.is_empty() {
-                    self.cur.push(Span::raw(indent));
-                }
-                self.cur.push(Span::styled(marker, mstyle));
-            }
+            } => self.list_item(*depth, *bullet, *number, *task),
             Event::Blank => self.blank(),
-            Event::Link { text, url } => {
-                let label = if text.is_empty() {
-                    url.clone()
-                } else {
-                    format!("{text} <{url}>")
-                };
-                self.cur.push(Span::styled(
-                    label,
-                    Style::default()
-                        .fg(self.theme.link)
-                        .add_modifier(Modifier::UNDERLINED),
-                ));
-            }
-            Event::Image { alt, url } => {
-                // No emoji — glyph width/support varies across terminals.
-                let label = if alt.is_empty() {
-                    format!("image: <{url}>")
-                } else {
-                    format!("image: {alt} <{url}>")
-                };
-                self.cur
-                    .push(Span::styled(label, Style::default().fg(self.theme.link)));
-            }
-            Event::BlockQuoteStart => {
-                self.flush();
-                self.quote += 1;
-            }
-            Event::BlockQuoteEnd => {
-                self.flush();
-                self.quote = self.quote.saturating_sub(1);
-            }
+            Event::Link { text, url } => self.link(text, url),
+            Event::Image { alt, url } => self.image(alt, url),
+            Event::BlockQuoteStart => self.block_quote_start(),
+            Event::BlockQuoteEnd => self.block_quote_end(),
             Event::Table {
                 aligns,
                 header,
@@ -337,43 +249,156 @@ impl Renderer<'_> {
                 italic,
                 strikethrough,
                 code_span,
-            } => {
-                let fg = if *code_span {
-                    self.theme.code_span
-                } else if *bold {
-                    self.theme.bold
-                } else if *italic {
-                    self.theme.italic
-                } else {
-                    self.theme.text
-                };
-                let mut style = Style::default().fg(fg);
-                if *bold {
-                    style = style.add_modifier(Modifier::BOLD);
-                }
-                if *italic {
-                    style = style.add_modifier(Modifier::ITALIC);
-                }
-                if *strikethrough {
-                    style = style.add_modifier(Modifier::CROSSED_OUT);
-                }
-                if *code_span {
-                    style = match self.theme.code_span_bg {
-                        Some(bg) => style.bg(bg),
-                        None => style.add_modifier(Modifier::REVERSED),
-                    };
-                }
-                // Embedded newlines (soft/hard breaks) split into separate lines.
-                for (i, part) in content.split('\n').enumerate() {
-                    if i > 0 {
-                        self.flush();
-                    }
-                    if !part.is_empty() {
-                        self.cur.push(Span::styled(part.to_string(), style));
-                    }
-                }
-            }
+            } => self.text(content, *bold, *italic, *strikethrough, *code_span),
             _ => {}
+        }
+    }
+
+    fn heading(&mut self, level: u8, text: &str) {
+        let fg = if level == 1 {
+            self.theme.heading1
+        } else {
+            self.theme.heading
+        };
+        let style = Style::default().fg(fg).add_modifier(Modifier::BOLD);
+        let label = format!("{} {text}", "#".repeat(level as usize));
+        for w in wrap_str(&label, self.inner_width()) {
+            self.push_line(vec![Span::styled(w, style)]);
+        }
+    }
+
+    fn code_block(&mut self, lang: &str, content: &str) {
+        self.flush();
+        if !lang.is_empty() {
+            self.push_line(vec![Span::styled(
+                format!("[{lang}]"),
+                Style::default()
+                    .fg(self.theme.code_block)
+                    .add_modifier(Modifier::DIM),
+            )]);
+        }
+        let style = Style::default().fg(self.theme.code_block);
+        for src in content.lines() {
+            // Code is whitespace-significant: hard-wrap by display
+            // width so leading indentation and internal spaces survive
+            // (word-wrap would collapse them).
+            for w in hard_wrap(src, self.inner_width()) {
+                self.push_line(vec![Span::styled(w, style)]);
+            }
+        }
+    }
+
+    fn rule(&mut self) {
+        let bar = "─".repeat(self.inner_width());
+        self.push_line(vec![Span::styled(
+            bar,
+            Style::default().fg(self.theme.rule),
+        )]);
+    }
+
+    fn list_item(&mut self, depth: u8, bullet: char, number: u64, task: Option<bool>) {
+        self.flush();
+        let indent = "  ".repeat(depth as usize);
+        let (marker, mstyle) = match task {
+            Some(true) => (
+                "[x] ".to_string(),
+                Style::default().fg(self.theme.list_bullet),
+            ),
+            Some(false) => (
+                "[ ] ".to_string(),
+                Style::default().fg(self.theme.list_bullet),
+            ),
+            None if bullet == '\0' => (
+                format!("{number}. "),
+                Style::default().fg(self.theme.list_bullet),
+            ),
+            None => (
+                "• ".to_string(),
+                Style::default().fg(self.theme.list_bullet),
+            ),
+        };
+        if !indent.is_empty() {
+            self.cur.push(Span::raw(indent));
+        }
+        self.cur.push(Span::styled(marker, mstyle));
+    }
+
+    fn link(&mut self, text: &str, url: &str) {
+        let label = if text.is_empty() {
+            url.to_owned()
+        } else {
+            format!("{text} <{url}>")
+        };
+        self.cur.push(Span::styled(
+            label,
+            Style::default()
+                .fg(self.theme.link)
+                .add_modifier(Modifier::UNDERLINED),
+        ));
+    }
+
+    fn image(&mut self, alt: &str, url: &str) {
+        // No emoji — glyph width/support varies across terminals.
+        let label = if alt.is_empty() {
+            format!("image: <{url}>")
+        } else {
+            format!("image: {alt} <{url}>")
+        };
+        self.cur
+            .push(Span::styled(label, Style::default().fg(self.theme.link)));
+    }
+
+    fn block_quote_start(&mut self) {
+        self.flush();
+        self.quote += 1;
+    }
+
+    fn block_quote_end(&mut self) {
+        self.flush();
+        self.quote = self.quote.saturating_sub(1);
+    }
+
+    fn text(
+        &mut self,
+        content: &str,
+        bold: bool,
+        italic: bool,
+        strikethrough: bool,
+        code_span: bool,
+    ) {
+        let fg = if code_span {
+            self.theme.code_span
+        } else if bold {
+            self.theme.bold
+        } else if italic {
+            self.theme.italic
+        } else {
+            self.theme.text
+        };
+        let mut style = Style::default().fg(fg);
+        if bold {
+            style = style.add_modifier(Modifier::BOLD);
+        }
+        if italic {
+            style = style.add_modifier(Modifier::ITALIC);
+        }
+        if strikethrough {
+            style = style.add_modifier(Modifier::CROSSED_OUT);
+        }
+        if code_span {
+            style = match self.theme.code_span_bg {
+                Some(bg) => style.bg(bg),
+                None => style.add_modifier(Modifier::REVERSED),
+            };
+        }
+        // Embedded newlines (soft/hard breaks) split into separate lines.
+        for (i, part) in content.split('\n').enumerate() {
+            if i > 0 {
+                self.flush();
+            }
+            if !part.is_empty() {
+                self.cur.push(Span::styled(part.to_string(), style));
+            }
         }
     }
 
