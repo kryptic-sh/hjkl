@@ -16,6 +16,11 @@ patch bumps.
 
 ### Fixed
 
+- Every edit path now ends in one `settle`, which asks each buffer what changed
+  since it last settled: ex commands settle before the next key, `:s///c` and
+  LSP format tell the language server, and `:put` and LSP format make one undo
+  step. `:put` into a `nomodifiable` buffer or the blame view is refused with
+  E21 instead of panicking.
 - A two-key `PendingState` chord such as `yy` or `dd` left the which-key prefix
   timer armed, so once `which_key_delay` elapsed `compute_poll_timeout` returned
   zero and the editor spun a core until the next keypress. Resolving a pending
