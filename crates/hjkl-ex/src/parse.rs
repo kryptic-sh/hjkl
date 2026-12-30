@@ -10,6 +10,9 @@
 /// - `"write /tmp/x"` → `("write", "/tmp/x")`
 /// - `""` → `("", "")`
 ///
+/// An argument glued straight after the name stays in `args` (this is how
+/// `:e#`, `:e%` and `:write!foo` split).
+///
 /// Range parsing is out of scope for Phase 1; the caller strips ranges before
 /// handing `input` here.
 pub fn split_name_args(input: &str) -> (&str, &str) {

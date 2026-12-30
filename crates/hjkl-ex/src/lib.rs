@@ -47,6 +47,7 @@ pub use expand::{
     filename_under_cursor,
     word_under_cursor,
 };
+pub use parse::split_name_args;
 pub use range::{
     LineRange,
     parse_range,

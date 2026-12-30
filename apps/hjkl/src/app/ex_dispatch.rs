@@ -217,6 +217,45 @@ fn ex_error_text(msg: &str) -> String {
     }
 }
 
+/// The `%` expansion rule for a command `word`: the app table's rule when the
+/// table owns the word, else `hjkl_ex::expand_rule` on the canonical `hjkl-ex`
+/// name (a special form or unknown word goes to `expand_rule` raw).
+fn classify_expand_rule(word: &str) -> hjkl_ex::ExpandRule {
+    if let Some(spec) = command_table::lookup(word) {
+        return spec.expand;
+    }
+    match command_table::resolve(word) {
+        Some(cmd) => hjkl_ex::expand_rule(cmd.name),
+        None => hjkl_ex::expand_rule(word),
+    }
+}
+
+/// Split the text after the leading range into the command word and the byte
+/// offset where its argument starts.
+///
+/// A shell filter (`:!cmd`, `:%!cmd`) has the word `!` with the shell command
+/// as its argument. Every other word is the [`hjkl_ex::split_name_args`] name
+/// — the leading alphabetic run plus an optional `!` — so a glued argument
+/// stays on the argument side and expands (`:e#`, `:e%`, `:e%.bak`, `:w%`,
+/// `:r%`). A longer non-whitespace token is the word only when it is an exact
+/// app or host table entry name containing non-alphanumerics (`b#`), so
+/// `:b#` reaches the `b#` command instead of `:b` with a `#` argument.
+fn expand_word(after_range: &str) -> (&str, usize) {
+    if after_range.starts_with('!') {
+        return ("!", 1);
+    }
+    let (word, _args) = hjkl_ex::split_name_args(after_range);
+    let word_len = word.len();
+    let (token, _rest) = command_table::split_word(after_range);
+    if token.len() > word_len
+        && token.chars().any(|c| !c.is_ascii_alphanumeric())
+        && command_table::entries().any(|spec| spec.name == token)
+    {
+        return (token, token.len());
+    }
+    (word, word_len)
+}
+
 /// The `|` rule for a command `word` with `args`: the app table first, then
 /// the `hjkl-ex` registry's [`hjkl_ex::bar_rule`] on the resolved canonical
 /// name (a special form or unknown word goes to `bar_rule` raw). Each command
@@ -290,39 +329,21 @@ impl App {
         };
         let range_len = raw.len() - after_range.len();
 
-        // Phase 7: expand `%`, `#`, `<cword>`, `<cWORD>` tokens in the command
-        // line BEFORE dispatch so file-argument commands see literal paths.
-        //
-        // Two vim-parity guards (kryptic-sh/hjkl): never expand the LEADING
-        // RANGE — a leading `%` there is "whole buffer" (`:%s/…`), not the
-        // current-file token — and never expand the BODY of substitute/global/
-        // normal commands, whose `%`/`#` are literal regex/replacement/keystroke
-        // characters (`:s/100%/done/`). Without these, `:%s/foo/bar/g` rewrote
-        // the leading `%` to the filename and the command failed to dispatch.
+        // Expand `%`, `#`, `<cword>`, `<cWORD>` and `<cfile>` in the command's
+        // argument only where the command's `ExpandRule` says so — the app
+        // table's rule when it owns the word, else `hjkl_ex::expand_rule`.
+        // Neither the leading range (a leading `%` is "whole buffer", `:%s`)
+        // nor the command word itself (`:b#` is a command name) is expanded;
+        // only the argument slice after the word is.
         let cmd_expanded = {
-            // Canonical command name of the body (resolve abbreviations).
-            let name: String = after_range
-                .chars()
-                .take_while(char::is_ascii_alphabetic)
-                .collect();
-            let canon = {
-                let reg = hjkl_ex::default_registry::<TuiHost>();
-                reg.resolve(&name)
-                    .map(|c| c.name.to_string())
-                    .unwrap_or(name)
-            };
-            let table_skips = command_table::lookup(&canon)
-                .is_some_and(|spec| spec.expand == command_table::ExpandRule::None);
-            if matches!(
-                canon.as_str(),
-                "substitute" | "global" | "vglobal" | "normal"
-            ) || table_skips
-            {
-                raw.to_string()
-            } else {
+            let (word, word_len) = expand_word(after_range);
+            if classify_expand_rule(word) == hjkl_ex::ExpandRule::Args {
                 let ctx = build_expand_context(self);
                 let head = &raw[..range_len];
-                format!("{head}{}", hjkl_ex::expand_args(&ctx, after_range))
+                let (word_text, args) = after_range.split_at(word_len);
+                format!("{head}{word_text}{}", hjkl_ex::expand_args(&ctx, args))
+            } else {
+                raw.to_string()
             }
         };
         // Shadow `raw` so dispatch sees the expanded text.
@@ -1425,7 +1446,8 @@ impl App {
             return;
         }
         // Ex callers pass a line whose `%`/`#` expansion already happened
-        // ONCE in `dispatch_ex` (via `hjkl_ex::expand_args`), so their arg
+        // ONCE in `dispatch_ex_inner` (via `hjkl_ex::expand_args`, where the
+        // command's `ExpandRule` allows it), so their arg
         // may legitimately contain literal `%` characters — e.g. a current
         // filename that itself contains `%`. Direct callers — the explorer,
         // the picker, the quickfix jump and swap recovery — pass a literal

@@ -24,8 +24,8 @@ use super::{
     split_word,
 };
 
-/// One host entry: no range, `|` splits, `%`/`#` expand, and no declared
-/// needs.
+/// One host entry: no range, `|` splits, a literal argument (`%`/`#` stay as
+/// typed) and no declared needs.
 const fn spec(
     name: &'static str,
     aliases: &'static [&'static str],
@@ -34,18 +34,21 @@ const fn spec(
     arg_choices: &'static [&'static str],
     handler: Handler,
 ) -> CommandSpec {
-    spec_needs(
+    spec_rules(
         name,
         aliases,
         min_prefix,
         arg,
         arg_choices,
-        Needs::NONE,
+        HostRules {
+            needs: Needs::NONE,
+            expand: ExpandRule::None,
+        },
         handler,
     )
 }
 
-/// One host entry that declares [`Needs`].
+/// One host entry that declares [`Needs`] with a literal argument.
 const fn spec_needs(
     name: &'static str,
     aliases: &'static [&'static str],
@@ -53,6 +56,36 @@ const fn spec_needs(
     arg: ArgKind,
     arg_choices: &'static [&'static str],
     needs: Needs,
+    handler: Handler,
+) -> CommandSpec {
+    spec_rules(
+        name,
+        aliases,
+        min_prefix,
+        arg,
+        arg_choices,
+        HostRules {
+            needs,
+            expand: ExpandRule::None,
+        },
+        handler,
+    )
+}
+
+/// The rules a host entry declares: its [`Needs`] and its `%` expansion rule.
+struct HostRules {
+    needs: Needs,
+    expand: ExpandRule,
+}
+
+/// The shared host-entry constructor.
+const fn spec_rules(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    min_prefix: usize,
+    arg: ArgKind,
+    arg_choices: &'static [&'static str],
+    rules: HostRules,
     handler: Handler,
 ) -> CommandSpec {
     CommandSpec {
@@ -63,8 +96,8 @@ const fn spec_needs(
         arg_choices,
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
-        needs,
+        expand: rules.expand,
+        needs: rules.needs,
         handler,
     }
 }
@@ -301,11 +334,12 @@ fn b(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRan
             .iter()
             .enumerate()
             .filter(|(_, s)| {
+                // Match the whole buffer name (not only its last component):
+                // an expanded `:b %`/`:b #` argument is the full path, and
+                // vim matches the buffer name as a pattern.
                 s.filename
                     .as_ref()
-                    .and_then(|p| p.file_name())
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.to_lowercase().contains(&arg_lower))
+                    .is_some_and(|p| p.to_string_lossy().to_lowercase().contains(&arg_lower))
             })
             .map(|(i, _)| i)
             .collect();
@@ -793,37 +827,47 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
     // Phase 4a
     spec("tabnext", &["tabn"], 4, ArgKind::None, &[], tabnext),
     // Phase 4b
-    spec_needs(
+    spec_rules(
         "split",
         &["sp"],
         2,
         ArgKind::Path,
         &[],
-        Needs {
-            window: true,
-            ..Needs::NONE
+        HostRules {
+            needs: Needs {
+                window: true,
+                ..Needs::NONE
+            },
+            expand: ExpandRule::Args,
         },
         split,
     ),
-    spec_needs(
+    spec_rules(
         "vsplit",
         &["vsp"],
         2,
         ArgKind::Path,
         &[],
-        Needs {
-            window: true,
-            ..Needs::NONE
+        HostRules {
+            needs: Needs {
+                window: true,
+                ..Needs::NONE
+            },
+            expand: ExpandRule::Args,
         },
         vsplit,
     ),
     spec("close", &["clo"], 3, ArgKind::None, &[], close),
-    spec(
+    spec_rules(
         "tabnew",
         &["tabedit", "tabe"],
         4,
         ArgKind::Path,
         &[],
+        HostRules {
+            needs: Needs::NONE,
+            expand: ExpandRule::Args,
+        },
         tabnew,
     ),
     spec(
@@ -877,7 +921,18 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
         },
         rg,
     ),
-    spec("b", &[], 1, ArgKind::View, &[], b),
+    spec_rules(
+        "b",
+        &[],
+        1,
+        ArgKind::View,
+        &[],
+        HostRules {
+            needs: Needs::NONE,
+            expand: ExpandRule::Args,
+        },
+        b,
+    ),
     spec("bpicker", &[], 6, ArgKind::None, &[], bpicker),
     // `:checktime` reads the active buffer's file by name (`checktime_slot`
     // calls `resolve_read_path`), so dispatch refuses an escaping name first.
@@ -907,29 +962,46 @@ pub(super) static ENTRIES: &[CommandSpec] = &[
         diff_orig,
     ),
     spec("diffthis", &[], 5, ArgKind::None, &[], diffthis),
-    spec("diffsplit", &[], 5, ArgKind::Path, &[], diffsplit),
+    spec_rules(
+        "diffsplit",
+        &[],
+        5,
+        ArgKind::Path,
+        &[],
+        HostRules {
+            needs: Needs::NONE,
+            expand: ExpandRule::Args,
+        },
+        diffsplit,
+    ),
     spec("diffoff", &[], 5, ArgKind::None, &[], diffoff),
-    spec_needs(
+    spec_rules(
         "vnew",
         &[],
         4,
         ArgKind::None,
         &[],
-        Needs {
-            window: true,
-            ..Needs::NONE
+        HostRules {
+            needs: Needs {
+                window: true,
+                ..Needs::NONE
+            },
+            expand: ExpandRule::Args,
         },
         vnew,
     ),
-    spec_needs(
+    spec_rules(
         "new",
         &[],
         3,
         ArgKind::None,
         &[],
-        Needs {
-            window: true,
-            ..Needs::NONE
+        HostRules {
+            needs: Needs {
+                window: true,
+                ..Needs::NONE
+            },
+            expand: ExpandRule::Args,
         },
         new,
     ),

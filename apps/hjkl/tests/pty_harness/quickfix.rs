@@ -20,12 +20,10 @@ fn copen_dock_supports_real_yank_then_closes() {
     let mut session = TerminalSession::spawn_in_dir_with_file_wide(tmp.path(), &target);
 
     // `%f:%l:%c:%m` matches "target.txt:2:1:sample message" → one entry at
-    // (1-based) line 2, col 1, message "sample message". Every bare `%` is
-    // escaped as `\%` here: ex-command args go through `expand_args`
-    // (vim-style `%`/`#` filename expansion) for every command except
-    // substitute/global/vglobal/normal — `set` is NOT exempt, so a literal
-    // `%f` would otherwise get clobbered into "<current file>f".
-    session.keys(":set errorformat=\\%f:\\%l:\\%c:\\%m<Enter>");
+    // (1-based) line 2, col 1, message "sample message". `:set` takes its
+    // argument literally (no `%`/`#` filename expansion), so the bare `%`
+    // placeholders are sent as typed.
+    session.keys(":set errorformat=%f:%l:%c:%m<Enter>");
     session.keys(":cexpr target.txt:2:1:sample message<Enter>");
     session.keys(":copen<Enter>");
 
@@ -76,7 +74,7 @@ fn copen_dock_vim_navigate_then_enter_jumps_to_correct_entry() {
     // Populate all three entries in one `:cexpr` — the quoted-string form
     // (`parse_expr_text`) expands `\n` into real newlines, so this is
     // equivalent to three `:caddexpr` calls but in one round-trip.
-    session.keys(":set errorformat=\\%f:\\%l:\\%c:\\%m<Enter>");
+    session.keys(":set errorformat=%f:%l:%c:%m<Enter>");
     session.keys(":cexpr \"aaa.txt:1:1:first\\nbbb.txt:2:1:second\\nccc.txt:3:1:third\"<Enter>");
     session.keys(":copen<Enter>");
 

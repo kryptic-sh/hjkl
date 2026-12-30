@@ -463,7 +463,6 @@ fn table_rule_fields_are_declared() {
         // and `:unmap a|set nu` all split, and no app entry takes a rest
         // argument, so every entry splits at an unescaped `|`.
         assert_eq!(spec.bar, BarRule::Splits, "`{}`", spec.name);
-        assert_eq!(spec.expand, ExpandRule::Args, "`{}`", spec.name);
         assert!(
             spec.min_prefix > 0 && spec.min_prefix <= spec.name.len(),
             "`{}` has min_prefix {} for a {} letter name",
@@ -505,7 +504,171 @@ fn the_table_and_hjkl_ex_agree_on_bar_rules() {
             spec.name
         );
     }
-    assert!(shared >= 13, "expected shared names, got {shared}");
+    assert_eq!(shared, 14, "expected the shared names, got {shared}");
+}
+
+/// A name the app table and `hjkl-ex` both resolve has one expansion rule: the
+/// two tables cannot disagree about whether `%` expands.
+#[test]
+fn the_table_and_hjkl_ex_agree_on_expand_rules() {
+    let reg = hjkl_ex::default_registry::<crate::host::TuiHost>();
+    let mut shared = 0usize;
+    for spec in table::entries() {
+        let Some(ex) = reg.resolve(spec.name) else {
+            continue;
+        };
+        shared += 1;
+        assert_eq!(
+            spec.expand,
+            hjkl_ex::expand_rule(ex.name),
+            "`{}` has a different expand rule in the app table and hjkl-ex",
+            spec.name
+        );
+    }
+    assert_eq!(shared, 14, "expected the shared names, got {shared}");
+}
+
+/// Every table entry declares whether `%`/`#`/`<cword>` expand in its
+/// argument. One row per entry: a new entry without a row fails, and a row
+/// naming no entry fails. The `Args` rows follow probed nvim 0.13 behaviour:
+/// commands taking a file name or a shell-command argument expand; commands
+/// with no argument, option values, keystrokes and pattern, register or buffer
+/// arguments stay literal.
+#[test]
+fn every_entry_declares_its_expand_rule() {
+    let args = ExpandRule::Args;
+    let literal = ExpandRule::None;
+    let expected: &[(&str, ExpandRule)] = &[
+        // App entries.
+        ("write", args),
+        ("write!", args),
+        // No argument: the handlers decline non-blank args (or ignore them).
+        ("wall", literal),
+        ("wall!", literal),
+        ("qall", literal),
+        ("qall!", literal),
+        ("wqall", literal),
+        ("wqall!", literal),
+        ("xall", literal),
+        ("xall!", literal),
+        ("x", literal),
+        ("x!", literal),
+        // `:set` values are literal (`:set errorformat=%f:%l:%m`).
+        ("set", literal),
+        // `b#` names the alternate-buffer command; its `#` is not a filename.
+        ("b#", literal),
+        ("debug", literal),
+        ("LspDiagnostics", literal),
+        // The `:map` family's right-hand side is keystrokes (`5%` stays `5%`).
+        ("map", literal),
+        ("noremap", literal),
+        ("nm", literal),
+        ("nmap", literal),
+        ("nnoremap", literal),
+        ("nunmap", literal),
+        ("nmapclear", literal),
+        ("vmap", literal),
+        ("vnoremap", literal),
+        ("vunmap", literal),
+        ("vmapclear", literal),
+        ("xmap", literal),
+        ("xnoremap", literal),
+        ("xunmap", literal),
+        ("xmapclear", literal),
+        ("imap", literal),
+        ("inoremap", literal),
+        ("iunmap", literal),
+        ("imapclear", literal),
+        ("omap", literal),
+        ("onoremap", literal),
+        ("ounmap", literal),
+        ("omapclear", literal),
+        ("cmap", literal),
+        ("cnoremap", literal),
+        ("cunmap", literal),
+        ("cmapclear", literal),
+        ("tmap", literal),
+        ("tnoremap", literal),
+        ("tunmap", literal),
+        ("tmapclear", literal),
+        ("unmap", literal),
+        ("mapclear", literal),
+        // Host entries.
+        ("tabnext", literal),
+        // File arguments: probed `:split %`, `:vsplit %`, `:tabnew %`,
+        // `:new %`, `:vnew %`, `:diffsplit %`, `:b %` and `:b #` all expand.
+        ("split", args),
+        ("vsplit", args),
+        ("close", literal),
+        ("tabnew", args),
+        ("tabprevious", literal),
+        ("tabclose", literal),
+        ("tabmove", literal),
+        ("only", literal),
+        ("bnext", literal),
+        ("bprevious", literal),
+        ("bfirst", literal),
+        ("blast", literal),
+        ("buffers", literal),
+        ("clipboard", literal),
+        ("picker", literal),
+        // `:rg` takes only a search pattern; `%` there is a literal character.
+        ("rg", literal),
+        ("b", args),
+        ("bpicker", literal),
+        ("checktime", literal),
+        ("DiffOrig", literal),
+        ("diffthis", literal),
+        ("diffsplit", args),
+        ("diffoff", literal),
+        ("vnew", args),
+        ("new", args),
+        ("tabfirst", literal),
+        ("tablast", literal),
+        ("tabonly", literal),
+        ("tabs", literal),
+        // `:resize` takes a numeric delta.
+        ("resize", literal),
+        // hjkl's `:vertical` only handles `:vertical resize [±]N`; other
+        // forms fall through (E492), so there is no inner command for `%` to
+        // expand into.
+        ("vertical", literal),
+        // hjkl-only commands: an LSP symbol name, a package name, a scheme
+        // name or a flag list — none is a filename.
+        ("Rename", literal),
+        ("LspFormat", literal),
+        ("GitDiff", literal),
+        ("GitStage", literal),
+        ("GitRevert", literal),
+        ("GitUnstage", literal),
+        ("GitBlame", literal),
+        ("LspCodeAction", literal),
+        ("LspInfo", literal),
+        ("Anvil", literal),
+        ("notifications", literal),
+        ("syntax", literal),
+        ("colorscheme", literal),
+    ];
+
+    let mut rows: std::collections::HashMap<&str, ExpandRule> = std::collections::HashMap::new();
+    for (name, rule) in expected {
+        assert!(
+            rows.insert(name, *rule).is_none(),
+            "duplicate expand row for `{name}`"
+        );
+    }
+    for spec in table::entries() {
+        let Some(rule) = rows.remove(spec.name) else {
+            panic!("`{}` has no expand row", spec.name);
+        };
+        assert_eq!(spec.expand, rule, "`{}` expand rule changed", spec.name);
+    }
+    let mut stale: Vec<&&str> = rows.keys().collect();
+    stale.sort_unstable();
+    assert!(
+        stale.is_empty(),
+        "expand rows name no table entry: {stale:?}"
+    );
 }
 
 #[test]
@@ -537,8 +700,8 @@ fn the_table_keeps_the_ex_registry_spelling_for_shared_names() {
             assert_eq!(resolved.name, spec.name, "alias `{alias}` moved");
         }
     }
-    assert!(
-        shared >= 13,
+    assert_eq!(
+        shared, 14,
         "expected the shadowed names to be shared, got {shared}"
     );
 
@@ -862,18 +1025,16 @@ fn b_hash_reaches_the_table_and_reports_a_lone_buffer() {
     );
 }
 
-/// With an alternate file, `#` in `:b#` expands before dispatch (pre-expansion
-/// runs on the whole line), so the table's `b#` entry is not reached and the
-/// expanded line goes to the host `:b` command. Pre-existing behaviour, pinned
-/// here; per-entry expansion gating will make `b#` expand nothing.
+/// With an alternate file, `:b#` switches to it, as vim does: the `b#` command
+/// word is not a filename argument, so its `#` does not expand.
 #[test]
-fn b_hash_with_an_alternate_file_still_expands_the_hash_first() {
+fn b_hash_switches_to_the_alternate_buffer() {
     let td = tempfile::tempdir().unwrap();
     let a = td.path().join("a.txt");
     let b = td.path().join("b.txt");
     std::fs::write(&a, "a\n").unwrap();
     std::fs::write(&b, "b\n").unwrap();
-    let mut app = App::new(Some(a), false, None, None).unwrap();
+    let mut app = App::new(Some(a.clone()), false, None, None).unwrap();
     app.dispatch_ex(&format!("e {}", b.display()));
     assert_eq!(app.active_index(), 1);
 
@@ -881,25 +1042,10 @@ fn b_hash_with_an_alternate_file_still_expands_the_hash_first() {
 
     assert_eq!(
         app.active_index(),
-        1,
-        "the expanded `:b /path/to/a.txt` does not match the alternate buffer"
+        0,
+        "`:b#` must switch to the alternate buffer"
     );
-    let msg = app.bus.last_body_or_empty().to_string();
-    assert!(
-        !msg.contains("only one buffer") && !msg.contains("no alternate buffer"),
-        "must be the expanded `:b` error, not the `b#` arm: {msg}"
-    );
-    assert!(
-        msg.contains("a.txt"),
-        "the error must name the expanded alternate path, got: {msg}"
-    );
-    // Unix's `:b` answers E94 for a path that matches no buffer name; on
-    // Windows the expanded path's `\` and `:` make the name parse fail with
-    // E492 instead. Both mean the expanded `:b <path>` command errored.
-    assert!(
-        msg.contains("E94") || msg.contains("E492"),
-        "expected E94 or E492, got: {msg}"
-    );
+    assert_eq!(app.active().filename.as_deref(), Some(a.as_path()));
 }
 
 #[test]

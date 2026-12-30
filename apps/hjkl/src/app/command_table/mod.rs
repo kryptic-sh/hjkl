@@ -2,11 +2,11 @@
 //!
 //! Every ex command the app itself handles has an entry here: its name, exact
 //! aliases, abbreviation prefix length, argument kind and choices, and the
-//! rules dispatch enforces (bar, range, needs) or the seam plans to enforce
-//! (argument expansion). Dispatch resolves a command word through [`lookup`],
-//! enforces its [`Needs`], and the handler runs it; completion reads the same
-//! lookup through [`resolve`] (the table first, then the registries the table
-//! does not carry yet) and [`completion_names`].
+//! rules dispatch enforces (bar, range, argument expansion, needs). Dispatch
+//! resolves a command word through [`lookup`], enforces its [`Needs`], and the
+//! handler runs it; completion reads the same lookup through [`resolve`] (the
+//! table first, then the registries the table does not carry yet) and
+//! [`completion_names`].
 //!
 //! The table owns the names the app used to match by hand in
 //! `ex_dispatch.rs` — including the ones the [`hjkl_ex`] registry also carries
@@ -78,20 +78,13 @@ impl RangeRule {
 /// [`split_ex_line`]: super::ex_dispatch::split_ex_line
 pub use hjkl_ex::BarRule;
 
-/// Whether `%`, `#` and `<cword>` expand in the command's argument.
+/// Whether `%`, `#`, `<cword>`, `<cWORD>` and `<cfile>` expand in the
+/// command's argument (vim's `:help cmdline-special`).
 ///
-/// The `ExpandRule::None` names today are the hard-coded deny-list
-/// (`substitute`, `global`, `vglobal`, `normal`), none of which is an app
-/// entry; every entry here takes [`ExpandRule::Args`]. `dispatch_ex_inner`
-/// honours both the table rule and the deny-list, so behaviour is unchanged
-/// until expansion is gated fully on the table.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum ExpandRule {
-    /// The argument is literal.
-    None,
-    /// `%`, `#`, `<cword>` and `<cWORD>` expand in the argument.
-    Args,
-}
+/// The type lives in `hjkl-ex` so the app table and the `hjkl-ex` registry
+/// share one rule type; `dispatch_ex_inner` honours an app entry's rule and
+/// asks [`hjkl_ex::expand_rule`] for the commands the table does not own.
+pub use hjkl_ex::ExpandRule;
 
 /// What a command needs from the editor before it can run.
 ///
@@ -382,7 +375,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: wall,
     },
@@ -394,7 +387,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: wall_force,
     },
@@ -406,7 +399,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: qall,
     },
@@ -418,7 +411,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: qall_force,
     },
@@ -430,7 +423,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: wqall,
     },
@@ -442,7 +435,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: wqall_force,
     },
@@ -454,7 +447,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: wqall,
     },
@@ -466,7 +459,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: wqall_force,
     },
@@ -478,7 +471,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::Optional,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: x,
     },
@@ -490,7 +483,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::Optional,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: x_force,
     },
@@ -502,7 +495,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: set,
     },
@@ -514,7 +507,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: buffer_alt,
     },
@@ -526,7 +519,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &["on", "off"],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: debug,
     },
@@ -538,7 +531,7 @@ static TABLE: &[CommandSpec] = &[
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: lsp_diagnostics,
     },
@@ -581,6 +574,8 @@ static TABLE: &[CommandSpec] = &[
 ];
 
 /// A `:map`-family entry: exact name only, no aliases, raw key-notation args.
+/// Its `%`/`#` tokens are keystrokes in the right-hand side, so the argument
+/// is never expanded.
 const fn map_verb(name: &'static str, min_prefix: usize) -> CommandSpec {
     CommandSpec {
         name,
@@ -590,7 +585,7 @@ const fn map_verb(name: &'static str, min_prefix: usize) -> CommandSpec {
         arg_choices: &[],
         range: RangeRule::None,
         bar: BarRule::Splits,
-        expand: ExpandRule::Args,
+        expand: ExpandRule::None,
         needs: Needs::NONE,
         handler: map,
     }
