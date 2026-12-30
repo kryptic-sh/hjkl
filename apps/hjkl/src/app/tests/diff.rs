@@ -204,7 +204,7 @@ fn diff_scroll_binds_partner_on_a_production_scroll_key() {
 /// does, and must never leave `diff_cache` pointing at rows the shrunk buffer
 /// no longer has.
 ///
-/// Drives keys through the SAME path `App::run` uses in production —
+/// Drives keys through the SAME path `App::run_event_loop` uses in production —
 /// `handle_keypress` first, falling through to `dispatch_fallthrough_key` on
 /// `KeyOutcome::FallThrough` — rather than calling engine primitives directly,
 /// so this exercises the exact call site that drifted from
@@ -244,7 +244,7 @@ fn fallthrough_key_edit_refreshes_diff_alignment_and_avoids_stale_row_panic() {
     app.sync_after_engine_mutation();
     let delete_key = ttyr::event::KeyEvent::new(ttyr::event::KeyCode::Delete, KeyModifiers::NONE);
     for _ in 0..40 {
-        // Mirror `App::run` exactly: `handle_keypress` first, and only on
+        // Mirror `App::run_event_loop` exactly: `handle_keypress` first, and only on
         // `FallThrough` call `dispatch_fallthrough_key` — the method this fix
         // introduced to close the drift gap. Plain <Delete> in Insert mode
         // (no completion popup open) is one of the keys that actually reaches

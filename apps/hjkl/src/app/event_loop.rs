@@ -1969,7 +1969,7 @@ impl App {
     ///    initial parse via this flush.
     /// 4. Order is fixed: lsp drain → viewport → cursor shape → FLUSH →
     ///    draw → async polls → poll(timeout) → read → handle + drain.
-    pub fn run(
+    pub fn run_event_loop(
         &mut self,
         terminal: &mut Terminal<TtyrBackend<Stdout>>,
         reader: &mut Reader,

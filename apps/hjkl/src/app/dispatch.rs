@@ -1,14 +1,24 @@
 //! App-level chord and action dispatch — `dispatch_action`, `dispatch_keymap`, and chord timeout.
 
 use super::App;
+use super::Origin;
+use super::run::Command;
 use hjkl_ex::ExEffect;
 
 impl App {
-    /// Dispatch an [`crate::keymap_actions::AppAction`] with an optional repeat count.
+    /// Dispatch an [`crate::keymap_actions::AppAction`] with an optional
+    /// repeat count through [`Self::run_action`], as an `Internal` caller.
     ///
-    /// This is the single authoritative dispatch site for all chord-triggered
-    /// app actions. Routing by domain — each cluster delegates to a focused
-    /// sub-dispatcher that lives in the corresponding glue module:
+    /// The table itself is [`Self::dispatch_action_table`]; this wrapper keeps
+    /// existing callers on the `run` seam.
+    pub fn dispatch_action(&mut self, action: crate::keymap_actions::AppAction, count: u32) {
+        let _ = self.run_action(action, count.max(1) as usize, Origin::Internal);
+    }
+
+    /// The action dispatch table behind [`Self::run_action`].
+    ///
+    /// Routing by domain — each cluster delegates to a focused sub-dispatcher
+    /// that lives in the corresponding glue module:
     ///   - picker opens    → inline (3 one-liners)
     ///   - git actions     → `picker_glue::dispatch_git_action`
     ///   - LSP actions     → `lsp_glue::dispatch_lsp_action`
@@ -18,9 +28,12 @@ impl App {
     ///   - pending-state   → `pending_actions::dispatch_pending_state_action`
     ///   - engine actions  → `engine_actions::dispatch_engine_action`
     ///   - QuitOrClose     → inline (app-lifecycle, 5 LOC)
-    pub fn dispatch_action(&mut self, action: crate::keymap_actions::AppAction, count: u32) {
+    pub(crate) fn dispatch_action_table(
+        &mut self,
+        action: crate::keymap_actions::AppAction,
+        count: usize,
+    ) {
         use crate::keymap_actions::AppAction;
-        let count = count.max(1) as usize;
         match action {
             // ── File / buffer pickers (open) ───────────────────────────────
             AppAction::OpenFilePicker => self.open_picker(),
@@ -186,7 +199,13 @@ impl App {
             }
             KeyResolve::Match(binding) => {
                 self.clear_prefix_state();
-                self.dispatch_action(binding.action, count);
+                let _ = self.run(
+                    Command::Action {
+                        action: binding.action,
+                        count: count.max(1) as usize,
+                    },
+                    Origin::Internal,
+                );
                 true
             }
             KeyResolve::Unbound(events) => {
@@ -220,7 +239,13 @@ impl App {
         match self.app_keymap.timeout_resolve(mode) {
             KeyResolve::Match(binding) => {
                 self.clear_prefix_state();
-                self.dispatch_action(binding.action, 1);
+                let _ = self.run(
+                    Command::Action {
+                        action: binding.action,
+                        count: 1,
+                    },
+                    Origin::Internal,
+                );
                 Some(Vec::new())
             }
             KeyResolve::Unbound(events) if events.is_empty() => {

@@ -111,3 +111,23 @@ fn settle_deferred_records_the_view_and_settles_after_one_deferral() {
     );
     assert_eq!(app.last_synced_syntax_view, Some(view));
 }
+
+/// A synchronous settle after a deferred one recomputes and clears the
+/// deferred flag, even when the view is unchanged since the deferral.
+#[test]
+fn settle_supersedes_a_pending_deferred_recompute() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "alpha\nbeta");
+
+    app.settle_deferred();
+    assert!(
+        app.pending_recompute,
+        "precondition: a deferred settle queued a recompute"
+    );
+
+    app.settle();
+    assert!(
+        !app.pending_recompute,
+        "a synchronous settle must clear the deferred recompute it superseded"
+    );
+}

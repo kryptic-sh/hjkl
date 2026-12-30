@@ -18,9 +18,9 @@ use super::disk_baseline::{
     OnDisk,
 };
 use super::explorer_reconcile::is_same_file;
+use super::run::Command;
 use super::{
     App,
-    BusMark,
     DiskState,
     Origin,
     Outcome,
@@ -242,30 +242,10 @@ impl App {
     /// register and the ex history; an empty command records nothing. The
     /// returned [`Outcome`] is as in [`Self::dispatch_ex`].
     pub(crate) fn dispatch_ex_from(&mut self, cmd: &str, origin: Origin) -> Outcome {
-        let mark = BusMark::take(&self.bus);
-        let was_exit = self.exit_requested;
-        let raw = cmd.trim();
-        if !raw.is_empty() && origin.records_history() {
-            // Capture for `@:` repeat (Phase 5d, kryptic-sh/hjkl#71).
-            // Vim captures every typed command including errored ones; match
-            // that. The literal user text is stored; replay re-runs through
-            // `dispatch_ex_from` with a non-typed origin, so it does not
-            // record again.
-            self.last_ex_command = Some(raw.to_string());
-            self.registers
-                .lock()
-                .unwrap()
-                .set_last_command(Some(raw.to_string()));
-            // Phase 1 (#37): push to ex history ring.
-            let raw_owned = raw.to_string();
-            Self::push_history(&mut self.ex_history, &raw_owned);
-        }
-        self.dispatch_ex_inner(cmd, origin);
-        self.settle();
-        Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
+        self.run(Command::Ex(cmd), origin)
     }
 
-    fn dispatch_ex_inner(&mut self, cmd: &str, origin: Origin) {
+    pub(super) fn dispatch_ex_inner(&mut self, cmd: &str, origin: Origin) {
         let raw = cmd.trim();
         if raw.is_empty() {
             return;

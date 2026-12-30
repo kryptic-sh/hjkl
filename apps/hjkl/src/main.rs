@@ -878,7 +878,7 @@ fn main() -> Result<()> {
     // that depends on it) and BEFORE raw mode, so a script ending in `:wq`
     // can exit cleanly without ever opening the alternate screen. Threaded
     // through `App::handle_keypress` — the SAME app-level input path
-    // `App::run`'s event loop below drives every interactive keystroke
+    // `App::run_event_loop`'s event loop below drives every interactive keystroke
     // through — rather than the lower-level `hjkl_engine`/`hjkl_vim`
     // dispatch, because that engine-level path does not execute `:` ex
     // commands, and scriptin files routinely end in one (`:wq`, `:x`, …).
@@ -889,7 +889,7 @@ fn main() -> Result<()> {
             Ok(script) => {
                 for c in script.chars() {
                     let key = scriptin_char_to_key(c);
-                    // Mirror `App::run`'s primary key-read arm: `handle_keypress`
+                    // Mirror `App::run_event_loop`'s primary key-read arm: `handle_keypress`
                     // consumes overlay/prefix/`:`-command keys inline, but
                     // Insert-mode text and Normal/Visual-mode motions return
                     // `FallThrough` and must be driven through
@@ -939,7 +939,7 @@ fn main() -> Result<()> {
     // poll-based `:checktime` / focus-regain path still autoreloads.
     app.enable_fs_watch();
 
-    let result = app.run(&mut terminal, &mut reader);
+    let result = app.run_event_loop(&mut terminal, &mut reader);
 
     // Restore the terminal regardless of outcome: every mode the guard
     // recorded is turned off in reverse, the cursor shown, and raw mode off.

@@ -57,7 +57,7 @@ fn load_stdin_buffer_dismisses_start_screen() {
 //
 // `main()`'s `-s` replay loop feeds `crate::scriptin_char_to_key`-decoded
 // keys through `App::handle_keypress`, falling through to
-// `App::dispatch_fallthrough_key` exactly like `App::run`'s primary
+// `App::dispatch_fallthrough_key` exactly like `App::run_event_loop`'s primary
 // key-read arm does. This proves that wiring actually drives an edit
 // through the real input path — `handle_keypress` alone consumes
 // `:`-command / overlay keys, but Insert-mode text returns `FallThrough`
@@ -944,16 +944,30 @@ fn dispatch_engine_action_dot_repeat_no_panic_on_empty_buffer() {
 
 #[test]
 fn dispatch_action_stays_small() {
-    // Regression: dispatch_action body must stay under 100 lines.
-    // We locate the function by its signature and count until the first
-    // `^    }$` line (the closing brace at 4-space indent).
-    // dispatch_action was moved to dispatch.rs as part of the mod.rs split.
+    // Regression: the action dispatch table must stay under 130 lines, and
+    // the public wrapper over it stays a few lines. We locate each function
+    // by its signature in dispatch.rs and count until the closing brace at
+    // its own indent level.
     let src = include_str!("../dispatch.rs");
+    let table_lines = fn_body_lines(src, "fn dispatch_action_table(");
+    assert!(
+        table_lines < 130,
+        "dispatch_action_table must be < 130 lines, got {table_lines}"
+    );
+    let wrapper_lines = fn_body_lines(src, "pub fn dispatch_action(");
+    assert!(
+        wrapper_lines < 10,
+        "dispatch_action wrapper must stay tiny, got {wrapper_lines}"
+    );
+}
+
+/// Line count of the function at the first line containing `signature`,
+/// through its closing brace.
+fn fn_body_lines(src: &str, signature: &str) -> usize {
     let start = src
-        .find("pub fn dispatch_action")
-        .expect("dispatch_action must exist in dispatch.rs");
+        .find(signature)
+        .unwrap_or_else(|| panic!("{signature} must exist in dispatch.rs"));
     let rest = &src[start..];
-    // Count lines until and including the closing brace.
     let mut brace_depth = 0usize;
     let mut line_count = 0usize;
     let mut found_open = false;
@@ -975,14 +989,7 @@ fn dispatch_action_stays_small() {
             break;
         }
     }
-    // Limit bumped from 100 → 130 to accommodate the explorer-action group
-    // (15 Explorer* variant names + comment + call line = ~17 extra lines).
-    // The explorer group follows the same sub-dispatcher pattern (delegates to
-    // dispatch_explorer_action in explorer.rs) so the spirit of the guard is met.
-    assert!(
-        line_count < 130,
-        "dispatch_action must be < 130 lines, got {line_count}"
-    );
+    line_count
 }
 
 // ── chord_timeout_ms config wiring tests ──────────────────────────────────

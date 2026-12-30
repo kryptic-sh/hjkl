@@ -155,7 +155,9 @@ impl App {
             let dg = self.active_editor().buffer().dirty_gen();
             (buffer_id, vp.top_row, vp.height, dg)
         };
-        if any_content_reset || any_had_fold_ops || self.last_synced_syntax_view != Some(view_now) {
+        let view_changed =
+            any_content_reset || any_had_fold_ops || self.last_synced_syntax_view != Some(view_now);
+        if view_changed || (!defer_recompute && self.pending_recompute) {
             // Record the view before branching: a deferred settle's recompute
             // is flushed by the event loop's `pending_recompute` pass, and
             // recording the view here stops a later deferred settle with

@@ -2449,7 +2449,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<i32> {
 /// Runs [`run_loop`] to completion, THEN tears down `app` on every exit
 /// path — client closed stdin, a malformed-stream `?`-propagated error, or
 /// a `should_quit` request, not just the "loop broke cleanly" case. Mirrors
-/// the TUI's teardown pair (main.rs's `app.shutdown()` + `App::run`'s
+/// the TUI's teardown pair (main.rs's `app.shutdown()` + `App::run_event_loop`'s
 /// `cleanup_swaps_on_exit()`): without this, an attached LSP server
 /// (rust-analyzer, gopls, …) is orphaned — the exact bug fixed for the TUI
 /// in b00cbf11 — and stale swap files trigger false recovery prompts on the

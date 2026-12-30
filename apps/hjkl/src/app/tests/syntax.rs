@@ -82,7 +82,7 @@ fn syn_abbrev_resolves_to_syntax() {
 /// recompute so newly exposed rows (from a grow) get spans on the very next
 /// frame instead of staying unhighlighted until an unrelated keypress
 /// happens to set `pending_recompute`. Both `Event::Resize` arms in
-/// `App::run` now share `App::handle_resize`, which this test drives
+/// `App::run_event_loop` now share `App::handle_resize`, which this test drives
 /// directly (the arms live inline in the terminal-backed loop and aren't
 /// otherwise reachable from a unit test).
 #[test]
