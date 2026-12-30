@@ -22,3 +22,9 @@ so a new variant must be classified. Related leftovers from the same slice:
 - The six menu-only kinds (clipboard, tab-close, picker-open, `LspFormat`,
   `LspRestart`, git hunks) have no `AppAction` counterpart; adding one is a
   public `hjkl-app` change.
+- `OnlyFocusedWindow`'s E11 refusal now lives only in `action_needs`; the
+  sibling window actions `SwapWithSibling` and `MoveWindowToNewTab` still keep
+  their own guards (`window.rs`). Fold them into `action_needs` in the same
+  walk.
+- Left-click `BufferLineClose` and the scroll/drag/resize/gutter/quickfix-dock
+  mouse arms stay direct; they have no seam entry yet.
