@@ -35,6 +35,7 @@ deletes its file and its line.
 ## Editor and vim behaviour
 
 - [Action and menu needs have no walk or exhaustiveness check](action-needs-coverage.md)
+- [`\|` is not unescaped in `:set`/`:map`, and `<Bar>` has no key tag](bar-unescape-and-bar-tag.md)
 - [Colour depth for the editor, on `capr`](colour-depth-capr.md)
 - [Completion resolves every name even for an empty prefix](completion-on-empty-prefix.md)
 - [Migrate cursor writes to `Editor::move_cursor`](cursor-move-migration.md)
@@ -44,6 +45,7 @@ deletes its file and its line.
 - [Fold memo goes stale for `foldmarker` and `foldlevelstart`](fold-memo-stale-settings.md)
 - [`foldopen` lacks `quickfix` and `tag`](foldopen-classes.md)
 - [`:GitBlame`'s unreadable-name guard is not a table need](gitblame-needs-guard.md)
+- [`:global`/`:vglobal` run only five inner commands, and `:|` is dropped](global-inner-commands.md)
 - [Columns and rendering work per char, not per grapheme](grapheme-columns.md)
 - [Without ripgrep, `:grep` searches ignored files](grep-fallback-ignores.md)
 - [Headless `set_content_undoable` drops the undo step](headless-set-content-loses-undo.md)
@@ -51,6 +53,7 @@ deletes its file and its line.
 - [Code-block background: edges of the full-row fill](indented-fence-tint.md)
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
+- [The bar rule for `:make`/`:lmake` against the pinned neovim](make-bar-rule-0125.md)
 - [`lopen` on an empty location list prints an info, not E776](lopen-empty-message.md)
 - [The needs gate refuses some commands vim allows](needs-over-refusals.md)
 - [A few keys still break a prompt's line and lose the rest](prompt-line-breaks.md)
