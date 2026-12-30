@@ -796,8 +796,8 @@ fn lsp_diagnostics(
     Handled::Done
 }
 
-/// `:set ...` — host-owned tokens, then `background=`, then the engine's
-/// `:set` (which persists a clean apply back to the config file).
+/// `:set ...` — host-owned tokens, then `background=` tokens, then the
+/// engine's `:set` (which persists a clean apply back to the config file).
 fn set(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineRange>) -> Handled {
     let (_word, args) = split_word(line);
     // Only a space after `set` reached the old `set ` interception; bare
@@ -820,34 +820,66 @@ fn set(app: &mut App, line: &str, _origin: Origin, _range: Option<hjkl_ex::LineR
             &rebuilt
         }
     };
-    if apply_set_background(app, cmd) {
+
+    // `:set background=`/`:set bg=` are host state the theme reloads, and vim
+    // lets them share the line with other options (`:set background=light nu`).
+    // Apply them token by token and hand the remaining tokens to the engine's
+    // `:set`; a bad value stops the line, as vim stops at the failing option.
+    let (_word, args) = split_word(cmd);
+    let mut remaining: Vec<&str> = Vec::new();
+    let mut any_background = false;
+    for token in args.split_whitespace() {
+        if let Some(value) = background_value(token) {
+            any_background = true;
+            if !apply_background(app, value) {
+                return Handled::Done;
+            }
+        } else {
+            remaining.push(token);
+        }
+    }
+    if !any_background {
+        app.dispatch_ex_fallthrough(cmd);
         return Handled::Done;
     }
-    app.dispatch_ex_fallthrough(cmd);
+    if remaining.is_empty() {
+        return Handled::Done;
+    }
+    let rest_line = format!("set {}", remaining.join(" "));
+    app.dispatch_ex_fallthrough(&rest_line);
     Handled::Done
 }
 
-/// Handle `:set background=dark|light`, reporting an error for anything else.
-/// Returns `true` when the prefix matched (all three outcomes claim the line).
-fn apply_set_background(app: &mut App, cmd: &str) -> bool {
-    let Some(rest) = cmd.strip_prefix("set background=") else {
-        return false;
-    };
-    match rest.trim() {
+/// The value of a `background=<value>` or `bg=<value>` `:set` token, or `None`
+/// when `token` is not a background token (`:set background = light` is not a
+/// `background=` token, and vim rejects it too).
+fn background_value(token: &str) -> Option<&str> {
+    token
+        .strip_prefix("background=")
+        .or_else(|| token.strip_prefix("bg="))
+}
+
+/// Apply one `:set background=` value, reporting an error for anything but
+/// vim's `dark`/`light`. Returns `false` after reporting so the caller stops
+/// the rest of the line, as vim stops at the failing token.
+fn apply_background(app: &mut App, value: &str) -> bool {
+    match value {
         "dark" => {
             app.apply_colorscheme("dark");
             app.bus.info("background=dark");
+            true
         }
         "light" => {
             app.apply_colorscheme("light");
             app.bus.info("background=light");
+            true
         }
         other => {
             app.bus
                 .error(format!("E: unknown background value: {other}"));
+            false
         }
     }
-    true
 }
 
 /// A `:map`-family verb — the parser reads the whole line itself.

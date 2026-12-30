@@ -1072,16 +1072,73 @@ fn set_abbreviation_reaches_the_engine() {
     );
 }
 
-/// `:set background=light nu` is rejected whole because the `background=`
-/// branch parses the whole rest of the line as one value. Pre-existing
-/// behaviour, pinned here (not introduced by the command table); it is a known
-/// vim gap.
+/// `:set background=light nu` applies both tokens, as vim does: the
+/// `background=light` token is the background value and `nu` still reaches the
+/// engine `:set`.
 #[test]
-fn set_background_with_trailing_tokens_is_rejected() {
+fn set_background_with_trailing_tokens_sets_both() {
     let mut app = App::new(None, false, None, None).unwrap();
+    app.active_editor_mut().settings_mut().number = false;
+
     app.dispatch_ex("set background=light nu");
+
+    assert_eq!(app.colorscheme, "light", "`background=light` must apply");
+    assert!(
+        app.active_editor().settings().number,
+        "the trailing `nu` token must still reach `:set`"
+    );
+}
+
+/// `:set bg=…` is vim's short spelling for `:set background=…`, and a
+/// background token may follow other tokens.
+#[test]
+fn set_bg_alias_and_token_order_apply_background() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.active_editor_mut().settings_mut().number = false;
+
+    app.dispatch_ex("set nu bg=light");
+    assert_eq!(app.colorscheme, "light", "`bg=light` must apply");
+    assert!(
+        app.active_editor().settings().number,
+        "`:set nu bg=light` must also set `number`"
+    );
+
+    app.dispatch_ex("set bg=light background=dark");
+    assert_eq!(
+        app.colorscheme, "dark",
+        "the last background token on the line wins"
+    );
+}
+
+/// A bad `background=` value errors at its token and stops the line, as vim
+/// stops at the failing option; `:set background = light` is not a
+/// `background=` token and errors too, leaving the background alone.
+#[test]
+fn set_background_rejects_a_bad_value_and_spaces() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.active_editor_mut().settings_mut().number = false;
+
+    app.dispatch_ex("set background=purple nu");
+    assert_eq!(
+        app.bus.last_body_or_empty(),
+        "E: unknown background value: purple"
+    );
+    assert!(
+        !app.active_editor().settings().number,
+        "the line must stop at the bad token"
+    );
+    assert_eq!(app.colorscheme, "dark", "the colorscheme stays unchanged");
+
+    app.dispatch_ex("set background = light");
+    assert_eq!(
+        app.colorscheme, "dark",
+        "spaced `background =` must not apply"
+    );
     let msg = app.bus.last_body_or_empty().to_string();
-    assert_eq!(msg, "E: unknown background value: light nu");
+    assert!(
+        msg.starts_with("E: "),
+        "`:set background = light` must error, got: {msg}"
+    );
 }
 
 #[test]
