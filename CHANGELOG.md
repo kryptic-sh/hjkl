@@ -16,6 +16,11 @@ patch bumps.
 
 ### Fixed
 
+- History and `@:` now record only commands typed at the `:` prompt: `gt`,
+  explorer and picker opens, menu actions, `:cdo`'s inner command, `-c` and RPC
+  commands no longer replace the last command or enter `ex_history`. Internal
+  opens call their action directly, so a path with `%`, `#` or `<cword>` opens
+  literally.
 - `nvim_command`, `nvim_exec2`, `nvim_set_keymap` and `nvim_del_keymap` now
   report an RPC error when the command failed instead of answering success.
   `nvim_exec2` stops at the first line that errors or asks to exit; `:cdo` and
