@@ -995,12 +995,17 @@ fn active_swap_pending_true_for_dirty_scratch_buffer() {
 
 /// `-n` (`disable_swapfiles`) stops writing swaps but keeps the recovery
 /// check: a live-PID swap still refuses with E325 and opens read-only, as
-/// vim does. The script App (`--headless`) reads no swap at all.
+/// vim does — including a file opened after startup (`:e`), whose slot gets
+/// its swap path from `build_slot`. The script App (`--headless`) reads no
+/// swap at all.
 #[test]
 #[cfg(unix)]
 fn disable_swapfiles_keeps_recovery_while_script_skips_it() {
     let td = tempfile::tempdir().unwrap();
+    let root = td.path().join("swap");
+    let first_path = td.path().join("n_first.txt");
     let file_path = td.path().join("n_flag_recovery.txt");
+    std::fs::write(&first_path, "first\n").unwrap();
     std::fs::write(&file_path, "on disk\n").unwrap();
     let canonical = std::fs::canonicalize(&file_path).unwrap();
     let file_mtime_ms = std::fs::metadata(&file_path)
@@ -1011,7 +1016,8 @@ fn disable_swapfiles_keeps_recovery_while_script_skips_it() {
         .unwrap()
         .as_millis() as u64;
 
-    let swap_path = td.path().join("n_flag_recovery.swp");
+    let swap_root = hjkl_app::swap::SwapRoot::At(root.clone());
+    let swap_path = hjkl_app::swap::swap_path_in(&swap_root, &canonical).unwrap();
     let header = hjkl_app::swap::SwapHeader {
         magic: hjkl_app::swap::SwapHeader::MAGIC,
         version: hjkl_app::swap::SwapHeader::VERSION,
@@ -1023,17 +1029,30 @@ fn disable_swapfiles_keeps_recovery_while_script_skips_it() {
     };
     hjkl_app::swap::write_swap(&swap_path, &header, &ropey::Rope::from_str("owned")).unwrap();
 
-    // FULL App with `-n`: the check still runs, so the live lock makes the
-    // buffer read-only with E325.
-    let mut app = App::new(Some(file_path.clone()), false, None, None).unwrap();
+    // FULL App with `-n`: a file opened after startup still resolves its swap
+    // path, so the recovery check sees the live lock → read-only + E325, and
+    // nothing is written for the clean first file.
+    let mut app = App::new(None, false, None, None).unwrap();
     app.pending_recovery = None;
+    app.swap_root = hjkl_app::swap::SwapRoot::At(root.clone());
     app.disable_swapfiles();
-    app.active_mut().set_test_swap_path(Some(swap_path.clone()));
-    let idx = app.focused_slot_idx();
-    assert!(!app.check_recovery_on_open(idx));
+    app.dispatch_ex(&format!("e {}", first_path.display()));
+    let first_swap =
+        hjkl_app::swap::swap_path_in(&swap_root, &std::fs::canonicalize(&first_path).unwrap())
+            .unwrap();
+    assert!(
+        !first_swap.exists(),
+        "-n must not write a swap for the first file: {first_swap:?}"
+    );
+    app.dispatch_ex(&format!("e {}", file_path.display()));
+    assert_eq!(app.slots.len(), 2, "precondition: two slots");
     assert!(
         app.active_editor().is_readonly(),
         "-n must still open a live-locked file read-only (E325)"
+    );
+    assert!(
+        app.active().swap_path().is_none(),
+        "the read-only viewer must not keep the locked swap as its own"
     );
     let msgs: Vec<String> = app.bus.history().map(|h| h.body.clone()).collect();
     assert!(

@@ -1588,3 +1588,99 @@ async fn nvim_api_write_into_a_git_directory_is_refused() {
         let _ = child.wait().await;
     }
 }
+
+/// `:set nomouse` / `:set mouse=a` in a non-interactive App must not write
+/// terminal capture sequences to stdout — that is the msgpack-rpc stream. A
+/// write there would desync the stream and the following calls would fail.
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_mouse_tokens_keep_the_rpc_stream_clean() {
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api().await.expect("spawn hjkl --nvim-api");
+
+    nvim.command("set nomouse").await.expect("set nomouse");
+    nvim.command("set mouse=a").await.expect("set mouse=a");
+    let buf = nvim
+        .get_current_buf()
+        .await
+        .expect("get_current_buf after mouse tokens");
+    buf.set_lines(0, -1, false, vec!["still in sync".to_string()])
+        .await
+        .expect("set_lines");
+    let lines = buf.get_lines(0, -1, false).await.expect("get_lines");
+    assert_eq!(
+        lines,
+        vec!["still in sync"],
+        "the RPC stream must stay intact across :set mouse tokens"
+    );
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
+
+/// `:set explorer.open=…` is a no-op in a non-interactive App: no explorer
+/// dock window is opened, checked both after `true` (before any undo) and
+/// after `false`.
+#[tokio::test(flavor = "multi_thread")]
+async fn nvim_api_explorer_open_is_a_noop() {
+    let (nvim, _io, mut child) = spawn_hjkl_nvim_api().await.expect("spawn hjkl --nvim-api");
+    let wins_before = nvim.list_wins().await.expect("list_wins before");
+    let bufs_before = nvim.list_bufs().await.expect("list_bufs before");
+    let buf = nvim.get_current_buf().await.expect("get_current_buf");
+    let name_before = buf.get_name().await.expect("buf_get_name before");
+
+    nvim.command("set explorer.open=true")
+        .await
+        .expect("set explorer.open=true");
+    let wins_open = nvim.list_wins().await.expect("list_wins after open");
+    let bufs_open = nvim.list_bufs().await.expect("list_bufs after open");
+    let buf = nvim
+        .get_current_buf()
+        .await
+        .expect("get_current_buf after open");
+    let name_open = buf.get_name().await.expect("buf_get_name after open");
+    assert_eq!(
+        wins_open.len(),
+        wins_before.len(),
+        "explorer.open=true must not open a window: {} before, {} after",
+        wins_before.len(),
+        wins_open.len()
+    );
+    assert_eq!(
+        bufs_open.len(),
+        bufs_before.len(),
+        "explorer.open=true must not create a buffer: {} before, {} after",
+        bufs_before.len(),
+        bufs_open.len()
+    );
+    assert_eq!(
+        name_open, name_before,
+        "explorer.open=true must not change the current buffer"
+    );
+
+    nvim.command("set explorer.open=false")
+        .await
+        .expect("set explorer.open=false");
+    let wins_closed = nvim.list_wins().await.expect("list_wins after close");
+    let bufs_closed = nvim.list_bufs().await.expect("list_bufs after close");
+    let buf = nvim
+        .get_current_buf()
+        .await
+        .expect("get_current_buf after close");
+    let name_closed = buf.get_name().await.expect("buf_get_name after close");
+    assert_eq!(
+        wins_closed.len(),
+        wins_before.len(),
+        "explorer.open=false must leave the window count unchanged"
+    );
+    assert_eq!(
+        bufs_closed.len(),
+        bufs_before.len(),
+        "explorer.open=false must leave the buffer count unchanged"
+    );
+    assert_eq!(
+        name_closed, name_before,
+        "explorer.open=false must not change the current buffer"
+    );
+
+    let _ = nvim.command("qa!").await;
+    let _ = child.wait().await;
+}
