@@ -463,9 +463,12 @@ fn picker_open_path_while_explorer_focused_routes_to_regular_window() {
         "opening the explorer focuses its window"
     );
 
-    app.dispatch_picker_action(PickerAction::Custom(Box::new(AppAction::OpenPath(
-        path.clone(),
-    ))));
+    let _ = app.run(
+        crate::app::run::Command::Picker(PickerAction::Custom(Box::new(AppAction::OpenPath(
+            path.clone(),
+        )))),
+        Origin::Internal,
+    );
 
     assert_ne!(
         app.focused_window(),
@@ -500,7 +503,10 @@ fn picker_switch_slot_while_explorer_focused_routes_to_regular_window() {
         .win_id;
     assert_eq!(app.focused_window(), explorer_win);
 
-    app.dispatch_picker_action(PickerAction::Custom(Box::new(AppAction::SwitchSlot(0))));
+    let _ = app.run(
+        crate::app::run::Command::Picker(PickerAction::Custom(Box::new(AppAction::SwitchSlot(0)))),
+        Origin::Internal,
+    );
 
     assert_ne!(app.focused_window(), explorer_win);
     let expl_slot = app.windows[explorer_win].as_ref().unwrap().slot;
@@ -628,6 +634,126 @@ fn picker_opens_cword_token_path_literally() {
     app.picker_open_in_split();
 
     assert_literal_token_path(&app, "a<cword>b.txt");
+}
+
+/// A picker source with a single row that selects an `OpenPath` action for
+/// its path (or `OpenPathAtLine` when a line is given).
+struct OpenPathSource {
+    path: std::path::PathBuf,
+    line: Option<u32>,
+}
+
+impl crate::picker::PickerLogic for OpenPathSource {
+    fn title(&self) -> &str {
+        "open path"
+    }
+    fn item_count(&self) -> usize {
+        1
+    }
+    fn label(&self, _idx: usize) -> String {
+        self.path.to_string_lossy().into_owned()
+    }
+    fn match_text(&self, idx: usize) -> String {
+        self.label(idx)
+    }
+    fn has_preview(&self) -> bool {
+        false
+    }
+    fn select(&self, _idx: usize) -> crate::picker::PickerAction {
+        use crate::picker::PickerAction;
+        use crate::picker_action::AppAction;
+        let action = match self.line {
+            Some(line) => AppAction::OpenPathAtLine(self.path.clone(), line),
+            None => AppAction::OpenPath(self.path.clone()),
+        };
+        PickerAction::Custom(Box::new(action))
+    }
+    fn requery_mode(&self) -> crate::picker::RequeryMode {
+        crate::picker::RequeryMode::FilterInMemory
+    }
+    fn enumerate(
+        &mut self,
+        _query: Option<&str>,
+        _cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        None
+    }
+}
+
+/// Accepting an `OpenPath` picker item through the key path settles the
+/// opened buffer: the action runs through the `run` seam, so the new window's
+/// view is recorded for syntax and the recompute is queued for the next frame.
+#[test]
+fn picker_accept_settles_the_opened_buffer() {
+    use crate::picker::Picker;
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("settled.rs");
+    std::fs::write(&target, "fn main() {}\n").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.settle();
+    let before = active_view(&app);
+    assert_eq!(app.last_synced_syntax_view, Some(before));
+    assert!(!app.pending_recompute, "precondition: app is settled");
+
+    app.picker = Some(Picker::new(Box::new(OpenPathSource {
+        path: target.clone(),
+        line: None,
+    })));
+    app.handle_picker_key(key(KeyCode::Enter));
+
+    assert!(app.picker.is_none(), "Enter must dismiss the picker");
+    assert_eq!(
+        app.active().filename.as_ref().and_then(|p| p.file_name()),
+        Some(std::ffi::OsStr::new("settled.rs")),
+        "the picked file must open"
+    );
+    let now = active_view(&app);
+    assert_ne!(now, before, "precondition: the active view moved");
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(now),
+        "picker accept must settle the opened window's view"
+    );
+    assert!(
+        app.pending_recompute,
+        "the deferred settle must queue the next frame's recompute"
+    );
+}
+
+/// An `OpenPathAtLine` with line 0 skips `goto_line` and still settles the
+/// opened window through the direct `picker_accept` entry point.
+#[test]
+fn picker_accept_settles_open_path_at_line_zero() {
+    use crate::picker::Picker;
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("atline.rs");
+    std::fs::write(&target, "first\nsecond\n").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.settle();
+    assert!(!app.pending_recompute, "precondition: app is settled");
+
+    app.picker = Some(Picker::new(Box::new(OpenPathSource {
+        path: target.clone(),
+        line: Some(0),
+    })));
+    app.picker_accept();
+
+    assert!(app.picker.is_none(), "accept must dismiss the picker");
+    assert_eq!(
+        app.active().filename.as_ref().and_then(|p| p.file_name()),
+        Some(std::ffi::OsStr::new("atline.rs")),
+        "the picked file must open"
+    );
+    let now = active_view(&app);
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(now),
+        "OpenPathAtLine with line 0 must settle the opened window's view"
+    );
+    assert!(
+        app.pending_recompute,
+        "the deferred settle must queue the next frame's recompute"
+    );
 }
 
 /// A context-menu picker open settles synchronously: the new window's view is

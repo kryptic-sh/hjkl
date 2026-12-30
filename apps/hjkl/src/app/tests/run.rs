@@ -349,3 +349,95 @@ fn a_mapping_origin_action_records_no_history() {
         "an action must not enter the ex history"
     );
 }
+
+/// `run(Command::Picker(..), Internal)` reports the picker action's messages,
+/// carries an unknown-type warning in the outcome, and records no history.
+#[test]
+fn run_with_a_picker_action_reports_its_outcome_and_records_no_history() {
+    use crate::app::run::Command;
+    use crate::picker::PickerAction;
+    use crate::picker_action::AppAction;
+    use hjkl_holler::Severity;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("picked.rs");
+    std::fs::write(&target, "fn main() {}\n").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    let outcome = app.run(
+        Command::Picker(PickerAction::Custom(Box::new(AppAction::OpenPath(
+            target.clone(),
+        )))),
+        Origin::Internal,
+    );
+    assert_eq!(outcome.error, None);
+    assert!(!outcome.exit);
+    assert!(
+        outcome
+            .messages
+            .iter()
+            .any(|m| m.text.contains("picked.rs")),
+        "the open notice must surface in the outcome; got {:?}",
+        outcome.messages
+    );
+    assert_eq!(app.last_ex_command, None, "a picker action is not ex");
+    assert!(
+        app.ex_history.is_empty(),
+        "a picker action must not enter the ex history"
+    );
+
+    let mut unknown = App::new(None, false, None, None).unwrap();
+    let outcome = unknown.run(
+        Command::Picker(PickerAction::Custom(Box::new(7u32))),
+        Origin::Internal,
+    );
+    assert_eq!(outcome.error, None, "a warning is not an error");
+    assert!(
+        outcome
+            .messages
+            .iter()
+            .any(|m| m.severity == Severity::Warn && m.text == "picker: unknown action type"),
+        "the unknown-type warning must surface in the outcome; got {:?}",
+        outcome.messages
+    );
+}
+
+/// A picker `JumpToRowCol` run through the seam moves the cursor and settles
+/// the moved viewport, so the arm cannot forget its settlement.
+#[test]
+fn run_with_a_picker_jump_to_row_col_moves_the_cursor_and_settles() {
+    use crate::app::run::Command;
+    use crate::picker::PickerAction;
+    use crate::picker_action::AppAction;
+
+    let content = (0..120)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, &content);
+    app.settle();
+    let before = active_view(&app);
+    assert_eq!(app.last_synced_syntax_view, Some(before));
+    assert!(!app.pending_recompute, "precondition: app is settled");
+
+    let outcome = app.run(
+        Command::Picker(PickerAction::Custom(Box::new(AppAction::JumpToRowCol(
+            100, 2,
+        )))),
+        Origin::Internal,
+    );
+
+    assert_eq!(outcome.error, None);
+    assert_eq!(
+        app.active_editor().cursor(),
+        (100, 2),
+        "the picker jump must move the cursor to the requested row and col"
+    );
+    let now = active_view(&app);
+    assert_ne!(now, before, "precondition: the active view moved");
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(now),
+        "a picker jump must settle the moved viewport"
+    );
+}

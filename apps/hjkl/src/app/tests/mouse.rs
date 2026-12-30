@@ -219,6 +219,80 @@ fn shift_click_enters_visual_and_extends_selection() {
     }
 }
 
+/// Clicking a file row in the explorer opens it through the action seam and
+/// settles the opened view.
+///
+/// Contract pin: the click ran `AppAction::ExplorerActivate` through
+/// `run_action` instead of calling `explorer_activate` plus a manual deferred
+/// settle; the observable below (opened file, recorded view, queued
+/// recompute) is the same one the old path produced.
+#[test]
+fn explorer_click_opens_the_file_and_settles_the_view() {
+    use crate::app::window::LayoutRect;
+    use crate::keymap_actions::AppAction;
+    use ttyr::event::{
+        MouseButton,
+        MouseEvent,
+        MouseEventKind,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("clicked.rs"), "fn main() {}\n").unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(tmp.path());
+
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.dispatch_action(AppAction::ToggleExplorer, 1);
+    let win_id = app.tabs[app.active_tab].explorer.as_ref().unwrap().win_id;
+    if let Some(Some(w)) = app.windows.get_mut(win_id) {
+        w.last_rect = Some(LayoutRect::new(0, 0, 30, 24));
+    }
+    let root = std::env::current_dir().unwrap();
+    let target = root.join("clicked.rs");
+    let target_row = app.tabs[app.active_tab]
+        .explorer
+        .as_ref()
+        .unwrap()
+        .tree
+        .nodes
+        .iter()
+        .position(|n| n.path == target)
+        .expect("clicked.rs must be listed in the explorer tree");
+    app.settle();
+    assert!(!app.pending_recompute, "precondition: app is settled");
+    let before = active_view(&app);
+
+    // The explorer pane has no gutter, and the row sits at screen row
+    // `target_row` (its top_row is 0).
+    let click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 10,
+        row: target_row as u16,
+        modifiers: ttyr::event::KeyModifiers::NONE,
+    };
+    app.handle_mouse(click);
+
+    assert_ne!(
+        app.focused_window(),
+        win_id,
+        "opening a file must move focus off the explorer window"
+    );
+    assert_eq!(
+        app.active().filename.as_ref().and_then(|p| p.file_name()),
+        Some(std::ffi::OsStr::new("clicked.rs")),
+        "clicking a file row must open that file"
+    );
+    let now = active_view(&app);
+    assert_ne!(now, before, "precondition: the active view moved");
+    assert_eq!(
+        app.last_synced_syntax_view,
+        Some(now),
+        "the clicked file's window must be settled"
+    );
+    assert!(
+        app.pending_recompute,
+        "the deferred settle must queue the next frame's recompute"
+    );
+}
+
 // ── Phase 9: border drag-resize tests ────────────────────────────────────────
 
 #[cfg(test)]

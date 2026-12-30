@@ -98,6 +98,14 @@ fn edit_focused(app: &mut App) {
     edit_slot(app, app.focused_slot_idx());
 }
 
+/// The active view tuple the settle gate records:
+/// `(buffer_id, viewport top_row, viewport height, dirty_gen)`.
+fn active_view(app: &App) -> (hjkl_lsp::BufferId, usize, u16, u64) {
+    let dg = app.active_editor().buffer().dirty_gen();
+    let vp = app.active_editor().host().viewport();
+    (app.active().buffer_id, vp.top_row, vp.height, dg)
+}
+
 /// Helper: bump mtime by writing a file then sleeping briefly so the
 /// filesystem timestamp advances past the stored baseline.
 fn write_and_wait(path: &std::path::Path, content: &str) {
