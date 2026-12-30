@@ -1,6 +1,6 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5, C6a–C6c and C9 done; C7 and C8
+**Status: in progress (2026-12-30): C1–C5, C6a–C6c, C7a and C9 done; C7b and C8
 remain.** Asked by the owner after a review found bugs that had one cause: each
 place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
@@ -135,7 +135,18 @@ beside the one it introduces.
     session stays pending with a warning. Done 2026-12-30: `Origin::can_prompt`,
     the substitute-confirm refusal, the mouse gate, and the non-interactive
     disk-change warning (with the sibling `W:` disk warnings unified on Warn).
-- **C7. Headless and embed on `App`.**
+- **C7. Headless and embed on `App`.** Split in two:
+  - **C7a.** `--headless` on a non-interactive script `App`:
+    `App::new_script`/`AppSession`, `new_non_interactive_no_swap`, bank sharing
+    across files (`app/banks.rs`), the shared viewport seed (`non_tty.rs`),
+    `dispatch_ex_from(..., Origin::Script)` + `Outcome` in `headless::run`,
+    headless's own editor/writer/`ExEffect` match removed. Done 2026-12-30;
+    headless reads and writes no swap, cursor or undo state, and saves/quits now
+    enforce E45/E13/E37. Non-interactive `:set mouse` and `explorer.open` tokens
+    are no-ops for `--nvim-api` too.
+  - **C7b.** `--embed` on the same non-interactive `App` (its own `ExEffect`
+    matcher and writer go); share `non_tty` with `--nvim-api`'s
+    `build_app`/teardown where it stays a move.
 - **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
   the same route as typed keys, prompts included.
 - **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where
