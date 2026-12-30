@@ -51,6 +51,7 @@ deletes its file and its line.
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
 - [`lopen` on an empty location list prints an info, not E776](lopen-empty-message.md)
+- [The needs gate refuses some commands vim allows](needs-over-refusals.md)
 - [Picker accept may not settle the opened buffer](picker-accept-settle.md)
 - [A few keys still break a prompt's line and lose the rest](prompt-line-breaks.md)
 - [Quit, tab and command-line window: gaps against vim](quit-and-tab-gaps.md)
