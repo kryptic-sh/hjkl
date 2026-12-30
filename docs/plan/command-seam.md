@@ -1,7 +1,7 @@
 # One seam for every command
 
-**Status: in progress (2026-12-30): C1–C5, C6a–C6c, C7a and C9 done; C7b and C8
-remain.** Asked by the owner after a review found bugs that had one cause: each
+**Status: in progress (2026-12-30): C1–C5, C6a–C6c, C7 and C9 done; C8
+remains.** Asked by the owner after a review found bugs that had one cause: each
 place that runs a command does its own checks before it and its own cleanup
 after it, and some forget a step.
 
@@ -146,7 +146,12 @@ beside the one it introduces.
     are no-ops for `--nvim-api` too.
   - **C7b.** `--embed` on the same non-interactive `App` (its own `ExEffect`
     matcher and writer go); share `non_tty` with `--nvim-api`'s
-    `build_app`/teardown where it stays a move.
+    `build_app`/teardown where it stays a move. Done 2026-12-30: `hjkl_command`
+    runs through `dispatch_ex_from(..., Origin::Rpc)`; a failed open now reports
+    an error in all three non-interactive modes; embed's stored-name rule
+    matches `--nvim-api`; `save::write_editor_to_file` and
+    `set_tokens::NonTuiSetHost` are gone; a script-mode save no longer creates
+    the XDG swap directory.
 - **C8. Keys.** A mapping with `:` in it, `nvim_input` and `nvim_feedkeys` take
   the same route as typed keys, prompts included.
 - **C9. Parsing.** `|` splits commands as vim does, and `%` expands only where

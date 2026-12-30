@@ -20,13 +20,12 @@ clients can drive it. The methods each one serves are the arms of its dispatch
   is absolute or holds `..` (`check_fs_path`), or resolves outside the working
   directory. `:cd` is refused.
 - The file named on the command line is opened wherever it is.
-- In `--nvim-api`, a buffer's stored name, and a file given to `:split`,
+- In both modes, a buffer's stored name, and a file given to `:split`,
   `:vsplit`, `:tabnew` or `:diffsplit`, may be absolute, and is used only when
-  it resolves inside the working directory.
-- `--embed` writes a buffer under its stored name only if that name would pass
-  as a typed path, so a file named by an absolute path on the command line can't
-  be written back.
-- In `--nvim-api`, `%` expands before the check, so after `:e ok.txt` a `:w %`
+  it resolves inside the working directory. That includes a file named by an
+  absolute path on the command line: it opens wherever it is and can be written
+  back only when it resolves inside the working directory.
+- In both modes, `%` expands before the check, so after `:e ok.txt` a `:w %`
   counts as a typed absolute path and is refused.
 - In `--nvim-api`, a refused write runs no hook and creates no directory.
 - In `--nvim-api`, format-on-save is skipped without `--allow-shell` and the
@@ -39,6 +38,18 @@ clients can drive it. The methods each one serves are the arms of its dispatch
   `App::resolve_read_path` checks a name before it is read (git readers take it
   from `App::slot_read_path`) and `save::confine_save_path` before it is
   written.
+
+## `--embed` notes
+
+`hjkl_command` runs through the editor's command seam like the other modes: `|`
+splits commands, `%` expands only where the command says so, the app and host
+commands apply with their needs (shell, file, modifiable), saves and quits
+enforce the E45, E13, E32 and E37 guards, `:x` writes only when dirty, `:e`
+opens a second buffer (`:bprevious` returns), `:bd` on the last buffer leaves an
+empty `[No Name]` and keeps the session, and `:s///c` is refused because an RPC
+caller cannot answer a prompt. Error responses carry the App's message text
+(`E: …`, `E492: …`, `E484: …`). `hjkl_input` still feeds decoded keys straight
+to the engine editor, so mappings and prompts do not go through it yet.
 
 ## `--nvim-api` conventions
 
