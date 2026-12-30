@@ -21,6 +21,7 @@ deletes its file and its line.
 - [Neovim 0.13 fails eight corpus tiers](neovim-013-corpus.md)
 - [Nix: nixpkgs, a binary cache and CI's store](nix-distribution.md)
 - [Dependency majors waiting for a decision](pending-major-updates.md)
+- [What a command does when it needs a prompt it cannot show](prompt-policy-decision.md)
 - [Where the publish secrets live](publish-secrets-environment.md)
 - [Pin CI's runner images, or not](runner-images.md)
 - [The trash directory grows without bound](trash-reaper.md)
