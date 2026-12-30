@@ -35,6 +35,11 @@ patch bumps.
   the refusal too. Restricted modes no longer spawn the formatter at all.
 - Status messages that already carry a vim error code no longer get a second
   `E: ` prefix (`E: E21: …` became `E21: …`).
+- `=`/`==`/`=motion` refuse with E21 on a `nomodifiable` buffer or in the blame
+  view, a formatter result arriving after the buffer became unmodifiable is
+  dropped, and the `format_on_save`/`trim_trailing_whitespace` save hooks skip
+  such a buffer instead of rewriting it.
+- A chord that resolves when its timeout fires now repaints the screen.
 - `:checktime` under the confined filesystem policy now refuses an escaping
   active buffer name up front, so the whole command is skipped instead of
   reporting that slot and checking the others.
