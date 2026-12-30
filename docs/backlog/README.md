@@ -99,6 +99,7 @@ deletes its file and its line.
 - [The clipboard's manual checks have no recorded run](clipboard-manual-matrix.md)
 - [Tests that have failed once for no found reason](flaky-tests.md)
 - [Start `docs/known-issues.md`](known-issues-doc.md)
+- [The needs walk has gaps](needs-walk-gaps.md)
 - [Oracle and fuzzer: open divergences and uncovered behaviour](oracle-and-fuzzer-gaps.md)
 - [Replay exit guards have no test](replay-exit-guards-untested.md)
 - [Code no review or audit has read closely](review-coverage-gaps.md)
