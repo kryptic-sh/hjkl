@@ -40,15 +40,37 @@ impl EmbedSession {
     }
 
     fn spawn_in(dir: &std::path::Path) -> Self {
-        let mut child = common::hjkl()
-            .arg("--embed")
+        Self::spawn_config(dir, None, &[], &[])
+    }
+
+    /// Spawn with `dir` as working directory, `args` after `--embed`, optional
+    /// XDG dirs under `home`, and extra `env` pairs.
+    fn spawn_config(
+        dir: &std::path::Path,
+        home: Option<&std::path::Path>,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Self {
+        let mut cmd = common::hjkl();
+        cmd.arg("--embed")
+            .args(args)
             .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn hjkl --embed");
+            .stderr(Stdio::null());
+        if let Some(home) = home {
+            cmd.env("XDG_CACHE_HOME", home.join("cache"))
+                .env("XDG_STATE_HOME", home.join("state"))
+                .env("XDG_DATA_HOME", home.join("data"))
+                .env("XDG_CONFIG_HOME", home.join("config"));
+        }
+        for (key, value) in env {
+            cmd.env(key, value);
+        }
+        Self::from_child(cmd.spawn().expect("spawn hjkl --embed"))
+    }
 
+    fn from_child(mut child: Child) -> Self {
         let stdin = BufWriter::new(child.stdin.take().expect("child stdin"));
         let stdout = BufReader::new(child.stdout.take().expect("child stdout"));
 
@@ -82,6 +104,45 @@ impl EmbedSession {
             .read_line(&mut resp_line)
             .expect("read response");
         serde_json::from_str(resp_line.trim()).expect("parse response JSON")
+    }
+
+    /// Run an ex command that must succeed.
+    fn ok_command(&mut self, cmd: &str) -> Value {
+        let r = self.request("hjkl_command", json!([cmd]));
+        assert!(r.get("error").is_none(), "`{cmd}` failed: {r}");
+        r
+    }
+
+    /// Run an ex command that must fail with the ex-command error code and
+    /// return its message.
+    fn err_command(&mut self, cmd: &str) -> String {
+        let r = self.request("hjkl_command", json!([cmd]));
+        assert_eq!(
+            r["error"]["code"].as_i64(),
+            Some(-32000),
+            "`{cmd}` must fail with the ex-command error code: {r}"
+        );
+        r["error"]["message"]
+            .as_str()
+            .unwrap_or_else(|| panic!("`{cmd}` error has no message: {r}"))
+            .to_string()
+    }
+
+    /// Wait up to 2 seconds for the child to exit and return its status.
+    fn wait_exit(&mut self, what: &str) -> std::process::ExitStatus {
+        let start = std::time::Instant::now();
+        loop {
+            match self.child.try_wait().expect("try_wait") {
+                Some(status) => return status,
+                None => {
+                    if start.elapsed().as_secs() >= 2 {
+                        let _ = self.child.kill();
+                        panic!("{what}: hjkl --embed did not exit within 2 seconds");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        }
     }
 }
 
@@ -383,4 +444,482 @@ fn embed_write_into_a_git_directory_is_refused() {
     let resp = session.request("hjkl_command", json!(["w .gitignore"]));
     assert!(resp.get("error").is_none(), "{resp}");
     assert!(root.path().join(".gitignore").exists());
+}
+
+// ---------------------------------------------------------------------------
+// The App seam: bar splitting, expansion, the command table, saves and quits
+// ---------------------------------------------------------------------------
+
+/// Every path below `dir`, files and directories alike.
+fn all_entries(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return found;
+    };
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.push(path.clone());
+            found.extend(all_entries(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// Spawn an embed session in a tempdir with a single file, returning the
+/// session, the directory and the home (XDG) directory.
+fn session_with_file(
+    name: &str,
+    contents: &str,
+) -> (EmbedSession, tempfile::TempDir, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(name), contents).unwrap();
+    let session = EmbedSession::spawn_config(dir.path(), Some(home.path()), &[name], &[]);
+    (session, dir, home)
+}
+
+/// `|` splits an ex line: the substitution runs, the write lands and the quit
+/// ends the session, with no stray file named after the bar text.
+#[test]
+fn embed_command_bar_split_runs_every_segment() {
+    let (mut s, dir, home) = session_with_file("bar.txt", "a\n");
+
+    s.ok_command("s/a/b/ | w | q");
+    let status = s.wait_exit("bar split");
+    assert_eq!(status.code(), Some(0), "`:w | q` must exit 0: {status}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("bar.txt")).unwrap(),
+        "b\n",
+        "`s/a/b/ | w` must substitute and write"
+    );
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["bar.txt".to_string()], "stray files: {names:?}");
+    drop(home);
+}
+
+/// `%` in a file argument expands to the current file's name: `:w %` writes
+/// the buffer's own file and creates no file called `%`.
+#[test]
+fn embed_command_percent_argument_expands_to_current_file() {
+    let (mut s, dir, home) = session_with_file("percent.txt", "a\n");
+
+    s.ok_command("s/a/b/");
+    s.ok_command("w %");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("percent.txt")).unwrap(),
+        "b\n",
+        "`:w %` must write the current file"
+    );
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["percent.txt".to_string()],
+        "no literal `%` file: {names:?}"
+    );
+    drop(home);
+}
+
+/// An app-table command (`:tabnext` is not in the `hjkl-ex` registry) runs
+/// instead of reporting an unknown command.
+#[test]
+fn embed_command_runs_an_app_table_command() {
+    let (mut s, _dir, home) = session_with_file("appcmd.txt", "a\n");
+
+    s.ok_command("tabnext");
+    let r = s.request("hjkl_get_mode", json!([]));
+    assert_eq!(r["result"], "normal", "session must stay alive: {r}");
+    drop(home);
+}
+
+/// `:Anvil` is an app-table command gated on the shell policy: embed without
+/// `--allow-shell` refuses it with the shared needs-gate text.
+#[test]
+fn embed_anvil_is_refused_while_shell_is_disabled() {
+    let (mut s, _dir, home) = session_with_file("anvil.txt", "a\n");
+
+    let msg = s.err_command("Anvil install");
+    assert!(
+        msg.contains("shell commands are disabled"),
+        "error must carry the shell-policy refusal; got: {msg:?}"
+    );
+    drop(home);
+}
+
+/// Unknown ex command reports E492 with the app's error text.
+#[test]
+fn embed_unknown_command_reports_e492() {
+    let (mut s, _dir, home) = session_with_file("unknown.txt", "a\n");
+
+    let msg = s.err_command("doesnotexist");
+    assert!(
+        msg.contains("E492: Not an editor command: :doesnotexist"),
+        "error must carry the E492 text; got: {msg:?}"
+    );
+    // The session keeps serving after a failed command.
+    let r = s.request("hjkl_get_mode", json!([]));
+    assert_eq!(r["result"], "normal", "session died after bad command: {r}");
+    drop(home);
+}
+
+/// `:s///c` needs a prompt, which an RPC origin cannot show: the command
+/// errors and the buffer is unchanged.
+#[test]
+fn embed_refuses_substitute_confirm_without_a_prompt() {
+    let (mut s, dir, home) = session_with_file("confirm.txt", "a\n");
+
+    let msg = s.err_command("s/a/b/c");
+    assert!(
+        msg.contains("needs a prompt"),
+        "error must explain the prompt refusal; got: {msg:?}"
+    );
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(r["result"], json!(["a"]), "buffer must be unchanged: {r}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("confirm.txt")).unwrap(),
+        "a\n"
+    );
+    drop(home);
+}
+
+/// `:set readonly` then `:w` refuses with E45 and leaves the disk alone.
+#[test]
+fn embed_refuses_write_to_a_readonly_buffer() {
+    let (mut s, dir, home) = session_with_file("readonly.txt", "a\n");
+
+    s.ok_command("set readonly");
+    s.ok_command("s/a/b/");
+    let msg = s.err_command("w");
+    assert!(msg.contains("E45"), "error must carry E45; got: {msg:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("readonly.txt")).unwrap(),
+        "a\n",
+        "a refused :w must leave the file unchanged"
+    );
+    drop(home);
+}
+
+/// A file changed on disk after load refuses `:w` with E13 and is not
+/// overwritten.
+#[test]
+fn embed_refuses_write_when_file_changed_on_disk() {
+    let (mut s, dir, home) = session_with_file("disk.txt", "original\n");
+    // Wait until the child has loaded the original content before changing it.
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(r["result"], json!(["original"]), "load: {r}");
+    let path = dir.path().join("disk.txt");
+    std::fs::write(&path, "changed on disk by someone else\n").unwrap();
+
+    let msg = s.err_command("w");
+    assert!(msg.contains("E13"), "error must carry E13; got: {msg:?}");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "changed on disk by someone else\n",
+        "a refused write must leave the changed file alone"
+    );
+    drop(home);
+}
+
+/// A dirty `:q` refuses with E37 and the session stays alive; `:q!` exits 0.
+#[test]
+fn embed_dirty_quit_refuses_and_force_quit_discards() {
+    let (mut s, dir, home) = session_with_file("quit.txt", "a\n");
+
+    s.ok_command("s/a/b/");
+    let msg = s.err_command("q");
+    assert!(msg.contains("E37"), "error must carry E37; got: {msg:?}");
+    let r = s.request("hjkl_get_mode", json!([]));
+    assert_eq!(r["result"], "normal", "refused :q must keep serving: {r}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("quit.txt")).unwrap(),
+        "a\n"
+    );
+
+    s.ok_command("q!");
+    let status = s.wait_exit("q!");
+    assert_eq!(status.code(), Some(0), "`:q!` must exit 0: {status}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("quit.txt")).unwrap(),
+        "a\n",
+        "`:q!` discards the change"
+    );
+    drop(home);
+}
+
+/// `:x` writes only when the buffer is dirty: a clean `:x` quits without
+/// touching a file that changed on disk, a dirty `:x` writes and exits.
+#[test]
+fn embed_x_writes_only_when_dirty() {
+    // Clean: the disk file changed after load, and :x must not overwrite it.
+    let (mut s, dir, home) = session_with_file("xclean.txt", "a\n");
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(r["result"], json!(["a"]), "load: {r}");
+    let clean_path = dir.path().join("xclean.txt");
+    std::fs::write(&clean_path, "changed on disk\n").unwrap();
+    s.ok_command("x");
+    let status = s.wait_exit("clean :x");
+    assert_eq!(status.code(), Some(0), "clean :x must exit 0: {status}");
+    assert_eq!(
+        std::fs::read_to_string(&clean_path).unwrap(),
+        "changed on disk\n",
+        "clean :x must not write"
+    );
+    drop(home);
+
+    // Dirty: :x writes the change and exits.
+    let (mut s, dir, home) = session_with_file("xdirty.txt", "a\n");
+    s.ok_command("s/a/b/");
+    s.ok_command("x");
+    let status = s.wait_exit("dirty :x");
+    assert_eq!(status.code(), Some(0), "dirty :x must exit 0: {status}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("xdirty.txt")).unwrap(),
+        "b\n",
+        "dirty :x must write"
+    );
+    drop(home);
+}
+
+/// `:e other` opens the other file as a second buffer and switches to it:
+/// the substitution and write land on the second file, and `:bprevious`
+/// switches back to the first.
+#[test]
+fn embed_edit_opens_a_second_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("first.txt"), "a\n").unwrap();
+    std::fs::write(dir.path().join("second.txt"), "x\n").unwrap();
+    let mut s = EmbedSession::spawn_config(dir.path(), Some(home.path()), &["first.txt"], &[]);
+
+    s.ok_command("e second.txt");
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(r["result"], json!(["x"]), "`:e` must switch buffer: {r}");
+    s.ok_command("s/x/y/");
+    s.ok_command("w");
+    s.ok_command("bprevious");
+    s.ok_command("s/a/b/");
+    s.ok_command("w");
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("second.txt")).unwrap(),
+        "y\n",
+        "commands after :e must edit the second buffer"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("first.txt")).unwrap(),
+        "b\n",
+        ":bprevious must switch back to the first buffer"
+    );
+    drop(home);
+}
+
+/// An embed App writes no swap file, creates no swap directory, and leaves no
+/// cursor-store or undo file under the isolated XDG directories.
+#[test]
+fn embed_writes_no_swap_or_cursor_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("nostate.txt"), "a\n").unwrap();
+    let mut s = EmbedSession::spawn_config(dir.path(), Some(home.path()), &["nostate.txt"], &[]);
+
+    s.ok_command("s/a/b/");
+    s.ok_command("w");
+    s.ok_command("q");
+    let status = s.wait_exit("clean quit");
+    assert_eq!(status.code(), Some(0), "exit: {status}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("nostate.txt")).unwrap(),
+        "b\n"
+    );
+
+    let cache = all_entries(&home.path().join("cache"));
+    let swaps: Vec<_> = cache
+        .iter()
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().ends_with(".swp") || n == "swap")
+        })
+        .collect();
+    assert!(swaps.is_empty(), "swap state written: {swaps:?}");
+    let state = all_entries(&home.path().join("state"));
+    assert!(state.is_empty(), "cross-session state written: {state:?}");
+    drop(home);
+}
+
+/// The file named on the command line is opened wherever it is, even outside
+/// the working directory (the launcher named it, not the RPC client).
+#[test]
+fn embed_opens_a_command_line_file_outside_the_cwd() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let path = outside.path().join("outside.txt");
+    std::fs::write(&path, "outside content\n").unwrap();
+
+    let mut s = EmbedSession::spawn_config(
+        dir.path(),
+        Some(home.path()),
+        &[path.to_str().unwrap()],
+        &[],
+    );
+
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(
+        r["result"],
+        json!(["outside content"]),
+        "the command-line file must open wherever it is: {r}"
+    );
+    drop(home);
+}
+
+/// A typed absolute path in `:e` is still refused under the RPC fs policy.
+#[test]
+fn embed_edit_refuses_a_typed_absolute_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("inside.txt"), "inside\n").unwrap();
+    let secret = outside.path().join("secret.txt");
+    std::fs::write(&secret, "TOP SECRET\n").unwrap();
+    let mut s = EmbedSession::spawn_config(dir.path(), Some(home.path()), &["inside.txt"], &[]);
+
+    let msg = s.err_command(&format!("e {}", secret.display()));
+    assert!(
+        msg.contains("outside the working directory"),
+        "error must carry the fs-policy refusal; got: {msg:?}"
+    );
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(
+        r["result"],
+        json!(["inside"]),
+        "a refused :e must leave the buffer untouched: {r}"
+    );
+    drop(home);
+}
+
+/// The command-line file is read whole even under the RPC read cap, while a
+/// later `:e` read is capped (so the capped file never becomes the buffer).
+#[test]
+fn embed_reads_the_command_line_file_whole_and_caps_later_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let big = "x".repeat(256);
+    let other = "y".repeat(256);
+    std::fs::write(dir.path().join("big.txt"), format!("{big}\n")).unwrap();
+    std::fs::write(dir.path().join("other.txt"), format!("{other}\n")).unwrap();
+    let cap = "64";
+    let mut s = EmbedSession::spawn_config(
+        dir.path(),
+        Some(home.path()),
+        &["big.txt"],
+        &[("HJKL_RPC_READ_CAP", cap)],
+    );
+
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(
+        r["result"],
+        json!([big]),
+        "the command-line file must be read whole: {r}"
+    );
+    let msg = s.err_command("e other.txt");
+    assert!(
+        msg.contains("E484"),
+        "a failed :e must report the open error; got: {msg:?}"
+    );
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(
+        r["result"],
+        json!([big]),
+        "a later :e read must stay capped and leave the buffer on the first file: {r}"
+    );
+    drop(home);
+}
+
+/// An absolute command-line file inside the working directory is writable by a
+/// bare `:w` (the App/nvim-api stored-name rule).
+#[test]
+fn embed_writes_back_an_absolute_command_line_file_inside_the_cwd() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let path = dir.path().join("abs_inside.txt");
+    std::fs::write(&path, "a\n").unwrap();
+    let mut s = EmbedSession::spawn_config(
+        dir.path(),
+        Some(home.path()),
+        &[path.to_str().unwrap()],
+        &[],
+    );
+
+    s.ok_command("s/a/b/");
+    s.ok_command("w");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "b\n",
+        "a bare :w must write a stored absolute name inside the cwd"
+    );
+    drop(home);
+}
+
+/// A bare `:w` of an absolute command-line file outside the working directory
+/// is refused and the file is left alone.
+#[test]
+fn embed_refuses_write_of_an_absolute_command_line_file_outside_the_cwd() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let path = outside.path().join("abs_outside.txt");
+    std::fs::write(&path, "a\n").unwrap();
+    let mut s = EmbedSession::spawn_config(
+        dir.path(),
+        Some(home.path()),
+        &[path.to_str().unwrap()],
+        &[],
+    );
+
+    s.ok_command("s/a/b/");
+    s.err_command("w");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "a\n",
+        "a refused bare :w must leave the outside file alone"
+    );
+    drop(home);
+}
+
+/// `:bd` on the last buffer replaces it with an empty `[No Name]` buffer and
+/// keeps the session alive; the replaced buffer has no file to write.
+#[test]
+fn embed_bd_on_last_buffer_replaces_it_and_keeps_serving() {
+    let (mut s, dir, home) = session_with_file("bd.txt", "a\n");
+
+    s.ok_command("bd");
+    let r = s.request("hjkl_get_buffer", json!([]));
+    assert_eq!(
+        r["result"],
+        json!([""]),
+        ":bd on the last buffer must leave an empty [No Name] buffer: {r}"
+    );
+    let msg = s.err_command("w");
+    assert!(
+        msg.contains("E32"),
+        "the replaced [No Name] buffer has no file to write; got: {msg:?}"
+    );
+    let r = s.request("hjkl_get_mode", json!([]));
+    assert_eq!(r["result"], "normal", "session must stay alive: {r}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("bd.txt")).unwrap(),
+        "a\n",
+        "`:bd` must not touch the closed file"
+    );
+    drop(home);
 }

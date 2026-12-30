@@ -744,3 +744,29 @@ fn headless_ignores_a_swap_file() {
     );
     assert_eq!(std::fs::read_to_string(&second).unwrap(), "b\n");
 }
+
+/// A failed `:e` (here a directory, which fails the read) reports E484 as an
+/// error: exit 1, the buffer stays on the first file and the following `:wq`
+/// still writes the first file.
+#[test]
+fn headless_failed_edit_sets_exit_1() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("first.txt");
+    std::fs::write(&path, "a\n").unwrap();
+    std::fs::create_dir(dir.path().join("a_dir")).unwrap();
+
+    let output = headless_in(home.path(), dir.path(), &path, &["e a_dir", "s/a/b/", "wq"]);
+
+    assert_eq!(output.status.code(), Some(1), "expected exit 1");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("E484"),
+        "stderr must carry the E484 open error; got: {stderr:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "b\n",
+        "the buffer must stay on the first file after the failed :e"
+    );
+}

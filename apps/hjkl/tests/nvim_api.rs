@@ -756,9 +756,14 @@ async fn nvim_api_fresh_open_of_over_cap_file_is_refused() {
         .await
         .expect("spawn hjkl --nvim-api with tiny read cap");
 
-    nvim.command(":e big.txt")
+    let err = nvim
+        .command(":e big.txt")
         .await
-        .expect("nvim_command :e big.txt");
+        .expect_err("over-cap fresh :e must return an RPC error");
+    assert!(
+        command_error_message(*err).contains("E484"),
+        "over-cap fresh :e must report E484"
+    );
     let buf = nvim
         .get_current_buf()
         .await
@@ -1070,9 +1075,15 @@ async fn nvim_api_window_and_tab_commands_refuse_a_file_outside_cwd() {
     let secret = outside.path().join("secret.txt");
 
     for cmd in ["split", "vsplit", "tabnew", "diffsplit"] {
-        nvim.command(&format!("{cmd} {}", secret.display()))
+        let err = nvim
+            .command(&format!("{cmd} {}", secret.display()))
             .await
-            .expect("nvim_command");
+            .expect_err("a path outside cwd must be an RPC error");
+        let msg = command_error_message(*err);
+        assert!(
+            msg.contains("outside the working directory"),
+            ":{cmd} refusal must name the policy; got: {msg:?}"
+        );
         let wins = nvim.list_wins().await.expect("list_wins");
         for win in &wins {
             let buf = win.get_buf().await.expect("nvim_win_get_buf");
