@@ -22,6 +22,7 @@ use super::{
     App,
     BusMark,
     DiskState,
+    Origin,
     Outcome,
     ex_host_cmds,
 };
@@ -263,16 +264,48 @@ impl crate::set_tokens::SetHost for App {
 }
 
 impl App {
-    /// Execute an ex command string (without the leading `:`) and settle.
+    /// Execute an ex command string (without the leading `:`) as a typed
+    /// command, and settle.
     ///
     /// The returned [`Outcome`] reports the messages the command pushed, its
     /// error and whether it asked to exit; the bus itself is left untouched.
     /// The bus history is a ring capped at `hjkl_holler::DEFAULT_HISTORY_CAP`,
     /// so a command that pushes more messages than the cap loses the earliest
     /// ones from its outcome.
+    ///
+    /// This is the default-origin wrapper for [`Self::dispatch_ex_from`]:
+    /// being a typed command, it records `last_ex_command`, the `":`
+    /// register and the ex history.
     pub(crate) fn dispatch_ex(&mut self, cmd: &str) -> Outcome {
+        self.dispatch_ex_from(cmd, Origin::Typed)
+    }
+
+    /// Execute an ex command string (without the leading `:`) on behalf of
+    /// `origin` and settle.
+    ///
+    /// Only an origin whose [`Origin::records_history`] is true (typed
+    /// commands) records `last_ex_command` (the `@:` target), the `":`
+    /// register and the ex history; an empty command records nothing. The
+    /// returned [`Outcome`] is as in [`Self::dispatch_ex`].
+    pub(crate) fn dispatch_ex_from(&mut self, cmd: &str, origin: Origin) -> Outcome {
         let mark = BusMark::take(&self.bus);
         let was_exit = self.exit_requested;
+        let raw = cmd.trim();
+        if !raw.is_empty() && origin.records_history() {
+            // Capture for `@:` repeat (Phase 5d, kryptic-sh/hjkl#71).
+            // Vim captures every typed command including errored ones; match
+            // that. The literal user text is stored; replay re-runs through
+            // `dispatch_ex_from` with a non-typed origin, so it does not
+            // record again.
+            self.last_ex_command = Some(raw.to_string());
+            self.registers
+                .lock()
+                .unwrap()
+                .set_last_command(Some(raw.to_string()));
+            // Phase 1 (#37): push to ex history ring.
+            let raw_owned = raw.to_string();
+            Self::push_history(&mut self.ex_history, &raw_owned);
+        }
         self.dispatch_ex_inner(cmd);
         self.settle();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
@@ -283,18 +316,6 @@ impl App {
         if raw.is_empty() {
             return;
         }
-        // Capture for `@:` repeat (Phase 5d, kryptic-sh/hjkl#71).
-        // Vim captures every executed command including errored ones; match that.
-        // The literal user text is stored; replay re-runs through dispatch_ex so
-        // behavior is identical.
-        self.last_ex_command = Some(raw.to_string());
-        self.registers
-            .lock()
-            .unwrap()
-            .set_last_command(Some(raw.to_string()));
-        // Phase 1 (#37): push to ex history ring.
-        let raw_owned = raw.to_string();
-        Self::push_history(&mut self.ex_history, &raw_owned);
 
         // Phase 7: expand `%`, `#`, `<cword>`, `<cWORD>` tokens in the command
         // line BEFORE dispatch so file-argument commands see literal paths.

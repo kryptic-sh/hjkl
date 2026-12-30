@@ -69,6 +69,7 @@ pub mod keymap_build;
 pub mod lsp_glue;
 pub mod mappings_dispatch;
 pub mod mouse;
+mod origin;
 mod outcome;
 mod pending_actions;
 mod picker_glue;
@@ -88,6 +89,7 @@ pub mod window;
 use crate::completion::Completion;
 use hjkl_info_popup::InfoPopup;
 
+pub use origin::Origin;
 pub use outcome::{
     BusMark,
     Outcome,
