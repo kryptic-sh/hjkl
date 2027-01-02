@@ -2,7 +2,7 @@
 
 2026-12-31
 
-A typed count digit is buffered by the typed path (`key_route.rs`) before the
+A typed count digit is buffered by the typed path (`pre_route.rs`) before the
 recorder, so recording `qa3xq` stores `"x"` (the `3` is not recorded), and a
 count that does reach a macro or mapping replay goes through the non-typed
 route: the digit reaches the engine while a keymap-bound key (`j`, `d`, `x`)

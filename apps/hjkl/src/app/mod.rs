@@ -79,6 +79,7 @@ mod outcome;
 mod pending_actions;
 mod picker_glue;
 mod picker_preview;
+mod pre_route;
 mod prompt;
 pub mod quickfix;
 mod recovery;

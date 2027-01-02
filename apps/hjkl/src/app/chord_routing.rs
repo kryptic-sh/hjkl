@@ -90,7 +90,7 @@ impl App {
     ///   2. Non-Normal trie dispatch (mode != Normal AND pending_state.is_none())
     ///   3. Normal-mode keymap dispatch (mode == Normal AND pending_state.is_none())
     ///
-    /// Out of scope (run BEFORE this method in key_route.rs):
+    /// Out of scope (run BEFORE this method in key_route.rs or pre_route.rs):
     ///   - command-field overlay (`self.command_field.is_some()`)
     ///   - search-field overlay (`self.search_field.is_some()`)
     ///   - picker overlay (`self.picker.is_some()`)
@@ -735,7 +735,7 @@ impl App {
         }
 
         // (3) Normal-mode keymap dispatch — only the trie step; count-prefix
-        // buffering and engine-pending bypass run in key_route.rs before this
+        // buffering and engine-pending bypass run in pre_route.rs before this
         // call and set up the correct state for dispatch_keymap to read.
         if self.pending_state.is_none()
             && self.active_editor().vim_mode() == hjkl_engine::VimMode::Normal
