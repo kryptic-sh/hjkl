@@ -104,26 +104,8 @@ fn dispatch(
         "hjkl_command" => command(app, should_quit, params, id),
         "hjkl_get_buffer" => get_buffer(app, id),
         "hjkl_set_buffer" => set_buffer(app, params, id),
-
-        "hjkl_get_cursor" => {
-            let (row, col) = app.active_editor().cursor();
-            success(id, json!([row, col]))
-        }
-
-        "hjkl_set_cursor" => {
-            let row = match params_positional_u64(params, 0) {
-                Ok(v) => v as usize,
-                Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
-            };
-            let col = match params_positional_u64(params, 1) {
-                Ok(v) => v as usize,
-                Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
-            };
-            let pos = Position::new(row, col);
-            app.active_editor_mut().buffer_mut().set_cursor(pos);
-            non_tty::settle(app);
-            success(id, Value::Null)
-        }
+        "hjkl_get_cursor" => get_cursor(app, id),
+        "hjkl_set_cursor" => set_cursor(app, params, id),
 
         "hjkl_get_mode" => {
             let mode_str = match app.active_editor().vim_mode() {
@@ -244,6 +226,26 @@ fn set_buffer(app: &mut App, params: &Value, id: &Value) -> Value {
     };
     app.active_editor_mut().set_content(&content);
     app.settle();
+    non_tty::settle(app);
+    success(id, Value::Null)
+}
+
+fn get_cursor(app: &App, id: &Value) -> Value {
+    let (row, col) = app.active_editor().cursor();
+    success(id, json!([row, col]))
+}
+
+fn set_cursor(app: &mut App, params: &Value, id: &Value) -> Value {
+    let row = match params_positional_u64(params, 0) {
+        Ok(v) => v as usize,
+        Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
+    };
+    let col = match params_positional_u64(params, 1) {
+        Ok(v) => v as usize,
+        Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
+    };
+    let pos = Position::new(row, col);
+    app.active_editor_mut().buffer_mut().set_cursor(pos);
     non_tty::settle(app);
     success(id, Value::Null)
 }
