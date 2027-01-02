@@ -90,45 +90,11 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
 
     let (raw_filename, suffix) = filename_and_suffix(app);
 
-    // Reserve space for all right-side blocks + filename padding + suffix
-    // to determine how many chars the filename itself can occupy.
-    // We use char counts to stay consistent with Bar::layout.
     let position = position_text(app);
 
     let extras = left_extras(app, &theme);
 
-    // Compute available chars for filename:
-    // total = left_fixed + " " + name + suffix + " " + dirty + search + diag + loading + pos + pct
-    // Note: rec_chars omitted — recording is a full-line takeover handled in
-    // build_status_line and never reaches this function.
-    let w = width as usize;
-    let mode_chars = mode.chars().count() + 2; // " MODE "
-    let pending_chars = {
-        let pc = app.active_editor().pending_count();
-        let po = app.active_editor().pending_op();
-        match (pc, po) {
-            (Some(n), Some(op)) => format!(" {n}{op} ").chars().count(),
-            (Some(n), None) => format!(" {n} ").chars().count(),
-            (None, Some(op)) => format!(" {op} ").chars().count(),
-            (None, None) => 0,
-        }
-    };
-    let right_chars = position.pos_content.chars().count() + position.pct_content.chars().count();
-    let loading_chars = if extras.loading_label.is_empty() {
-        0
-    } else {
-        extras.loading_label.chars().count() + 2 // " ... "
-    };
-    let reserved = mode_chars
-        + pending_chars
-        + 2 // " name "
-        + suffix.chars().count()
-        + extras.dirty_content.chars().count()
-        + extras.search_count_content.chars().count()
-        + extras.diag_count_content.chars().count()
-        + loading_chars
-        + right_chars;
-    let avail_for_name = w.saturating_sub(reserved);
+    let avail_for_name = name_width(app, width, mode, &suffix, &position, &extras);
     let filename = truncate_filename(&raw_filename, avail_for_name);
 
     bar.left.push(filename_segment(&filename, &suffix, &theme));
@@ -378,6 +344,66 @@ fn diag_count(app: &App, theme: &StatusTheme) -> (String, SlColor) {
         };
         (content, fg)
     }
+}
+
+/// The columns left for the file name once every other block, and the suffix
+/// after the name, have theirs.
+fn name_width(
+    app: &App,
+    width: u16,
+    mode: &str,
+    suffix: &str,
+    position: &PositionText,
+    extras: &LeftExtras,
+) -> usize {
+    let PositionText {
+        pos_content,
+        pct_content,
+    } = position;
+    let LeftExtras {
+        loading_label,
+        diag_count_content,
+        search_count_content,
+        dirty_content,
+        ..
+    } = extras;
+
+    // Reserve space for all right-side blocks + filename padding + suffix
+    // to determine how many chars the filename itself can occupy.
+    // We use char counts to stay consistent with Bar::layout.
+    //
+    // Compute available chars for filename:
+    // total = left_fixed + " " + name + suffix + " " + dirty + search + diag + loading + pos + pct
+    // Note: rec_chars omitted — recording is a full-line takeover handled in
+    // build_status_line and never reaches this function.
+    let w = width as usize;
+    let mode_chars = mode.chars().count() + 2; // " MODE "
+    let pending_chars = {
+        let pc = app.active_editor().pending_count();
+        let po = app.active_editor().pending_op();
+        match (pc, po) {
+            (Some(n), Some(op)) => format!(" {n}{op} ").chars().count(),
+            (Some(n), None) => format!(" {n} ").chars().count(),
+            (None, Some(op)) => format!(" {op} ").chars().count(),
+            (None, None) => 0,
+        }
+    };
+    let right_chars = pos_content.chars().count() + pct_content.chars().count();
+    let loading_chars = if loading_label.is_empty() {
+        0
+    } else {
+        loading_label.chars().count() + 2 // " ... "
+    };
+    let reserved = mode_chars
+        + pending_chars
+        + 2 // " name "
+        + suffix.chars().count()
+        + dirty_content.chars().count()
+        + search_count_content.chars().count()
+        + diag_count_content.chars().count()
+        + loading_chars
+        + right_chars;
+    w.saturating_sub(reserved)
 }
 
 /// Build a [`PromptTheme`] from the app's [`crate::theme::UiTheme`].
