@@ -1173,3 +1173,88 @@ fn commit_edit_path_keeps_a_directory_name_that_is_not_utf8() {
         root.join(".git").canonicalize().unwrap()
     );
 }
+
+// ── Hunks of content that is not UTF-8 ───────────────────────────────────
+
+const LATIN1: &[u8] = b"caf\xe9\n";
+const UTF8: &[u8] = "caf\u{e9}\n".as_bytes();
+
+/// The HEAD commit, the staged bytes and the bytes on disk of `name`.
+fn snapshot(repo: &Path, name: &str) -> (git2::Oid, Vec<u8>, Vec<u8>) {
+    let disk = std::fs::read(repo.join(name)).unwrap();
+    let repo = git2::Repository::open(repo).unwrap();
+    let head = repo.head().unwrap().target().unwrap();
+    let blob = super::index_blob(&repo, Path::new(name)).unwrap();
+    let staged = blob.expect("an index entry").content().to_vec();
+    (head, staged, disk)
+}
+
+/// A repository whose one file, `f`, is committed as `bytes`.
+fn repo_committing(bytes: &[u8]) -> TempDir {
+    let tmp = TempDir::new().unwrap();
+    init_repo(tmp.path());
+    std::fs::write(tmp.path().join("f"), bytes).unwrap();
+    git(tmp.path(), &["add", "f"]);
+    git(tmp.path(), &["commit", "-q", "-m", "init"]);
+    tmp
+}
+
+#[test]
+fn staging_a_hunk_that_is_not_utf8_is_refused() {
+    let tmp = repo_committing(b"a\n");
+    let file = tmp.path().join("f");
+    std::fs::write(&file, LATIN1).unwrap();
+    let hunks = unstaged_hunks_for_bytes(&file, LATIN1);
+    let before = snapshot(tmp.path(), "f");
+
+    let result = stage_hunk(&file, &hunks[0]);
+
+    assert!(matches!(result, Err(HunkApplyError::NotUtf8)), "{result:?}");
+    assert_eq!(snapshot(tmp.path(), "f"), before);
+}
+
+#[test]
+fn reverting_to_content_that_is_not_utf8_is_refused() {
+    let tmp = repo_committing(LATIN1);
+    let file = tmp.path().join("f");
+    std::fs::write(&file, UTF8).unwrap();
+    let hunks = unstaged_hunks_for_bytes(&file, UTF8);
+    let before = snapshot(tmp.path(), "f");
+
+    let result = revert_hunk(&file, &hunks[0]);
+
+    assert!(matches!(result, Err(HunkApplyError::NotUtf8)), "{result:?}");
+    assert_eq!(snapshot(tmp.path(), "f"), before);
+}
+
+#[test]
+fn unstaging_to_content_that_is_not_utf8_is_refused() {
+    let tmp = repo_committing(LATIN1);
+    let file = tmp.path().join("f");
+    std::fs::write(&file, UTF8).unwrap();
+    git(tmp.path(), &["add", "f"]);
+    let hunks = staged_hunks_for_path(&file);
+    let before = snapshot(tmp.path(), "f");
+
+    let result = unstage_hunk(&file, &hunks[0]);
+
+    assert!(matches!(result, Err(HunkApplyError::NotUtf8)), "{result:?}");
+    assert_eq!(snapshot(tmp.path(), "f"), before);
+}
+
+#[test]
+fn a_hunk_of_utf8_beyond_ascii_is_applied() {
+    let old = "caf\u{e9} \u{65e5}\n";
+    let new = "caf\u{e9} \u{1f600}\n";
+    let tmp = repo_committing(old.as_bytes());
+    let file = tmp.path().join("f");
+    std::fs::write(&file, new).unwrap();
+    let unstaged = unstaged_hunks_for_bytes(&file, new.as_bytes());
+
+    stage_hunk(&file, &unstaged[0]).unwrap();
+    assert_eq!(staged_content(tmp.path(), "f"), new);
+    unstage_hunk(&file, &staged_hunks_for_path(&file)[0]).unwrap();
+    assert_eq!(staged_content(tmp.path(), "f"), old);
+    revert_hunk(&file, &unstaged[0]).unwrap();
+    assert_eq!(content(tmp.path(), "f"), old);
+}

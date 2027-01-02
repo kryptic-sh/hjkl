@@ -21,6 +21,8 @@ patch bumps.
 - `hjkl-ex`: `ExEffect::SaveAndRename` has a new field, `force`.
 - `hjkl-app`: `AppAction::StashApply`, `StashPop` and `StashDrop` carry the
   stash's commit id (`git2::Oid`) instead of its index in the list.
+- `hjkl-app`: a hunk that is not UTF-8 or contains U+FFFD is no longer staged,
+  unstaged or reverted; the new `git::HunkApplyError::NotUtf8` says so.
 
 ### Fixed
 

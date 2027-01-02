@@ -17,6 +17,8 @@ and this project adheres to
 - `AppAction::StashApply`, `StashPop` and `StashDrop` carry the stash's commit
   id (`git2::Oid`) instead of its index, which names another stash once the list
   has changed. The app looks the index up just before acting.
+- `git::stage_hunk`, `unstage_hunk` and `revert_hunk` refuse a hunk that is not
+  UTF-8 or contains U+FFFD with the new `HunkApplyError::NotUtf8`.
 
 ### Fixed
 

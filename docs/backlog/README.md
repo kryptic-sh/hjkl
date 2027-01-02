@@ -44,6 +44,7 @@ deletes its file and its line.
 - [Explorer edits: cases that go wrong](explorer-edit-gaps.md)
 - [Fold memo goes stale for `foldmarker` and `foldlevelstart`](fold-memo-stale-settings.md)
 - [`foldopen` lacks `quickfix` and `tag`](foldopen-classes.md)
+- [Git actions and views that miss or misread a file](git-file-actions.md)
 - [The remote picker's fetch blocks the editor](git-picker-actions.md)
 - [`:global`/`:vglobal` run only five inner commands, and `:|` is dropped](global-inner-commands.md)
 - [Columns and rendering work per char, not per grapheme](grapheme-columns.md)

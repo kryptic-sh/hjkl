@@ -212,6 +212,10 @@ pub enum HunkApplyError {
     NotInRepo,
     /// The repo path could not be turned into a workdir-relative path.
     PathResolution,
+    /// The hunk holds U+FFFD, which stands in [`Hunk::body`] for bytes that
+    /// are not UTF-8, so applying it could write the character in their place.
+    /// A file that really holds U+FFFD there is refused too.
+    NotUtf8,
     /// `git apply` ran but rejected the patch (stderr captured).
     ApplyFailed(String),
     /// Spawning `git` failed (not installed / I/O error).
@@ -223,6 +227,11 @@ impl std::fmt::Display for HunkApplyError {
         match self {
             Self::NotInRepo => write!(f, "not in a git repository"),
             Self::PathResolution => write!(f, "could not resolve path within repo"),
+            Self::NotUtf8 => write!(
+                f,
+                "the hunk has U+FFFD or bytes that are not UTF-8: \
+                 stage, unstage or discard the whole file"
+            ),
             Self::ApplyFailed(e) => write!(f, "git apply failed: {e}"),
             Self::Spawn(e) => write!(f, "could not run git: {e}"),
         }
@@ -294,33 +303,37 @@ fn resolve_in_repo(
     Ok((workdir, rel))
 }
 
+/// Apply the patch of `hunk` for `path` with `git <args>`, unless the hunk
+/// does not hold the file's bytes ([`HunkApplyError::NotUtf8`]).
+fn apply_hunk(path: &Path, hunk: &Hunk, args: &[&str]) -> Result<(), HunkApplyError> {
+    if hunk.body.contains(char::REPLACEMENT_CHARACTER) {
+        return Err(HunkApplyError::NotUtf8);
+    }
+    let (workdir, rel) = resolve_in_repo(path)?;
+    run_git_apply(&workdir, args, &build_patch(&rel, hunk))
+}
+
 /// Stage `hunk` for `path` into the git index (`git apply --cached`).
 ///
 /// Operates on the on-disk file's relationship to HEAD, so callers must ensure
 /// the buffer is saved first (the hunk was computed from buffer bytes that must
 /// match disk for the patch to apply cleanly).
 pub fn stage_hunk(path: &Path, hunk: &Hunk) -> Result<(), HunkApplyError> {
-    let (workdir, rel) = resolve_in_repo(path)?;
-    let patch = build_patch(&rel, hunk);
-    run_git_apply(&workdir, &["apply", "--cached", "-"], &patch)
+    apply_hunk(path, hunk, &["apply", "--cached", "-"])
 }
 
 /// Revert `hunk` in the worktree (`git apply --reverse`), discarding that
 /// change and restoring the index version of those lines on disk. Pair with an
 /// unstaged hunk (index↔buffer) so the discard targets the index baseline.
 pub fn revert_hunk(path: &Path, hunk: &Hunk) -> Result<(), HunkApplyError> {
-    let (workdir, rel) = resolve_in_repo(path)?;
-    let patch = build_patch(&rel, hunk);
-    run_git_apply(&workdir, &["apply", "--reverse", "-"], &patch)
+    apply_hunk(path, hunk, &["apply", "--reverse", "-"])
 }
 
 /// Unstage `hunk` from the index (`git apply --cached --reverse`), moving that
 /// change back out of the index toward HEAD. Pair with a staged hunk
 /// (HEAD↔index). The worktree / buffer is untouched, so no save is required.
 pub fn unstage_hunk(path: &Path, hunk: &Hunk) -> Result<(), HunkApplyError> {
-    let (workdir, rel) = resolve_in_repo(path)?;
-    let patch = build_patch(&rel, hunk);
-    run_git_apply(&workdir, &["apply", "--cached", "--reverse", "-"], &patch)
+    apply_hunk(path, hunk, &["apply", "--cached", "--reverse", "-"])
 }
 
 /// Run `git <args>` in `cwd`, feeding `patch` on stdin.
