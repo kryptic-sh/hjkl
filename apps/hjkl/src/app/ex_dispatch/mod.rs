@@ -195,8 +195,7 @@ impl App {
     /// line after host-token interception) lands here too.
     pub(super) fn dispatch_ex_fallthrough(&mut self, cmd: &str, origin: Origin) {
         // Remember the `:set` body so a successful apply can be written back
-        // to the user's config file below. Captured before dispatch because
-        // `cmd` borrows a buffer that the dispatch consumes.
+        // to the user's config file below.
         let set_body: Option<String> = cmd
             .strip_prefix("set ")
             .map(|b| b.trim().to_string())
