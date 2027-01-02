@@ -47,6 +47,7 @@ deletes its file and its line.
 - [Without ripgrep, `:grep` searches ignored files](grep-fallback-ignores.md)
 - [Headless `set_content_undoable` drops the undo step](headless-set-content-loses-undo.md)
 - [Host command entries mix unrelated families in one file](host-command-table-split.md)
+- [Drained keys do not postpone the idle swap write](idle-swap-drained-keys.md)
 - [Code-block background: edges of the full-row fill](indented-fence-tint.md)
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
