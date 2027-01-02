@@ -17,7 +17,10 @@ use hjkl_engine::{
     BufferEdit,
     Options,
 };
-use std::path::PathBuf;
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 /// Probe whether `path` is writable by the current process without modifying it.
 ///
@@ -62,43 +65,13 @@ pub fn build_slot(
     swap_root: &hjkl_app::swap::SwapRoot,
     session: AppSession,
 ) -> Result<BufferSlot, String> {
-    let mut buffer = View::new();
-    let mut is_new_file = false;
-    let mut disk = None;
-    // Retained for modeline scanning after the buffer is seeded.
-    let mut file_content: Option<String> = None;
-    // Vim `'endofline'`: derived from the bytes read, so `:w` can round-trip a
-    // file that has (or lacks) a final newline. Stays at the "no file loaded"
-    // default when the path doesn't exist yet.
-    let mut eol = crate::save::EolState::default();
-    if let Some(ref p) = path {
-        // Deliberately unbounded for the local user (TUI/headless): the user
-        // named this file, and refusing to open one the previous version opened
-        // is a regression, not a safety win. In RPC modes (`--embed` /
-        // `--nvim-api`) the path comes from an untrusted client that also
-        // controls the file's size, so the read is capped there — except the
-        // command-line file of a script App (`--embed`), which the launcher
-        // named.
-        let read = if hjkl_engine::policy::fs_restricted() && session.cap_restricted_read {
-            hjkl_fs::read_to_string_capped(p, hjkl_engine::policy::rpc_read_cap())
-        } else {
-            hjkl_fs::read_to_string_unbounded(p)
-        };
-        match read {
-            Ok(content) => {
-                // Snapshot disk metadata right after a successful read.
-                disk = disk_baseline::DiskBaseline::record(p, p);
-                eol = crate::save::EolState::from_loaded(&content);
-                let stripped = content.strip_suffix('\n').unwrap_or(&content);
-                BufferEdit::replace_all(&mut buffer, stripped);
-                file_content = Some(content);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                is_new_file = true;
-            }
-            Err(e) => return Err(format!("E484: Can't open file {}: {e}", p.display())),
-        }
-    }
+    let LoadedFile {
+        mut buffer,
+        is_new_file,
+        disk,
+        eol,
+        content: file_content,
+    } = read_file(path.as_deref(), session)?;
 
     // Seed Options from the user's `[options]` table — every global `:set`
     // option, not just the indent ones. `.editorconfig` (below) and then the
@@ -261,6 +234,64 @@ pub fn build_slot(
         slot.settings_mut().readonly = true;
     }
     Ok(slot)
+}
+
+/// What reading a slot's file found.
+struct LoadedFile {
+    /// Holds the content, without the final newline.
+    buffer: View,
+    is_new_file: bool,
+    disk: Option<disk_baseline::DiskBaseline>,
+    eol: crate::save::EolState,
+    /// The content as read; `None` when nothing was.
+    content: Option<String>,
+}
+
+fn read_file(path: Option<&Path>, session: AppSession) -> Result<LoadedFile, String> {
+    let mut buffer = View::new();
+    let mut is_new_file = false;
+    let mut disk = None;
+    // Retained for modeline scanning after the buffer is seeded.
+    let mut file_content: Option<String> = None;
+    // Vim `'endofline'`: derived from the bytes read, so `:w` can round-trip a
+    // file that has (or lacks) a final newline. Stays at the "no file loaded"
+    // default when the path doesn't exist yet.
+    let mut eol = crate::save::EolState::default();
+    if let Some(p) = path {
+        // Deliberately unbounded for the local user (TUI/headless): the user
+        // named this file, and refusing to open one the previous version opened
+        // is a regression, not a safety win. In RPC modes (`--embed` /
+        // `--nvim-api`) the path comes from an untrusted client that also
+        // controls the file's size, so the read is capped there — except the
+        // command-line file of a script App (`--embed`), which the launcher
+        // named.
+        let read = if hjkl_engine::policy::fs_restricted() && session.cap_restricted_read {
+            hjkl_fs::read_to_string_capped(p, hjkl_engine::policy::rpc_read_cap())
+        } else {
+            hjkl_fs::read_to_string_unbounded(p)
+        };
+        match read {
+            Ok(content) => {
+                // Snapshot disk metadata right after a successful read.
+                disk = disk_baseline::DiskBaseline::record(p, p);
+                eol = crate::save::EolState::from_loaded(&content);
+                let stripped = content.strip_suffix('\n').unwrap_or(&content);
+                BufferEdit::replace_all(&mut buffer, stripped);
+                file_content = Some(content);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                is_new_file = true;
+            }
+            Err(e) => return Err(format!("E484: Can't open file {}: {e}", p.display())),
+        }
+    }
+    Ok(LoadedFile {
+        buffer,
+        is_new_file,
+        disk,
+        eol,
+        content: file_content,
+    })
 }
 
 impl App {
