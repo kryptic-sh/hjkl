@@ -57,6 +57,7 @@ mod focus;
 mod format;
 mod fs_watch;
 pub mod git_hunks;
+mod git_refresh;
 pub mod hop;
 mod indent_flash;
 mod key_route;
