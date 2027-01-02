@@ -1,5 +1,6 @@
 //! The write and quit commands.
 
+use std::path::Path;
 use std::path::PathBuf;
 
 use super::super::App;
@@ -134,20 +135,10 @@ impl App {
         // edits); settle at the end of the ex command fans those
         // changes into the syntax tree before the next render.
 
-        let Some(Written {
-            line_count,
-            byte_count,
-            trailing_nl: needs_trailing_nl,
-        }) = self.write_to_disk(idx, &target)
-        else {
+        let Some(written) = self.write_to_disk(idx, &target) else {
             return false;
         };
-        self.bus.info(format!(
-            "\"{}\" {}L, {}B written",
-            p.display(),
-            line_count,
-            byte_count,
-        ));
+        self.report_written(p, &written);
         // Record disk metadata so checktime knows the new baseline.
         self.slots[idx].disk = DiskBaseline::record(p, dest);
         self.slots[idx].disk_state = DiskState::Synced;
@@ -159,7 +150,7 @@ impl App {
             .unwrap()
             .set_filename(Some(p.to_string_lossy().into_owned()));
         self.slots[idx].is_new_file = false;
-        self.slots[idx].eol.newline_on_disk = needs_trailing_nl;
+        self.slots[idx].eol.newline_on_disk = written.trailing_nl;
         self.slots[idx].snapshot_saved();
         // Persist the last-moved cursor for cross-session
         // restore. Best-effort, keyed on the path
@@ -368,6 +359,21 @@ impl App {
                 None
             }
         }
+    }
+
+    /// Say that `p` was written, and how much.
+    fn report_written(&mut self, p: &Path, written: &Written) {
+        let Written {
+            line_count,
+            byte_count,
+            ..
+        } = written;
+        self.bus.info(format!(
+            "\"{}\" {}L, {}B written",
+            p.display(),
+            line_count,
+            byte_count,
+        ));
     }
 
     /// `:wa[!]` — write every changed buffer; `force` writes past the guards of
