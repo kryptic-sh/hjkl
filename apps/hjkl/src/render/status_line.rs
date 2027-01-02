@@ -93,14 +93,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     // Reserve space for all right-side blocks + filename padding + suffix
     // to determine how many chars the filename itself can occupy.
     // We use char counts to stay consistent with Bar::layout.
-    let (row, col) = app.active_editor().cursor();
-    let line_count = app.active_editor().buffer().line_count() as usize;
-
-    let pos_content = format!(" {}:{} ", row + 1, col + 1);
-    let pct_content = {
-        let pct = ((row + 1) * 100).checked_div(line_count).unwrap_or(0);
-        format!(" {pct}% ")
-    };
+    let position = position_text(app);
 
     // Build loading label (used both for reservation + actual segment).
     let loading_label: String = if !app.lsp_pending.is_empty() {
@@ -211,7 +204,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
             (None, None) => 0,
         }
     };
-    let right_chars = pos_content.chars().count() + pct_content.chars().count();
+    let right_chars = position.pos_content.chars().count() + position.pct_content.chars().count();
     let loading_chars = if loading_label.is_empty() {
         0
     } else {
@@ -270,13 +263,13 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
 
     // ── Right side ───────────────────────────────────────────────────────────
     bar.right.push(SlSegment::Text {
-        content: pos_content.into(),
+        content: position.pos_content.into(),
         style: SlStyle::default_style()
             .bg(ratatui_rgb_to_sl(ui.surface_bg))
             .fg(ratatui_rgb_to_sl(ui.text)),
     });
     bar.right.push(SlSegment::Text {
-        content: pct_content.into(),
+        content: position.pct_content.into(),
         style: SlStyle::default_style()
             .bg(ratatui_rgb_to_sl(ui.mode_normal_bg))
             .fg(ratatui_rgb_to_sl(ui.on_accent))
@@ -331,6 +324,29 @@ fn filename_and_suffix(app: &App) -> (Cow<'_, str>, String) {
     let suffix = format!("{ro_tag}{new_tag}{disk_tag}{untracked_tag}");
 
     (raw_filename, suffix)
+}
+
+/// The text of the two right-side blocks.
+struct PositionText {
+    pos_content: String,
+    pct_content: String,
+}
+
+/// Where the cursor is: line and column, and how far down the buffer that is.
+fn position_text(app: &App) -> PositionText {
+    let (row, col) = app.active_editor().cursor();
+    let line_count = app.active_editor().buffer().line_count() as usize;
+
+    let pos_content = format!(" {}:{} ", row + 1, col + 1);
+    let pct_content = {
+        let pct = ((row + 1) * 100).checked_div(line_count).unwrap_or(0);
+        format!(" {pct}% ")
+    };
+
+    PositionText {
+        pos_content,
+        pct_content,
+    }
 }
 
 /// Build a [`PromptTheme`] from the app's [`crate::theme::UiTheme`].
