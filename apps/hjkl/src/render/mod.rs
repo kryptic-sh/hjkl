@@ -242,36 +242,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
 
     status_line(frame, app, status_area);
 
-    // Picker overlay sits on top of the buffer pane. Renders last so
-    // its `Clear` widget masks the editor content beneath it.
-    if app.picker.is_some() {
-        picker_overlay(frame, app, buf_area);
-    }
-
-    // Completion popup: command-bar popup anchored above the status line;
-    // LSP/buffer popup anchored at the buffer cursor.
-    if app.completion.is_some() {
-        if app.command_field.is_some() {
-            command_completion_popup(frame, app, status_area, buf_area);
-        } else {
-            completion_popup(frame, app, buf_area);
-        }
-    }
-
-    // Which-key popup: shown after a prefix key idles past the configured delay.
-    if app.which_key_active {
-        which_key_popup(frame, app, buf_area);
-    }
-
     // Quickfix / location-list is now a real bottom-dock window/buffer
     // (#63 Phase B), carved and rendered via `render_window` above alongside
     // the left dock — no overlay draw needed here anymore.
 
-    // Info popup (`:reg`, `:marks`, `:jumps`, `:changes`) renders on top of
-    // the picker overlay so it always shows.
-    if app.info_popup.is_some() {
-        info_popup_overlay(frame, app, buf_area);
-    }
+    popup_overlays(frame, app, status_area, buf_area);
 
     // Context menu (right-click, Phase 2 Round A) — floats above everything.
     if let Some(ref menu) = app.context_menu {
@@ -308,4 +283,34 @@ fn draw(frame: &mut Frame, app: &mut App) {
         &holler_layout,
         std::time::SystemTime::now(),
     );
+}
+
+/// The popups placed over the buffer pane or the status line, in paint order.
+fn popup_overlays(frame: &mut Frame, app: &mut App, status_area: Rect, buf_area: Rect) {
+    // Picker overlay sits on top of the buffer pane. Renders last so
+    // its `Clear` widget masks the editor content beneath it.
+    if app.picker.is_some() {
+        picker_overlay(frame, app, buf_area);
+    }
+
+    // Completion popup: command-bar popup anchored above the status line;
+    // LSP/buffer popup anchored at the buffer cursor.
+    if app.completion.is_some() {
+        if app.command_field.is_some() {
+            command_completion_popup(frame, app, status_area, buf_area);
+        } else {
+            completion_popup(frame, app, buf_area);
+        }
+    }
+
+    // Which-key popup: shown after a prefix key idles past the configured delay.
+    if app.which_key_active {
+        which_key_popup(frame, app, buf_area);
+    }
+
+    // Info popup (`:reg`, `:marks`, `:jumps`, `:changes`) renders on top of
+    // the picker overlay so it always shows.
+    if app.info_popup.is_some() {
+        info_popup_overlay(frame, app, buf_area);
+    }
 }
