@@ -9,7 +9,7 @@
 //! [`completion_names`].
 //!
 //! The table owns the names the app used to match by hand in
-//! `ex_dispatch.rs` — including the ones the [`hjkl_ex`] registry also carries
+//! `ex_dispatch` — including the ones the [`hjkl_ex`] registry also carries
 //! for headless and embed use (`write`, `wall`, `qall`, `wqall`, `xall`, `x`,
 //! `set`) and the host commands that used to live in the separate host
 //! registry (`split`, `tabnext`, `colorscheme`, … in the `host` child module).

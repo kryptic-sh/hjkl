@@ -5,7 +5,7 @@
 From the 2026-08-28 reviews:
 
 - `apps/hjkl`: `embed.rs`, `headless.rs`, parts of `render.rs` and
-  `ex_dispatch.rs`.
+  `ex_dispatch/`.
 - `hjkl-vim`: the `tests/` directories; `visual_ops`, `insert_*`, `dot_repeat`,
   `pending`, `comment` only grepped.
 - `hjkl-engine`: `viewport_math`, `keymap_motion`, `discipline`, `registers`,
