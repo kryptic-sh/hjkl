@@ -19,10 +19,22 @@ use ttyr::event::{
     KeyModifiers,
 };
 
-use super::{
-    App,
-    ConfirmingSubstitute,
-};
+use super::App;
+
+/// State for an interactive `:s/pat/rep/c` confirm session.
+///
+/// The event loop routes `y`/`n`/`a`/`q`/`l`/`Esc` to
+/// [`App::handle_confirm_substitute_key`] while this is `Some`.
+pub struct ConfirmingSubstitute {
+    /// Buffer the matches were found in.
+    pub buffer_id: u64,
+    /// All candidate matches in document order.
+    pub matches: Vec<hjkl_engine::SubstituteMatch>,
+    /// Which matches the user has accepted so far. Parallel to `matches`.
+    pub accepted: Vec<bool>,
+    /// Index of the match currently being prompted.
+    pub idx: usize,
+}
 
 impl App {
     /// Route a keypress to the confirm-substitute prompt.

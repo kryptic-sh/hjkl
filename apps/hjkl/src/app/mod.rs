@@ -95,6 +95,7 @@ pub mod window;
 use crate::completion::Completion;
 use hjkl_info_popup::InfoPopup;
 
+pub use confirm_substitute::ConfirmingSubstitute;
 use diff_mode::DiffCacheEntry;
 pub use disk_change::PendingDiskChange;
 pub use origin::Origin;
@@ -800,21 +801,6 @@ pub struct App {
     /// per buffer and clones a String per unique word. `None` until the
     /// first harvest runs.
     buffer_words_cache: Option<lsp_glue::BufferWordsCache>,
-}
-
-/// State for an interactive `:s/pat/rep/c` confirm session.
-///
-/// The event loop routes `y`/`n`/`a`/`q`/`l`/`Esc` to
-/// [`App::handle_confirm_substitute_key`] while this is `Some`.
-pub struct ConfirmingSubstitute {
-    /// Buffer the matches were found in.
-    pub buffer_id: u64,
-    /// All candidate matches in document order.
-    pub matches: Vec<hjkl_engine::SubstituteMatch>,
-    /// Which matches the user has accepted so far. Parallel to `matches`.
-    pub accepted: Vec<bool>,
-    /// Index of the match currently being prompted.
-    pub idx: usize,
 }
 
 /// Memoised match set for [`crate::render::search_count`]. Stored in a
