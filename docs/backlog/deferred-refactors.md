@@ -18,6 +18,10 @@
 - Two files of `apps/hjkl/src/app` still hold a second topic after the moves:
   `buffer_ops.rs` saves cursors and undofiles (`persist_*`), and `window.rs`
   hands focus over to tmux and tmxr (`NavStep`, `nav_step`, `handoff_program`).
+- A new `AppAction` variant that nobody routes is dropped silently: `_` in
+  `dispatch_action_table` hands it to `dispatch_engine_action`, which ends in
+  `_ => {}`. Naming the engine's variants in the table would make it a compile
+  error (`dispatch_action_stays_small` limits that function's length).
 - Comments in `apps/hjkl/src/app` that say something untrue (found 2027-01-02):
   `handle_disk_change_key` claims to return `true` only once the prompt is
   dismissed, but an unknown key returns `true` too; the doc links to

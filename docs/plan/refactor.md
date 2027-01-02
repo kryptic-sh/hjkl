@@ -141,7 +141,7 @@ Every other file was skimmed, and there is nothing to split in it.
 ## Long functions
 
 The cuts, with their steps, are in each area file. The longest are `step_normal`
-(748), `dispatch_engine_action` (590) and `BufferView::render` (542).
+(748) and `BufferView::render` (542).
 
 Left whole: `register_builtins` and `build_app_keymap` are declarative tables,
 and `named_color` is a lookup table.
