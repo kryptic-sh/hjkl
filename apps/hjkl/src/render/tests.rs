@@ -1,6 +1,6 @@
 //! Tests of the renderer.
 
-use super::window_view::{
+use super::annotations::{
     build_diag_overlays,
     row_in_viewport,
 };

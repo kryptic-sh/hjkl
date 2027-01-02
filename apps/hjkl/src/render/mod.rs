@@ -4,6 +4,7 @@
 //! It splits the terminal area into a buffer pane + status line row and
 //! delegates to [`buffer_pane`] and [`status_line()`].
 
+mod annotations;
 mod gutter;
 mod picker;
 mod popups;
