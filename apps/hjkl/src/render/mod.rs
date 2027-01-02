@@ -13,6 +13,7 @@ mod popups;
 mod status_line;
 #[cfg(test)]
 mod tests;
+mod text_view;
 mod top_bar;
 mod window_view;
 

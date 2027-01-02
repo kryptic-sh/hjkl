@@ -1,5 +1,6 @@
 //! What a window's pane reads and updates before it is drawn.
 
+use super::gutter::GutterWidths;
 use crate::app::{
     App,
     window,
@@ -16,6 +17,7 @@ pub(super) struct Pane {
     pub(super) is_explorer: bool,
     /// Inside the explorer's side padding.
     pub(super) area: Rect,
+    pub(super) gutter: GutterWidths,
     /// The window's viewport, its top row animated during a smooth scroll.
     pub(super) viewport: Viewport,
 }
@@ -60,9 +62,9 @@ pub(super) fn pane_state(app: &App, win_id: window::WindowId, slot_idx: usize) -
     );
     // Scalar (Copy) settings copied out of THIS window's editor (or the slot
     // fallback) without cloning the whole `Settings` struct (#312). The owned
-    // `listchars: ListChars` field is borrowed later, in `render_window` — AFTER
-    // the mutable-viewport block — so its immutable `app` borrow doesn't
-    // collide with the `get_mut` there.
+    // `listchars: ListChars` field is borrowed later, in `draw_text` — AFTER
+    // `publish_viewport_size` — so its immutable `app` borrow doesn't collide
+    // with the `get_mut` there.
     let (
         nu,
         rnu,
@@ -148,7 +150,7 @@ pub(super) fn populate_search_rows(
     // `area.height` rows); the animated render top is derived the same way as
     // `vp_top` in `pane_viewport`, so the two agree. This `&mut` borrow MUST
     // finish before the long-lived immutable `settings()` / `buffer_spans()` /
-    // `search_state()` borrows `render_window` takes to build the view.
+    // `search_state()` borrows `draw_text` takes to build the view.
     let render_top = app
         .window_editors
         .get(&win_id)
@@ -165,7 +167,7 @@ pub(super) fn populate_search_rows(
 /// Re-parse `colorcolumn` when this window's string differs from the memo's.
 pub(super) fn refresh_colorcolumn_memo(app: &mut App, win_id: window::WindowId, slot_idx: usize) {
     // Refresh the `colorcolumn` memo while `app` is still mutable (the parsed
-    // columns are borrowed out of it by `render_window`, after the immutable
+    // columns are borrowed out of it by `draw_text`, after the immutable
     // `settings_ref` borrow starts). Steady state: one string compare.
     let cc_reparse = {
         let cc = app
@@ -221,13 +223,13 @@ pub(super) fn pane_viewport(
     viewport_owned.text_width = text_width;
 
     // Smooth-scroll (#195): interpolate the RENDER top so the text
-    // `BufferView` paints in `render_window` and the overlays that key off
+    // `BufferView` paints in `draw_text` and the overlays that key off
     // `vp_top` (signs, matchparen, hop, diff bands, the explorer devicon pass)
     // all agree on which doc rows are on screen during an active anim.
     //
     // Before this fix, `vp_top` was computed (as below) and used ONLY by
     // the overlays — `viewport_owned.top_row` (what `BufferView` actually
-    // draws from, `viewport_ref` in `render_window`) stayed at the FINAL
+    // draws from, `viewport_ref` in `draw_text`) stayed at the FINAL
     // target the whole time. So the feature was visually inert (text never moved
     // during the anim) AND the overlays were misaligned relative to that
     // static text by up to `|target - start|` rows while a scroll was

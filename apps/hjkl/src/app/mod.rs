@@ -384,7 +384,7 @@ pub struct App {
     pub theme: crate::theme::AppTheme,
     /// When `true`, the editor text-area + gutter are left unpainted so the
     /// terminal's own background shows through (`[theme] transparent = true`).
-    /// Threaded into `BufferView::background` by `render/window_view.rs`. Set from config in
+    /// Threaded into `BufferView::background` by `render/text_view.rs`. Set from config in
     /// [`Self::with_config`]; default `false`.
     pub theme_transparent: bool,
     /// Per-language `Highlighter` cache used by the picker preview pane

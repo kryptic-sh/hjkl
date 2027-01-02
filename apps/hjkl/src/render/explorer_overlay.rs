@@ -44,7 +44,7 @@ pub(super) fn explorer_render_data(
     // the rope→String copy hits the buffer's own per-`dirty_gen` cache.
     // Bound HERE — the cache lookup needs `&mut app`, so it must run before the
     // long-lived immutable `settings()` / `buffer_spans()` borrows
-    // `render_window` takes. The returned handle is `Arc`-based and holds no
+    // `draw_text` takes. The returned handle is `Arc`-based and holds no
     // borrow of `app`.
     if is_explorer_slot && !app.debug_mode {
         let (buffer_id, dirty_gen, text) = {
