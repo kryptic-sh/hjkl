@@ -2,6 +2,7 @@
 
 use super::{
     App,
+    BufferSlot,
     MouseFlags,
     Origin,
     SearchDir,
@@ -117,6 +118,34 @@ fn load_syntax_stack() -> Result<SyntaxStack> {
     })
 }
 
+/// Load slot 0 from `filename`, or an empty one without it.
+fn load_first_slot(
+    syntax: &mut SyntaxLayer,
+    buffer_id: BufferId,
+    filename: Option<PathBuf>,
+    swap_root: &hjkl_app::swap::SwapRoot,
+    session: AppSession,
+) -> Result<BufferSlot> {
+    // App::new uses bundled config defaults; `build_app` in main.rs wires
+    // the XDG-merged value via `with_config` after construction. For build_slot's
+    // initial Options seed, the bundled defaults are correct because
+    // tests never customize config and `build_app` re-applies overrides
+    // via `apply_options` after `with_config`.
+    let bootstrap_config = hjkl_app::config::Config::default();
+    // No editor exists yet, so there is no live value to carry — the
+    // config's own is the right seed for the first slot.
+    build_slot(
+        syntax,
+        buffer_id,
+        filename,
+        &bootstrap_config,
+        None,
+        swap_root,
+        session,
+    )
+    .map_err(|s| anyhow::anyhow!(s))
+}
+
 impl App {
     /// Build a fresh [`App`], optionally loading `filename` from disk.
     ///
@@ -186,29 +215,12 @@ impl App {
             mut syntax,
         } = load_syntax_stack()?;
         let buffer_id: BufferId = 1;
-        // App::new uses bundled config defaults; `build_app` in main.rs wires
-        // the XDG-merged value via `with_config` after construction. For build_slot's
-        // initial Options seed, the bundled defaults are correct because
-        // tests never customize config and `build_app` re-applies overrides
-        // via `apply_options` after `with_config`.
-        let bootstrap_config = hjkl_app::config::Config::default();
         let no_file = filename.is_none();
         // The app's default swap root: XDG, resolved per use. Tests replace
         // `app.swap_root` with an explicit root after construction; the first
         // slot's swap path (computed here) uses this same default.
         let swap_root = hjkl_app::swap::SwapRoot::Xdg;
-        // No editor exists yet, so there is no live value to carry — the
-        // config's own is the right seed for the first slot.
-        let mut slot = build_slot(
-            &mut syntax,
-            buffer_id,
-            filename,
-            &bootstrap_config,
-            None,
-            &swap_root,
-            session,
-        )
-        .map_err(|s| anyhow::anyhow!(s))?;
+        let mut slot = load_first_slot(&mut syntax, buffer_id, filename, &swap_root, session)?;
 
         // App-wide shared banks — one `Arc` for the whole session, wired
         // into every window editor identically by `reconcile_window_editors`
