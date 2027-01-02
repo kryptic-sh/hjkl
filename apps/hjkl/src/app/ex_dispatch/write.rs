@@ -80,6 +80,16 @@ fn strip_trailing_ws_preserving_breaks(s: &str) -> String {
     out
 }
 
+/// Where a write goes.
+struct SaveTarget {
+    /// The buffer's name once written, as the command or the slot spells it.
+    name: PathBuf,
+    /// The path the disk is reached through.
+    dest: PathBuf,
+    /// The command spelled the path.
+    typed: bool,
+}
+
 impl App {
     /// Write buffer content to `path` (or `self.active().filename` if `path` is `None`).
     /// `force` corresponds to `:w!` — overrides the guards of
@@ -105,209 +115,218 @@ impl App {
         // `self.slots[idx].settings()` is the single source of truth for
         // buffer-local options.
         let readonly = self.slots[idx].is_readonly();
-        let typed = path.is_some();
-        let target = path.or_else(|| self.slots[idx].filename.clone());
-        match target {
-            None => {
-                self.bus.error("E32: No file name");
-                false
+        let Some(SaveTarget {
+            name: p,
+            dest,
+            typed,
+        }) = self.save_target(idx, path)
+        else {
+            return false;
+        };
+        // Only now is `dest` a path the policy lets us look at.
+        let own = self.slots[idx].filename.as_deref();
+        let writing_own = !typed || own.is_some_and(|own| p == own || is_same_file(&dest, own));
+        if !force {
+            if writing_own && readonly {
+                self.bus.error(format!(
+                    "E45: \"{}\": 'readonly' option is set (add ! to override)",
+                    p.display()
+                ));
+                return false;
             }
-            Some(p) => {
-                // `p` stays the buffer's name; the disk is reached through
-                // `dest`. Decided first so a refused write has no effect.
-                let dest = match confine_save_path(&p, typed) {
-                    Ok(dest) => dest,
-                    Err(e) => {
-                        self.bus.error(format!("E: {}: {e}", p.display()));
-                        return false;
-                    }
-                };
-                // Only now is `dest` a path the policy lets us look at.
-                let own = self.slots[idx].filename.as_deref();
-                let writing_own =
-                    !typed || own.is_some_and(|own| p == own || is_same_file(&dest, own));
-                if !force {
-                    if writing_own && readonly {
-                        self.bus.error(format!(
-                            "E45: \"{}\": 'readonly' option is set (add ! to override)",
-                            p.display()
-                        ));
-                        return false;
-                    }
-                    // Asks the disk itself: the watcher and `:checktime` may not
-                    // have noticed a change. A deleted file is written anew, and
-                    // the write itself reports a directory in the way. A device
-                    // or a fifo exists too, and needs `!` as in vim.
-                    let why = if writing_own {
-                        match self.slots[idx].on_disk(&dest) {
-                            Ok(OnDisk::Changed(_)) => Some("file has changed on disk"),
-                            Ok(OnDisk::Appeared(_)) => Some("file exists"),
-                            Ok(OnDisk::Unchanged | OnDisk::Deleted) | Err(_) => None,
-                        }
-                    } else {
-                        dest.exists().then_some("file exists")
-                    };
-                    if let Some(why) = why
-                        && !dest.is_dir()
-                    {
-                        self.bus.error(format!(
-                            "E13: \"{}\": {why} (add ! to override)",
-                            p.display()
-                        ));
-                        return false;
-                    }
+            // Asks the disk itself: the watcher and `:checktime` may not
+            // have noticed a change. A deleted file is written anew, and
+            // the write itself reports a directory in the way. A device
+            // or a fifo exists too, and needs `!` as in vim.
+            let why = if writing_own {
+                match self.slots[idx].on_disk(&dest) {
+                    Ok(OnDisk::Changed(_)) => Some("file has changed on disk"),
+                    Ok(OnDisk::Appeared(_)) => Some("file exists"),
+                    Ok(OnDisk::Unchanged | OnDisk::Deleted) | Err(_) => None,
                 }
-                // ── Pre-save hooks ──────────────────────────────────────────
-                //
-                // trim_trailing_whitespace runs first so that if format_on_save
-                // is also on, the formatter sees already-trimmed input (formatters
-                // like rustfmt/prettier normalise trailing whitespace themselves,
-                // but trimming first keeps the two hooks independent and correct
-                // on their own).
-                //
-                // Note: `:w!` is not distinguished from `:w` at the ExEffect
-                // level in v1 — both hooks always fire when their option is true.
-                {
-                    let s = self.slots[idx].settings().clone();
-                    // Both hooks rewrite the buffer, so a buffer that cannot be
-                    // edited (`nomodifiable` or the blame view) skips them and
-                    // saves its text as it is.
-                    let editable = self.slot_unmodifiable_reason(idx).is_none();
-                    if editable
-                        && s.trim_trailing_whitespace
-                        && let Some(new_content) = trimmed_trailing_whitespace(&self.slots[idx])
-                    {
-                        self.set_content_undoable_for_slot(idx, &new_content);
-                    }
-                    // A formatter is a process, and can run code from the
-                    // project's config.
-                    if editable
-                        && s.format_on_save
-                        && !hjkl_engine::policy::shell_disabled()
-                        && let Some(formatter) = hjkl_mangler::formatter_for_path(&p)
-                    {
-                        if !hjkl_mangler::is_tool_installed(formatter.tool_name()) {
-                            self.bus.warn(format!(
-                                "format-on-save: {} not installed, skipping",
-                                formatter.tool_name()
-                            ));
-                        } else {
-                            let content = self.slots[idx].buffer().content_joined();
-                            // `Path::parent()` of a bare relative filename is
-                            // `Some("")`, not `None`; an empty working dir makes
-                            // the formatter spawn fail with NotFound (misread as
-                            // "not installed"). Normalise empty → `.`.
-                            let project_root = match dest.parent() {
-                                Some(par) if !par.as_os_str().is_empty() => par,
-                                _ => std::path::Path::new("."),
-                            };
-                            match formatter.format(&content, project_root, None) {
-                                Ok(formatted) => {
-                                    // Strip the single trailing newline that
-                                    // formatters (prettier, etc.) append — the
-                                    // buffer line model excludes the file-final
-                                    // EOL (matching file load), and save re-adds
-                                    // it. Without this the buffer gains a phantom
-                                    // empty last line after format-on-save.
-                                    let formatted =
-                                        formatted.strip_suffix('\n').unwrap_or(&formatted);
-                                    self.set_content_undoable_for_slot(idx, formatted);
-                                }
-                                Err(e) => {
-                                    self.bus.error(format!(
-                                        "format-on-save error: {}: {e}",
-                                        p.display()
-                                    ));
-                                    return false;
-                                }
-                            }
-                        }
-                        // No formatter registered for this extension → silent
-                        // fall-through (save proceeds unformatted).
-                    }
-                }
-                // ── End pre-save hooks ──────────────────────────────────────
-
-                // The format-on-save / trim hooks may have rewritten the buffer
-                // (via `set_content_undoable` → whole-buffer reset, or content
-                // edits); settle at the end of the ex command fans those
-                // changes into the syntax tree before the next render.
-
-                // Reuse the per-dirty_gen Arc<String> from content_joined() so
-                // saves share the same allocation that LSP / git / syntax paths
-                // already paid for. Was View::lines().join() which re-cloned
-                // every line (162k allocs on a 162k-row buffer).
-                // Write in two pieces so the trailing newline doesn't force a
-                // full-buffer clone just to push a byte.
-                use hjkl_engine::Query;
-                let joined = self.slots[idx].buffer().content_joined();
-                let body: &[u8] = joined.as_bytes();
-                // vim `'endofline'`/`'fixendofline'` — see
-                // `save::EolState::trailing_newline` for the full rule (and
-                // the one documented divergence from nvim).
-                let fixendofline = self.slot_fixendofline(idx);
-                let needs_trailing_nl = self.slots[idx].eol.trailing_newline(&joined, fixendofline);
-                let line_count = self.slots[idx].buffer().line_count() as usize;
-                let byte_count = body.len() + usize::from(needs_trailing_nl);
-                // Create parent dir(s) if missing so writing into a fresh
-                // path like ~/.config/hjkl/config.toml works first try.
-                if let Some(parent) = dest.parent()
-                    && !parent.as_os_str().is_empty()
-                    && !parent.exists()
-                    && let Err(e) = std::fs::create_dir_all(parent)
-                {
-                    self.bus.error(format!("E: {}: {e}", parent.display()));
-                    return false;
-                }
-                let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-                let write_result = save_file_durable(&dest, body, needs_trailing_nl, &cwd);
-                match write_result {
-                    Ok(()) => {
-                        self.bus.info(format!(
-                            "\"{}\" {}L, {}B written",
-                            p.display(),
-                            line_count,
-                            byte_count,
-                        ));
-                        // Record disk metadata so checktime knows the new baseline.
-                        self.slots[idx].disk = DiskBaseline::record(&p, &dest);
-                        self.slots[idx].disk_state = DiskState::Synced;
-                        self.slots[idx].filename = Some(p.clone());
-                        self.slots[idx].git_repo_present = None; // re-probe for new path
-                        // Keep `"%` in sync when the buffer gets a (new) filename.
-                        self.registers
-                            .lock()
-                            .unwrap()
-                            .set_filename(Some(p.to_string_lossy().into_owned()));
-                        self.slots[idx].is_new_file = false;
-                        self.slots[idx].eol.newline_on_disk = needs_trailing_nl;
-                        self.slots[idx].snapshot_saved();
-                        // Persist the last-moved cursor for cross-session
-                        // restore. Best-effort, keyed on the path
-                        // just written (slot.filename updated above).
-                        self.persist_slot_cursor(idx);
-                        // Persist the undo tree for cross-session undo/redo
-                        // Best-effort; the buffer IS the tree's
-                        // current node at save time, so the persisted `current`
-                        // matches the file just written.
-                        self.persist_slot_undofile(idx);
-                        // Update swap ownership for the saved file.
-                        self.swap_on_save(idx, &p);
-                        if idx == self.focused_slot_idx() {
-                            self.refresh_git_signs_force();
-                        }
-                        // Tell the language server the file was saved so its
-                        // on-save flycheck (e.g. rust-analyzer clippy) re-runs.
-                        self.lsp_notify_save_slot(idx);
-                        true
-                    }
-                    Err(e) => {
-                        self.bus.error(format!("E: {}: {e}", p.display()));
-                        false
-                    }
-                }
+            } else {
+                dest.exists().then_some("file exists")
+            };
+            if let Some(why) = why
+                && !dest.is_dir()
+            {
+                self.bus.error(format!(
+                    "E13: \"{}\": {why} (add ! to override)",
+                    p.display()
+                ));
+                return false;
             }
         }
+        // ── Pre-save hooks ──────────────────────────────────────────
+        //
+        // trim_trailing_whitespace runs first so that if format_on_save
+        // is also on, the formatter sees already-trimmed input (formatters
+        // like rustfmt/prettier normalise trailing whitespace themselves,
+        // but trimming first keeps the two hooks independent and correct
+        // on their own).
+        //
+        // Note: `:w!` is not distinguished from `:w` at the ExEffect
+        // level in v1 — both hooks always fire when their option is true.
+        {
+            let s = self.slots[idx].settings().clone();
+            // Both hooks rewrite the buffer, so a buffer that cannot be
+            // edited (`nomodifiable` or the blame view) skips them and
+            // saves its text as it is.
+            let editable = self.slot_unmodifiable_reason(idx).is_none();
+            if editable
+                && s.trim_trailing_whitespace
+                && let Some(new_content) = trimmed_trailing_whitespace(&self.slots[idx])
+            {
+                self.set_content_undoable_for_slot(idx, &new_content);
+            }
+            // A formatter is a process, and can run code from the
+            // project's config.
+            if editable
+                && s.format_on_save
+                && !hjkl_engine::policy::shell_disabled()
+                && let Some(formatter) = hjkl_mangler::formatter_for_path(&p)
+            {
+                if !hjkl_mangler::is_tool_installed(formatter.tool_name()) {
+                    self.bus.warn(format!(
+                        "format-on-save: {} not installed, skipping",
+                        formatter.tool_name()
+                    ));
+                } else {
+                    let content = self.slots[idx].buffer().content_joined();
+                    // `Path::parent()` of a bare relative filename is
+                    // `Some("")`, not `None`; an empty working dir makes
+                    // the formatter spawn fail with NotFound (misread as
+                    // "not installed"). Normalise empty → `.`.
+                    let project_root = match dest.parent() {
+                        Some(par) if !par.as_os_str().is_empty() => par,
+                        _ => std::path::Path::new("."),
+                    };
+                    match formatter.format(&content, project_root, None) {
+                        Ok(formatted) => {
+                            // Strip the single trailing newline that
+                            // formatters (prettier, etc.) append — the
+                            // buffer line model excludes the file-final
+                            // EOL (matching file load), and save re-adds
+                            // it. Without this the buffer gains a phantom
+                            // empty last line after format-on-save.
+                            let formatted = formatted.strip_suffix('\n').unwrap_or(&formatted);
+                            self.set_content_undoable_for_slot(idx, formatted);
+                        }
+                        Err(e) => {
+                            self.bus
+                                .error(format!("format-on-save error: {}: {e}", p.display()));
+                            return false;
+                        }
+                    }
+                }
+                // No formatter registered for this extension → silent
+                // fall-through (save proceeds unformatted).
+            }
+        }
+        // ── End pre-save hooks ──────────────────────────────────────
+
+        // The format-on-save / trim hooks may have rewritten the buffer
+        // (via `set_content_undoable` → whole-buffer reset, or content
+        // edits); settle at the end of the ex command fans those
+        // changes into the syntax tree before the next render.
+
+        // Reuse the per-dirty_gen Arc<String> from content_joined() so
+        // saves share the same allocation that LSP / git / syntax paths
+        // already paid for. Was View::lines().join() which re-cloned
+        // every line (162k allocs on a 162k-row buffer).
+        // Write in two pieces so the trailing newline doesn't force a
+        // full-buffer clone just to push a byte.
+        use hjkl_engine::Query;
+        let joined = self.slots[idx].buffer().content_joined();
+        let body: &[u8] = joined.as_bytes();
+        // vim `'endofline'`/`'fixendofline'` — see
+        // `save::EolState::trailing_newline` for the full rule (and
+        // the one documented divergence from nvim).
+        let fixendofline = self.slot_fixendofline(idx);
+        let needs_trailing_nl = self.slots[idx].eol.trailing_newline(&joined, fixendofline);
+        let line_count = self.slots[idx].buffer().line_count() as usize;
+        let byte_count = body.len() + usize::from(needs_trailing_nl);
+        // Create parent dir(s) if missing so writing into a fresh
+        // path like ~/.config/hjkl/config.toml works first try.
+        if let Some(parent) = dest.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+            && let Err(e) = std::fs::create_dir_all(parent)
+        {
+            self.bus.error(format!("E: {}: {e}", parent.display()));
+            return false;
+        }
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let write_result = save_file_durable(&dest, body, needs_trailing_nl, &cwd);
+        match write_result {
+            Ok(()) => {
+                self.bus.info(format!(
+                    "\"{}\" {}L, {}B written",
+                    p.display(),
+                    line_count,
+                    byte_count,
+                ));
+                // Record disk metadata so checktime knows the new baseline.
+                self.slots[idx].disk = DiskBaseline::record(&p, &dest);
+                self.slots[idx].disk_state = DiskState::Synced;
+                self.slots[idx].filename = Some(p.clone());
+                self.slots[idx].git_repo_present = None; // re-probe for new path
+                // Keep `"%` in sync when the buffer gets a (new) filename.
+                self.registers
+                    .lock()
+                    .unwrap()
+                    .set_filename(Some(p.to_string_lossy().into_owned()));
+                self.slots[idx].is_new_file = false;
+                self.slots[idx].eol.newline_on_disk = needs_trailing_nl;
+                self.slots[idx].snapshot_saved();
+                // Persist the last-moved cursor for cross-session
+                // restore. Best-effort, keyed on the path
+                // just written (slot.filename updated above).
+                self.persist_slot_cursor(idx);
+                // Persist the undo tree for cross-session undo/redo
+                // Best-effort; the buffer IS the tree's
+                // current node at save time, so the persisted `current`
+                // matches the file just written.
+                self.persist_slot_undofile(idx);
+                // Update swap ownership for the saved file.
+                self.swap_on_save(idx, &p);
+                if idx == self.focused_slot_idx() {
+                    self.refresh_git_signs_force();
+                }
+                // Tell the language server the file was saved so its
+                // on-save flycheck (e.g. rust-analyzer clippy) re-runs.
+                self.lsp_notify_save_slot(idx);
+                true
+            }
+            Err(e) => {
+                self.bus.error(format!("E: {}: {e}", p.display()));
+                false
+            }
+        }
+    }
+
+    /// Name the file a write of slot `idx` goes to, or report why there is
+    /// none.
+    fn save_target(&mut self, idx: usize, path: Option<PathBuf>) -> Option<SaveTarget> {
+        let typed = path.is_some();
+        let Some(p) = path.or_else(|| self.slots[idx].filename.clone()) else {
+            self.bus.error("E32: No file name");
+            return None;
+        };
+        // `p` stays the buffer's name; the disk is reached through
+        // `dest`. Decided first so a refused write has no effect.
+        let dest = match confine_save_path(&p, typed) {
+            Ok(dest) => dest,
+            Err(e) => {
+                self.bus.error(format!("E: {}: {e}", p.display()));
+                return None;
+            }
+        };
+        Some(SaveTarget {
+            name: p,
+            dest,
+            typed,
+        })
     }
 
     /// `:wa[!]` — write every changed buffer; `force` writes past the guards of
