@@ -73,38 +73,13 @@ pub fn build_slot(
         content: file_content,
     } = read_file(path.as_deref(), session)?;
 
-    // Seed Options from the user's `[options]` table — every global `:set`
-    // option, not just the indent ones. `.editorconfig` (below) and then the
-    // file's own modeline are layered on top, so a project's settings still
-    // win for the files they cover.
-    let mut ec_opts = Options::default();
-    config.options.apply_to_options(&mut ec_opts);
-    // A live `:set [no]modeline` / `:set modelines=N` wins over the config
-    // value for every file opened after it — vim's global-option semantics,
-    // reconstructed over per-slot settings.
-    if let Some((modeline, modelines)) = live_modeline {
-        ec_opts.modeline = modeline;
-        ec_opts.modelines = modelines;
-    }
-    if let Some(ref p) = path {
-        hjkl_app::editorconfig::overlay_for_path(&mut ec_opts, p);
-    }
-    // Modeline overlay — applied after editorconfig so per-file modelines win.
-    // Only runs when `modeline` is enabled (default true).
-    if ec_opts.modeline
-        && let Some(ref content) = file_content
-    {
-        let scan_depth = ec_opts.modelines as usize;
-        hjkl_app::modeline::overlay_modeline_for_content(&mut ec_opts, content, scan_depth);
-    }
-    let mut settings = hjkl_engine::Settings::default();
-    settings.apply_options(&ec_opts);
-    // The `:set` options with no `Options` counterpart (makeprg, autopair,
-    // diagnostics_inline, …) go straight onto Settings, after `apply_options`
-    // so it can't overwrite them from the snapshot. Neither editorconfig nor a
-    // modeline can express any of them, so applying them here costs no
-    // precedence.
-    config.options.apply_to_settings(&mut settings);
+    let ec_opts = layered_options(
+        path.as_deref(),
+        file_content.as_deref(),
+        config,
+        live_modeline,
+    );
+    let mut settings = slot_settings(&ec_opts, config);
     // Non-blocking: returns immediately; Loading case is handled by
     // poll_grammar_loads each tick. Detection runs through the filetype seam
     // (`hjkl_lang::detect`): known basename → extension → modeline `ft=` →
@@ -292,6 +267,53 @@ fn read_file(path: Option<&Path>, session: AppSession) -> Result<LoadedFile, Str
         eol,
         content: file_content,
     })
+}
+
+/// The slot's options: the config, the live modeline pair, `.editorconfig`,
+/// then the file's modeline, each over the ones before.
+fn layered_options(
+    path: Option<&Path>,
+    content: Option<&str>,
+    config: &hjkl_app::config::Config,
+    live_modeline: Option<(bool, u32)>,
+) -> Options {
+    // Seed Options from the user's `[options]` table — every global `:set`
+    // option, not just the indent ones. `.editorconfig` (below) and then the
+    // file's own modeline are layered on top, so a project's settings still
+    // win for the files they cover.
+    let mut ec_opts = Options::default();
+    config.options.apply_to_options(&mut ec_opts);
+    // A live `:set [no]modeline` / `:set modelines=N` wins over the config
+    // value for every file opened after it — vim's global-option semantics,
+    // reconstructed over per-slot settings.
+    if let Some((modeline, modelines)) = live_modeline {
+        ec_opts.modeline = modeline;
+        ec_opts.modelines = modelines;
+    }
+    if let Some(p) = path {
+        hjkl_app::editorconfig::overlay_for_path(&mut ec_opts, p);
+    }
+    // Modeline overlay — applied after editorconfig so per-file modelines win.
+    // Only runs when `modeline` is enabled (default true).
+    if ec_opts.modeline
+        && let Some(content) = content
+    {
+        let scan_depth = ec_opts.modelines as usize;
+        hjkl_app::modeline::overlay_modeline_for_content(&mut ec_opts, content, scan_depth);
+    }
+    ec_opts
+}
+
+fn slot_settings(ec_opts: &Options, config: &hjkl_app::config::Config) -> hjkl_engine::Settings {
+    let mut settings = hjkl_engine::Settings::default();
+    settings.apply_options(ec_opts);
+    // The `:set` options with no `Options` counterpart (makeprg, autopair,
+    // diagnostics_inline, …) go straight onto Settings, after `apply_options`
+    // so it can't overwrite them from the snapshot. Neither editorconfig nor a
+    // modeline can express any of them, so applying them here costs no
+    // precedence.
+    config.options.apply_to_settings(&mut settings);
+    settings
 }
 
 impl App {
