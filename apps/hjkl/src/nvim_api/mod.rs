@@ -26,6 +26,8 @@
 //! The arms of the dispatch `match`. `docs/embed-rpc.md` has the conventions
 //! and where they differ from nvim.
 
+mod wire;
+
 use std::io::{
     Read,
     Write,
@@ -51,26 +53,21 @@ use crate::non_tty::{
     teardown,
 };
 
-// ── ext-type tags (nvim wire protocol) ────────────────────────────────────────
-const BUFFER_EXT: i8 = 0;
-const WINDOW_EXT: i8 = 1;
-const TABPAGE_EXT: i8 = 2;
+use wire::{
+    BUFFER_EXT,
+    TABPAGE_EXT,
+    WINDOW_EXT,
+    buf_handle,
+    err,
+    ok,
+    tab_handle,
+    validation_err,
+    win_handle,
+};
 
 /// Maximum bytes the msgpack-RPC reader will accept in a single message.
 /// Matching the JSON-RPC line cap, oversized messages close the RPC session.
 const MAX_MSG_SIZE: u64 = 64 * 1024 * 1024; // 64 MiB
-
-/// Encode a u64 id as the minimal msgpack bytes for the ext payload.
-/// nvim uses a fixint 1 (0x01) as the buffer/window id in practice.
-fn encode_id(id: u64) -> Vec<u8> {
-    let mut buf = Vec::new();
-    rmpv::encode::write_value(&mut buf, &Value::from(id)).expect("encode ext id");
-    buf
-}
-
-fn buf_handle(id: u64) -> Value {
-    Value::Ext(BUFFER_EXT, encode_id(id))
-}
 
 /// Decode a `Value::Ext(BUFFER_EXT, bytes)` back to a buffer id.
 /// If the param is missing, Nil, or decodes to 0, returns `None` (caller
@@ -99,10 +96,6 @@ fn param_buf(params: &[Value], idx: usize) -> std::result::Result<Option<u64>, S
     }
 }
 
-fn win_handle(id: u64) -> Value {
-    Value::Ext(WINDOW_EXT, encode_id(id))
-}
-
 /// Decode a `Value::Ext(WINDOW_EXT, bytes)` back to a window id.
 /// Missing or Nil => returns `None` (caller substitutes the current window).
 /// Unlike buffers, window id=0 is a valid real window (first window), so we
@@ -127,10 +120,6 @@ fn param_win(params: &[Value], idx: usize) -> std::result::Result<Option<u64>, S
     }
 }
 
-fn tab_handle(id: u64) -> Value {
-    Value::Ext(TABPAGE_EXT, encode_id(id))
-}
-
 /// Decode a `Value::Ext(TABPAGE_EXT, bytes)` back to a tabpage index.
 /// Missing or Nil => returns `None` (caller substitutes `app.active_tab`).
 fn param_tabpage(params: &[Value], idx: usize) -> std::result::Result<Option<u64>, String> {
@@ -148,36 +137,6 @@ fn param_tabpage(params: &[Value], idx: usize) -> std::result::Result<Option<u64
             "params[{idx}] must be tabpage handle, got {other:?}"
         )),
     }
-}
-
-// ── I/O helpers ───────────────────────────────────────────────────────────────
-
-fn write_response(stdout: &mut impl Write, msgid: u32, error: Value, result: Value) -> Result<()> {
-    let msg = Value::Array(vec![
-        Value::from(1u64), // response type
-        Value::from(msgid as u64),
-        error,
-        result,
-    ]);
-    rmpv::encode::write_value(stdout, &msg)?;
-    stdout.flush()?;
-    Ok(())
-}
-
-fn ok(stdout: &mut impl Write, msgid: u32, result: Value) -> Result<()> {
-    write_response(stdout, msgid, Value::Nil, result)
-}
-
-fn err(stdout: &mut impl Write, msgid: u32, msg: &str) -> Result<()> {
-    write_response(
-        stdout,
-        msgid,
-        Value::Array(vec![
-            Value::from(0i64), // nvim error type: generic
-            Value::from(msg),
-        ]),
-        Value::Nil,
-    )
 }
 
 // ── App construction ──────────────────────────────────────────────────────────
@@ -278,15 +237,6 @@ fn mode_code(editor: &hjkl_engine::Editor<View, TuiHost>) -> &'static str {
         VimMode::VisualLine => "V",
         VimMode::VisualBlock => "\x16",
     }
-}
-
-fn validation_err(stdout: &mut impl Write, msgid: u32, msg: &str) -> Result<()> {
-    write_response(
-        stdout,
-        msgid,
-        Value::Array(vec![Value::from(1i64), Value::from(msg)]),
-        Value::Nil,
-    )
 }
 
 // ── buffer coordinate helpers ─────────────────────────────────────────────────
