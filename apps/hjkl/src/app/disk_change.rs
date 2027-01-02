@@ -1,6 +1,8 @@
 //! External changes to open files: the keep/reload/diff prompt, reload and
 //! checktime.
 
+use std::path::Path;
+
 use hjkl_engine::Query;
 
 use super::App;
@@ -259,38 +261,8 @@ impl App {
                     }
                     false
                 } else {
-                    // Clean buffer — reload automatically. In RPC mode the read
-                    // is capped: the slot's path can point at a file whose size
-                    // an untrusted client controls.
-                    let read = if hjkl_engine::policy::fs_restricted() {
-                        hjkl_fs::read_to_string_capped(&path, hjkl_engine::policy::rpc_read_cap())
-                    } else {
-                        hjkl_fs::read_to_string_unbounded(&path)
-                    };
-                    let Ok(content) = read else {
-                        return false;
-                    };
-                    // An autoread is a load — re-derive `'endofline'` too.
-                    self.slots[idx].eol = crate::save::EolState::from_loaded(&content);
-                    let trimmed = content.strip_suffix('\n').unwrap_or(&content);
-                    self.replace_slot_content(idx, trimmed);
-                    self.slots[idx].is_new_file = false;
-                    // Update disk metadata baseline.
-                    self.slots[idx].disk = Some(seen);
-                    self.slots[idx].disk_state = DiskState::Synced;
-                    self.slots[idx].snapshot_saved();
-                    // Non-blocking: Loading case activates via poll_grammar_loads
-                    // each tick. Re-detect through the filetype seam (a reload
-                    // is a load), so a shebang / modeline `ft=` gained on disk
-                    // is picked up here. `set_content` above left
-                    // `pending_content_reset` + a bumped `dirty_gen`; the
-                    // caller settles (`checktime_all` / `apply_fs_events`).
-                    self.redetect_language_for_slot(idx, &content);
-                    if idx == self.focused_slot_idx() {
-                        self.refresh_git_signs_force();
-                    }
-                    messages.push(format!("\"{}\" reloaded from disk", path.display()));
-                    true
+                    // Clean buffer — reload automatically.
+                    self.autoreload_slot(idx, &path, seen, messages)
                 }
             }
         }
@@ -331,5 +303,48 @@ impl App {
                 e.jump_cursor(c.row.min(new_line_count.saturating_sub(1)), c.col);
             }
         }
+    }
+
+    /// Reload the clean slot `idx` from `path`, which now is `seen`, and say
+    /// so in `messages`. Returns `false` when the file could not be read.
+    ///
+    /// In RPC mode the read is capped: the slot's path can point at a file
+    /// whose size an untrusted client controls.
+    fn autoreload_slot(
+        &mut self,
+        idx: usize,
+        path: &Path,
+        seen: DiskBaseline,
+        messages: &mut Vec<String>,
+    ) -> bool {
+        let read = if hjkl_engine::policy::fs_restricted() {
+            hjkl_fs::read_to_string_capped(path, hjkl_engine::policy::rpc_read_cap())
+        } else {
+            hjkl_fs::read_to_string_unbounded(path)
+        };
+        let Ok(content) = read else {
+            return false;
+        };
+        // An autoread is a load — re-derive `'endofline'` too.
+        self.slots[idx].eol = crate::save::EolState::from_loaded(&content);
+        let trimmed = content.strip_suffix('\n').unwrap_or(&content);
+        self.replace_slot_content(idx, trimmed);
+        self.slots[idx].is_new_file = false;
+        // Update disk metadata baseline.
+        self.slots[idx].disk = Some(seen);
+        self.slots[idx].disk_state = DiskState::Synced;
+        self.slots[idx].snapshot_saved();
+        // Non-blocking: Loading case activates via poll_grammar_loads
+        // each tick. Re-detect through the filetype seam (a reload
+        // is a load), so a shebang / modeline `ft=` gained on disk
+        // is picked up here. `replace_slot_content` left
+        // `pending_content_reset` + a bumped `dirty_gen`; the caller
+        // settles (`checktime_all` / `apply_fs_events`).
+        self.redetect_language_for_slot(idx, &content);
+        if idx == self.focused_slot_idx() {
+            self.refresh_git_signs_force();
+        }
+        messages.push(format!("\"{}\" reloaded from disk", path.display()));
+        true
     }
 }
