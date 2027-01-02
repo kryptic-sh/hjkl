@@ -140,26 +140,7 @@ impl App {
             result_paths,
         } = self.apply_explorer_edit(&ops);
 
-        // Reveal newly-created nested items: expand the ancestor directories of
-        // every result path so a multi-level create (`somedir/test.txt`) shows
-        // the new leaf rather than leaving `somedir` collapsed. Walk each result
-        // path's parents up to (and including) the root.
-        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
-            let root = ep.tree.root.clone();
-            for p in &result_paths {
-                if !p.starts_with(&root) {
-                    continue;
-                }
-                let mut dir = p.parent();
-                while let Some(d) = dir {
-                    ep.tree.set_expanded(d, true);
-                    if d == root {
-                        break;
-                    }
-                    dir = d.parent();
-                }
-            }
-        }
+        self.reveal_explorer_paths(&result_paths);
 
         // Rebuild the tree from disk + git so that tracked-but-deleted files
         // appear as red nodes (WT_DELETED injection in push_children).
@@ -345,6 +326,29 @@ impl App {
         // screen, and errors come last to stay visible.
         for err in errors {
             self.bus.error(format!("explorer: {err}"));
+        }
+    }
+
+    fn reveal_explorer_paths(&mut self, result_paths: &[PathBuf]) {
+        // Reveal newly-created nested items: expand the ancestor directories of
+        // every result path so a multi-level create (`somedir/test.txt`) shows
+        // the new leaf rather than leaving `somedir` collapsed. Walk each result
+        // path's parents up to (and including) the root.
+        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
+            let root = ep.tree.root.clone();
+            for p in result_paths {
+                if !p.starts_with(&root) {
+                    continue;
+                }
+                let mut dir = p.parent();
+                while let Some(d) = dir {
+                    ep.tree.set_expanded(d, true);
+                    if d == root {
+                        break;
+                    }
+                    dir = d.parent();
+                }
+            }
         }
     }
 
