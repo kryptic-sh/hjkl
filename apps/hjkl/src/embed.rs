@@ -102,45 +102,8 @@ fn dispatch(
     match method {
         "hjkl_input" => input(app, should_quit, params, id),
         "hjkl_command" => command(app, should_quit, params, id),
-
-        "hjkl_get_buffer" => {
-            let rope = app.active_editor().buffer().rope();
-            let lines: Vec<Value> = (0..rope.len_lines())
-                .map(|i| Value::String(hjkl_buffer::rope_line_str(&rope, i)))
-                .collect();
-            success(id, Value::Array(lines))
-        }
-
-        "hjkl_set_buffer" => {
-            let lines = match params_array(params, 0) {
-                Ok(arr) => arr,
-                Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
-            };
-            let mut strings: Vec<String> = Vec::with_capacity(lines.len());
-            for v in &lines {
-                match v.as_str() {
-                    Some(s) => strings.push(s.to_string()),
-                    None => {
-                        return error_resp(
-                            id,
-                            ERR_INVALID_PARAMS,
-                            "hjkl_set_buffer: each element must be a string",
-                        );
-                    }
-                }
-            }
-            let content = if strings.is_empty() {
-                String::new()
-            } else {
-                let mut s = strings.join("\n");
-                s.push('\n');
-                s
-            };
-            app.active_editor_mut().set_content(&content);
-            app.settle();
-            non_tty::settle(app);
-            success(id, Value::Null)
-        }
+        "hjkl_get_buffer" => get_buffer(app, id),
+        "hjkl_set_buffer" => set_buffer(app, params, id),
 
         "hjkl_get_cursor" => {
             let (row, col) = app.active_editor().cursor();
@@ -244,6 +207,45 @@ fn command(app: &mut App, should_quit: &mut bool, params: &Value, id: &Value) ->
         Some(msg) => error_resp(id, ERR_EX_COMMAND, msg),
         None => success(id, Value::Null),
     }
+}
+
+fn get_buffer(app: &App, id: &Value) -> Value {
+    let rope = app.active_editor().buffer().rope();
+    let lines: Vec<Value> = (0..rope.len_lines())
+        .map(|i| Value::String(hjkl_buffer::rope_line_str(&rope, i)))
+        .collect();
+    success(id, Value::Array(lines))
+}
+
+fn set_buffer(app: &mut App, params: &Value, id: &Value) -> Value {
+    let lines = match params_array(params, 0) {
+        Ok(arr) => arr,
+        Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
+    };
+    let mut strings: Vec<String> = Vec::with_capacity(lines.len());
+    for v in &lines {
+        match v.as_str() {
+            Some(s) => strings.push(s.to_string()),
+            None => {
+                return error_resp(
+                    id,
+                    ERR_INVALID_PARAMS,
+                    "hjkl_set_buffer: each element must be a string",
+                );
+            }
+        }
+    }
+    let content = if strings.is_empty() {
+        String::new()
+    } else {
+        let mut s = strings.join("\n");
+        s.push('\n');
+        s
+    };
+    app.active_editor_mut().set_content(&content);
+    app.settle();
+    non_tty::settle(app);
+    success(id, Value::Null)
 }
 
 // ---------------------------------------------------------------------------
