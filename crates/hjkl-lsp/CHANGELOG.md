@@ -6,6 +6,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Requires tokio 1.22 or later.
+
+### Fixed
+
+- `Server::shutdown` closes the server's stdin once `shutdown` and `exit` are
+  written. The stdout task held a sender too, so a server that waits for the end
+  of its input was killed after the grace period.
+
 ## [0.45.0] - 2026-11-04
 
 ### Fixed

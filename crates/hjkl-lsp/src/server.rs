@@ -18,6 +18,7 @@ use serde_json::{
 use tokio::io::{
     AsyncRead,
     AsyncWrite,
+    AsyncWriteExt,
     BufReader,
 };
 use tokio::process::Child;
@@ -191,7 +192,7 @@ impl Server {
     }
 
     /// Gracefully shut down: send `shutdown` request, then `exit` notification,
-    /// then drop the stdin sender so the stdin task terminates. If the child
+    /// then close the child's stdin once both are written. If the child
     /// doesn't exit within [`SHUTDOWN_GRACE`], force-kill and reap it so a
     /// server that ignores `exit` cannot linger as an orphan.
     pub async fn shutdown(mut self) {
@@ -201,8 +202,8 @@ impl Server {
         // We don't wait for the response here — just flush and exit.
         tracing::debug!(key = ?self.key, "sent shutdown request");
         self.send_notification("exit", Value::Null);
-        // Dropping `stdin_tx` closes the channel; the stdin task will drain
-        // remaining messages and exit naturally.
+        // This is the only strong sender, so dropping it closes the channel:
+        // the stdin task writes what is queued and then closes stdin.
         drop(self.stdin_tx);
 
         // Wait for the child to exit gracefully; force-kill after the grace
@@ -418,14 +419,15 @@ async fn initialize_handshake(
     });
 
     // Spawn the stdout dispatch loop with the remaining reader. It gets a
-    // clone of the stdin sender so server-initiated requests can be answered.
+    // weak stdin sender, so server-initiated requests can be answered without
+    // holding stdin open past `Server::shutdown`.
     let key_clone = key.clone();
     tokio::spawn(stdout_task(
         reader,
         key_clone,
         evt_tx,
         pending,
-        stdin_tx.clone(),
+        stdin_tx.downgrade(),
     ));
 
     Ok(capabilities)
@@ -468,7 +470,8 @@ where
     })
 }
 
-/// Task: drain `rx`, write each chunk as a framed message to `stdin`.
+/// Task: drain `rx`, write each chunk as a framed message to `stdin`, and
+/// close `stdin` once every sender is gone.
 async fn stdin_task<W: AsyncWrite + Unpin>(mut rx: mpsc::UnboundedReceiver<Vec<u8>>, mut w: W) {
     while let Some(bytes) = rx.recv().await {
         if let Err(e) = codec::write_message(&mut w, &bytes).await {
@@ -476,18 +479,23 @@ async fn stdin_task<W: AsyncWrite + Unpin>(mut rx: mpsc::UnboundedReceiver<Vec<u
             break;
         }
     }
+    // A server that reads to the end of its input waits for this. A child's
+    // pipe closes on drop, but half of a split stream only on shutdown. A
+    // failure leaves nothing to do: the writer is dropped next.
+    let _ = w.shutdown().await;
 }
 
 /// Task: read framed messages from `stdout`, dispatch to `evt_tx`.
 ///
 /// `stdin_tx` is used to answer server-initiated requests so servers that
-/// block on them (e.g. rust-analyzer) don't deadlock.
+/// block on them (e.g. rust-analyzer) don't deadlock. Once the server is shut
+/// down nothing is answered.
 async fn stdout_task<R: AsyncRead + Unpin>(
     mut reader: BufReader<R>,
     key: ServerKey,
     evt_tx: Sender<LspEvent>,
     pending: PendingMap,
-    stdin_tx: mpsc::UnboundedSender<Vec<u8>>,
+    stdin_tx: mpsc::WeakUnboundedSender<Vec<u8>>,
 ) {
     loop {
         let raw = match codec::read_message(&mut reader).await {
@@ -521,7 +529,7 @@ fn dispatch_message(
     val: &Value,
     evt_tx: &Sender<LspEvent>,
     pending: &PendingMap,
-    stdin_tx: &mpsc::UnboundedSender<Vec<u8>>,
+    stdin_tx: &mpsc::WeakUnboundedSender<Vec<u8>>,
 ) {
     let has_id = val.get("id").is_some();
     let has_method = val.get("method").is_some();
@@ -610,21 +618,19 @@ fn dispatch_message(
 
 /// Enqueue a JSON-RPC success response (used to answer server-initiated
 /// requests from the stdout dispatch task).
-fn send_response(stdin_tx: &mpsc::UnboundedSender<Vec<u8>>, id: Value, result: Value) {
+fn send_response(stdin_tx: &mpsc::WeakUnboundedSender<Vec<u8>>, id: Value, result: Value) {
     // Map inserts rather than `json!` so `id`/`result` move in — see `rpc_envelope`.
     let mut msg = serde_json::Map::new();
     msg.insert("jsonrpc".to_string(), Value::from("2.0"));
     msg.insert("id".to_string(), id);
     msg.insert("result".to_string(), result);
-    if let Ok(bytes) = serde_json::to_vec(&Value::Object(msg)) {
-        let _ = stdin_tx.send(bytes);
-    }
+    send_reply(stdin_tx, msg);
 }
 
 /// Enqueue a JSON-RPC error response (used to answer server-initiated
 /// requests for methods we don't support).
 fn send_error_response(
-    stdin_tx: &mpsc::UnboundedSender<Vec<u8>>,
+    stdin_tx: &mpsc::WeakUnboundedSender<Vec<u8>>,
     id: Value,
     code: i64,
     message: &str,
@@ -636,7 +642,14 @@ fn send_error_response(
         "error".to_string(),
         json!({ "code": code, "message": message }),
     );
-    if let Ok(bytes) = serde_json::to_vec(&Value::Object(msg)) {
+    send_reply(stdin_tx, msg);
+}
+
+/// Enqueue a reply to the server, unless its stdin is closing.
+fn send_reply(stdin_tx: &mpsc::WeakUnboundedSender<Vec<u8>>, msg: serde_json::Map<String, Value>) {
+    if let Some(stdin_tx) = stdin_tx.upgrade()
+        && let Ok(bytes) = serde_json::to_vec(&Value::Object(msg))
+    {
         let _ = stdin_tx.send(bytes);
     }
 }

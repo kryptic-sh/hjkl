@@ -13,7 +13,3 @@ no events after the restart.
 Fix: give each spawned server an id of its own and ignore an exit whose id is
 not the current one, with a test that drains the events after a restart.
 `hjkl-lsp` is published, so a changed event is a breaking entry.
-
-Related: `Server::shutdown` says that dropping `stdin_tx` closes the channel,
-but the stdout task holds a clone, so the child's stdin stays open and a server
-that waits for its end is killed after `SHUTDOWN_GRACE`.

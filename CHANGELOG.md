@@ -36,6 +36,8 @@ patch bumps.
   over to its name and leave that one empty, without a message. A cut row can
   now be pasted in another tab's explorer, or after reopening it, with its
   content, and the explorer says when it restores a file from the trash.
+- A language server that exits when its input ends is no longer killed after
+  three seconds: its input is now closed once it is told to exit.
 
 ## [0.50.1] - 2026-12-31
 

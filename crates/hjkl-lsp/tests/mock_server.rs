@@ -671,6 +671,54 @@ async fn server_initiated_requests_are_auto_answered() {
     .expect("server_initiated_requests_are_auto_answered timed out");
 }
 
+/// After `shutdown` and `exit` the server's input must end: a server that
+/// exits only then would otherwise be killed.
+#[tokio::test(flavor = "current_thread")]
+async fn shutting_a_server_down_ends_its_input() {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let (client_io, driver_io) = duplex(64 * 1024);
+        let (evt_tx, _evt_rx) = crossbeam_channel::unbounded::<LspEvent>();
+
+        let key = ServerKey {
+            language: "rust".to_string(),
+            root: workspace_root("eof-workspace"),
+        };
+
+        let (driver_read, mut driver_write) = tokio::io::split(driver_io);
+        let mut driver_reader = BufReader::with_capacity(256 * 1024, driver_read);
+        let (client_read, client_write) = tokio::io::split(client_io);
+
+        let server_task = tokio::spawn({
+            let key = key.clone();
+            async move {
+                hjkl_lsp::testing::spawn_server_from_io(key, client_write, client_read, evt_tx)
+                    .await
+            }
+        });
+
+        let req = read_json(&mut driver_reader).await;
+        let req_id = req["id"].as_i64().unwrap();
+        write_json(
+            &mut driver_write,
+            &json!({ "jsonrpc": "2.0", "id": req_id, "result": { "capabilities": {} } }),
+        )
+        .await;
+        let _notif = read_json(&mut driver_reader).await; // initialized
+
+        let server = server_task.await.unwrap().unwrap();
+        server.shutdown().await;
+
+        assert_eq!(read_json(&mut driver_reader).await["method"], "shutdown");
+        assert_eq!(read_json(&mut driver_reader).await["method"], "exit");
+        let end = codec::read_message(&mut driver_reader)
+            .await
+            .expect("read error");
+        assert_eq!(end, None, "nothing follows `exit`");
+    })
+    .await
+    .expect("the server's input never ended");
+}
+
 /// When the mock server replies with a JSON-RPC error, the response arrives
 /// as `LspEvent::Response { result: Err(RpcError { .. }) }`.
 #[tokio::test(flavor = "current_thread")]
