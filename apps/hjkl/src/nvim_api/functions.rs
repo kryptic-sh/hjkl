@@ -50,107 +50,9 @@ pub(super) fn call_function(
         "bufnr" => bufnr(app, fn_args, stdout, msgid),
         "bufname" => bufname(app, fn_args, stdout, msgid),
         "expand" => expand(app, fn_args, stdout, msgid),
-
-        // ── line ──────────────────────────────────────────────────────
-        "line" => {
-            let expr = match fn_args.first() {
-                Some(Value::String(s)) => s.as_str().unwrap_or(".").to_owned(),
-                _ => ".".to_owned(),
-            };
-            let rope = app.active_editor().buffer().rope();
-            let result: i64 = match expr.as_str() {
-                "." => {
-                    let (row, _) = app.active_editor().cursor();
-                    (row + 1) as i64
-                }
-                "$" => {
-                    let n = rope.len_lines();
-                    // vim: empty buffer has 1 line
-                    n.max(1) as i64
-                }
-                // "v" → anchor row when in charwise Visual, else cursor row
-                "v" => {
-                    let ed = app.active_editor();
-                    let row = if ed.vim_mode() == hjkl_engine::VimMode::Visual {
-                        ed.visual_anchor().0
-                    } else {
-                        ed.cursor().0
-                    };
-                    (row + 1) as i64
-                }
-                _ => 0,
-            };
-            ok(stdout, msgid, Value::from(result))
-        }
-
-        // ── col ───────────────────────────────────────────────────────
-        "col" => {
-            let expr = match fn_args.first() {
-                Some(Value::String(s)) => s.as_str().unwrap_or(".").to_owned(),
-                _ => ".".to_owned(),
-            };
-            let (row, char_col) = app.active_editor().cursor();
-            let rope = app.active_editor().buffer().rope();
-            let result: i64 = match expr.as_str() {
-                "." => (char_col + 1) as i64,
-                "$" => {
-                    // Length of the current line in chars + 1
-                    let line = hjkl_buffer::rope_line_str(&rope, row);
-                    (line.chars().count() + 1) as i64
-                }
-                // "v" → anchor char-col when in charwise Visual, else cursor col.
-                // Matches the char-col convention used by col(".") throughout
-                // this file (1-based char-col, NOT byte-col).
-                "v" => {
-                    let ed = app.active_editor();
-                    let col = if ed.vim_mode() == hjkl_engine::VimMode::Visual {
-                        ed.visual_anchor().1
-                    } else {
-                        char_col
-                    };
-                    (col + 1) as i64
-                }
-                _ => 0,
-            };
-            ok(stdout, msgid, Value::from(result))
-        }
-
-        // ── getpos ────────────────────────────────────────────────────
-        // Returns nvim's 4-element [bufnum, lnum, col, off] form
-        // (1-based lnum and col, bufnum=0, off=0).
-        // Col follows the same char-col convention as col(".") above —
-        // 1-based char index, NOT byte offset. Supported exprs:
-        //   "."  → cursor
-        //   "v"  → visual anchor when in charwise Visual; cursor otherwise
-        //          (nvim fallback when not in visual)
-        //   "'<" / "'>": last-visual-start / end — not tracked; returns cursor
-        "getpos" => {
-            let expr = match fn_args.first() {
-                Some(Value::String(s)) => s.as_str().unwrap_or(".").to_owned(),
-                _ => ".".to_owned(),
-            };
-            let ed = app.active_editor();
-            let (cur_row, cur_col) = ed.cursor();
-            let (lnum, col): (usize, usize) = match expr.as_str() {
-                "v" => {
-                    if ed.vim_mode() == hjkl_engine::VimMode::Visual {
-                        ed.visual_anchor()
-                    } else {
-                        (cur_row, cur_col)
-                    }
-                }
-                // "'<" and "'>" are not yet tracked; fall back to cursor
-                // position as nvim does when no prior visual selection exists.
-                _ => (cur_row, cur_col),
-            };
-            let pos = Value::Array(vec![
-                Value::from(0i64),              // bufnum
-                Value::from((lnum + 1) as i64), // 1-based row
-                Value::from((col + 1) as i64),  // 1-based char-col
-                Value::from(0i64),              // off
-            ]);
-            ok(stdout, msgid, pos)
-        }
+        "line" => line(app, fn_args, stdout, msgid),
+        "col" => col(app, fn_args, stdout, msgid),
+        "getpos" => getpos(app, fn_args, stdout, msgid),
 
         _ => err(
             stdout,
@@ -308,6 +210,120 @@ fn expand(
     };
     let result = expand_expr(app, &expr);
     ok(stdout, msgid, Value::from(result.as_str()))
+}
+
+fn line(
+    app: &crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    let expr = match fn_args.first() {
+        Some(Value::String(s)) => s.as_str().unwrap_or(".").to_owned(),
+        _ => ".".to_owned(),
+    };
+    let rope = app.active_editor().buffer().rope();
+    let result: i64 = match expr.as_str() {
+        "." => {
+            let (row, _) = app.active_editor().cursor();
+            (row + 1) as i64
+        }
+        "$" => {
+            let n = rope.len_lines();
+            // vim: empty buffer has 1 line
+            n.max(1) as i64
+        }
+        // "v" → anchor row when in charwise Visual, else cursor row
+        "v" => {
+            let ed = app.active_editor();
+            let row = if ed.vim_mode() == hjkl_engine::VimMode::Visual {
+                ed.visual_anchor().0
+            } else {
+                ed.cursor().0
+            };
+            (row + 1) as i64
+        }
+        _ => 0,
+    };
+    ok(stdout, msgid, Value::from(result))
+}
+
+fn col(
+    app: &crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    let expr = match fn_args.first() {
+        Some(Value::String(s)) => s.as_str().unwrap_or(".").to_owned(),
+        _ => ".".to_owned(),
+    };
+    let (row, char_col) = app.active_editor().cursor();
+    let rope = app.active_editor().buffer().rope();
+    let result: i64 = match expr.as_str() {
+        "." => (char_col + 1) as i64,
+        "$" => {
+            // Length of the current line in chars + 1
+            let line = hjkl_buffer::rope_line_str(&rope, row);
+            (line.chars().count() + 1) as i64
+        }
+        // "v" → anchor char-col when in charwise Visual, else cursor col.
+        // Matches the char-col convention used by col(".") throughout
+        // this file (1-based char-col, NOT byte-col).
+        "v" => {
+            let ed = app.active_editor();
+            let col = if ed.vim_mode() == hjkl_engine::VimMode::Visual {
+                ed.visual_anchor().1
+            } else {
+                char_col
+            };
+            (col + 1) as i64
+        }
+        _ => 0,
+    };
+    ok(stdout, msgid, Value::from(result))
+}
+
+/// Returns nvim's 4-element `[bufnum, lnum, col, off]` form
+/// (1-based lnum and col, bufnum=0, off=0).
+/// Col follows the same char-col convention as `col(".")` above —
+/// 1-based char index, NOT byte offset. Supported exprs:
+///
+/// - `"."`: cursor
+/// - `"v"`: visual anchor when in charwise Visual; cursor otherwise
+///   (nvim fallback when not in visual)
+/// - `"'<"` / `"'>"`: last-visual-start / end — not tracked; returns cursor
+fn getpos(
+    app: &crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    let expr = match fn_args.first() {
+        Some(Value::String(s)) => s.as_str().unwrap_or(".").to_owned(),
+        _ => ".".to_owned(),
+    };
+    let ed = app.active_editor();
+    let (cur_row, cur_col) = ed.cursor();
+    let (lnum, col): (usize, usize) = match expr.as_str() {
+        "v" => {
+            if ed.vim_mode() == hjkl_engine::VimMode::Visual {
+                ed.visual_anchor()
+            } else {
+                (cur_row, cur_col)
+            }
+        }
+        // "'<" and "'>" are not yet tracked; fall back to cursor
+        // position as nvim does when no prior visual selection exists.
+        _ => (cur_row, cur_col),
+    };
+    let pos = Value::Array(vec![
+        Value::from(0i64),              // bufnum
+        Value::from((lnum + 1) as i64), // 1-based row
+        Value::from((col + 1) as i64),  // 1-based char-col
+        Value::from(0i64),              // off
+    ]);
+    ok(stdout, msgid, pos)
 }
 
 /// Convert a `QfEntry` into the `Value::Map` dict that `getqflist` /
