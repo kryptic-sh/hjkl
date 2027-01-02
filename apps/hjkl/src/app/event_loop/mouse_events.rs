@@ -108,63 +108,8 @@ impl App {
 
             // ── Mouse hover: update selected item ────────────────
             MouseEventKind::Moved => {
-                // Read viewport dims BEFORE borrowing menu mutably
-                // (split-borrow workaround). The previous "anchor +
-                // slack" approximation broke hover→item mapping for
-                // menus anchored near the screen edges: when
-                // `bounding_rect` flipped the popup upward to fit on
-                // screen, this handler still used the original
-                // anchor as the rect origin and mapped hovers to the
-                // wrong items. Use the real terminal area instead.
-                let screen_size = self.screen_rect();
-                if let Some(menu) = &mut self.context_menu {
-                    let rect = crate::menu::bounding_rect(menu, screen_size);
-                    // Inner area (strip border row/col).
-                    if me.row > rect.y
-                        && me.row < rect.y + rect.height - 1
-                        && me.column > rect.x
-                        && me.column < rect.x + rect.width - 1
-                    {
-                        // Row inside inner content; map to item index.
-                        let item_idx = (me.row - rect.y - 1) as usize;
-                        if item_idx < menu.items.len() {
-                            let enabled = menu.items[item_idx].enabled
-                                && menu.items[item_idx].action
-                                    != crate::menu::MenuAction::Separator;
-                            if enabled {
-                                menu.selected = item_idx;
-                            }
-                        }
-                    }
-                }
-
-                // ── Phase 5: hover-popup timer ────────────────────
-                let cell = (me.column, me.row);
-
-                // Any mouse move dismisses an open hover popup and
-                // resets the timer to track the new cell.
-                if self.hover_popup.is_some() {
-                    self.hover_popup = None;
-                    self.hover_timer = None;
-                }
-
-                // Skip arming entirely while an overlay is up —
-                // a hover for the doc cell behind the menu/picker
-                // would render through the overlay.
-                if !self.overlay_active() {
-                    let same_cell = self.hover_timer.as_ref().is_some_and(|h| h.cell == cell);
-                    if !same_cell {
-                        self.hover_timer = Some(crate::app::HoverTimer {
-                            cell,
-                            started_at: std::time::Instant::now(),
-                            request_sent: false,
-                        });
-                    }
-                    // Fire check (also handled in the poll-timeout
-                    // tick) so we react immediately on the Moved
-                    // event that coincides with the 500ms threshold.
-                    self.tick_hover_timer();
-                }
+                self.hover_menu_item(me);
+                self.track_hover(me);
             }
 
             _ => {}
@@ -806,5 +751,67 @@ impl App {
         };
         self.context_menu = Some(ContextMenu::new(items, (me.column, me.row)));
         None
+    }
+
+    /// Select the context-menu item under the pointer.
+    fn hover_menu_item(&mut self, me: ttyr::event::MouseEvent) {
+        // Read viewport dims BEFORE borrowing menu mutably
+        // (split-borrow workaround). The previous "anchor +
+        // slack" approximation broke hover→item mapping for
+        // menus anchored near the screen edges: when
+        // `bounding_rect` flipped the popup upward to fit on
+        // screen, this handler still used the original
+        // anchor as the rect origin and mapped hovers to the
+        // wrong items. Use the real terminal area instead.
+        let screen_size = self.screen_rect();
+        if let Some(menu) = &mut self.context_menu {
+            let rect = crate::menu::bounding_rect(menu, screen_size);
+            // Inner area (strip border row/col).
+            if me.row > rect.y
+                && me.row < rect.y + rect.height - 1
+                && me.column > rect.x
+                && me.column < rect.x + rect.width - 1
+            {
+                // Row inside inner content; map to item index.
+                let item_idx = (me.row - rect.y - 1) as usize;
+                if item_idx < menu.items.len() {
+                    let enabled = menu.items[item_idx].enabled
+                        && menu.items[item_idx].action != crate::menu::MenuAction::Separator;
+                    if enabled {
+                        menu.selected = item_idx;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Phase 5: hover-popup timer. Dismiss an open popup and track the new cell.
+    fn track_hover(&mut self, me: ttyr::event::MouseEvent) {
+        let cell = (me.column, me.row);
+
+        // Any mouse move dismisses an open hover popup and
+        // resets the timer to track the new cell.
+        if self.hover_popup.is_some() {
+            self.hover_popup = None;
+            self.hover_timer = None;
+        }
+
+        // Skip arming entirely while an overlay is up —
+        // a hover for the doc cell behind the menu/picker
+        // would render through the overlay.
+        if !self.overlay_active() {
+            let same_cell = self.hover_timer.as_ref().is_some_and(|h| h.cell == cell);
+            if !same_cell {
+                self.hover_timer = Some(crate::app::HoverTimer {
+                    cell,
+                    started_at: std::time::Instant::now(),
+                    request_sent: false,
+                });
+            }
+            // Fire check (also handled in the poll-timeout
+            // tick) so we react immediately on the Moved
+            // event that coincides with the 500ms threshold.
+            self.tick_hover_timer();
+        }
     }
 }
