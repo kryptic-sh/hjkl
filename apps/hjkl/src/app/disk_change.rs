@@ -228,42 +228,47 @@ impl App {
                 // OR `:set noautoreload` is active; otherwise auto-reload.
                 let autoreload = self.slots[idx].settings().autoreload;
                 if self.is_dirty(idx) || !autoreload {
-                    let prev = self.slots[idx].disk_state;
-                    self.slots[idx].disk_state = DiskState::ChangedOnDisk;
-                    if prev != DiskState::ChangedOnDisk {
-                        // A modified, focused buffer raises an interactive
-                        // keep/reload/diff prompt (#241) instead of just a
-                        // warning. Background or clean-but-noautoreload slots
-                        // still get the one-shot status warning.
-                        if self.is_dirty(idx)
-                            && idx == self.focused_slot_idx()
-                            && self.pending_disk_change.is_none()
-                            && self.pending_recovery.is_none()
-                            && !self.non_interactive
-                        {
-                            self.pending_disk_change = Some(super::PendingDiskChange {
-                                buffer_id: self.slots[idx].buffer_id,
-                                path: path.clone(),
-                            });
-                        } else {
-                            let why = if self.is_dirty(idx) {
-                                if self.non_interactive && idx == self.focused_slot_idx() {
-                                    "non-interactive, left unchanged, use :e! to reload"
-                                } else {
-                                    "buffer is dirty, use :e! to reload"
-                                }
-                            } else {
-                                "autoreload off, use :e to reload"
-                            };
-                            messages
-                                .push(format!("W: \"{}\" changed on disk ({why})", path.display()));
-                        }
-                    }
+                    self.report_disk_change(idx, &path, messages);
                     false
                 } else {
                     // Clean buffer — reload automatically.
                     self.autoreload_slot(idx, &path, seen, messages)
                 }
+            }
+        }
+    }
+
+    /// Mark slot `idx` as changed on disk without reloading it, and on the first
+    /// such look raise the prompt or add a warning to `messages`.
+    fn report_disk_change(&mut self, idx: usize, path: &Path, messages: &mut Vec<String>) {
+        let prev = self.slots[idx].disk_state;
+        self.slots[idx].disk_state = DiskState::ChangedOnDisk;
+        if prev != DiskState::ChangedOnDisk {
+            // A modified, focused buffer raises an interactive
+            // keep/reload/diff prompt (#241) instead of just a
+            // warning. Background or clean-but-noautoreload slots
+            // still get the one-shot status warning.
+            if self.is_dirty(idx)
+                && idx == self.focused_slot_idx()
+                && self.pending_disk_change.is_none()
+                && self.pending_recovery.is_none()
+                && !self.non_interactive
+            {
+                self.pending_disk_change = Some(super::PendingDiskChange {
+                    buffer_id: self.slots[idx].buffer_id,
+                    path: path.to_path_buf(),
+                });
+            } else {
+                let why = if self.is_dirty(idx) {
+                    if self.non_interactive && idx == self.focused_slot_idx() {
+                        "non-interactive, left unchanged, use :e! to reload"
+                    } else {
+                        "buffer is dirty, use :e! to reload"
+                    }
+                } else {
+                    "autoreload off, use :e to reload"
+                };
+                messages.push(format!("W: \"{}\" changed on disk ({why})", path.display()));
             }
         }
     }
