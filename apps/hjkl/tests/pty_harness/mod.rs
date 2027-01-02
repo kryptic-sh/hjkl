@@ -21,6 +21,7 @@ pub mod at_colon;
 pub mod autoreload;
 pub mod backward_range;
 pub mod change_list;
+pub mod chord_quit;
 pub mod clean;
 pub mod comment;
 pub mod cursor_restore;

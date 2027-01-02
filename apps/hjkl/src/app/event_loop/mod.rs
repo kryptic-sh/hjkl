@@ -254,6 +254,10 @@ impl App {
             // ── Wait for event ────────────────────────────────────
             if !reader.poll(poll_timeout)? {
                 self.on_poll_timeout();
+                // A binding that ran on the timeout may have quit.
+                if self.exit_requested {
+                    break;
+                }
                 continue;
             }
 
