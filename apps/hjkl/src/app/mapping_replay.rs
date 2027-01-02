@@ -19,17 +19,17 @@ impl App {
         // Two guards against runaway recursion (recursive mappings):
         //   - `steps` caps the keys fed per frame — catches horizontal
         //     cycles (`:nmap a bbbbb…` etc).
-        //   - `replay_depth` caps re-entrant dispatch_action stack
+        //   - `replay_depth` caps re-entrant replay stack
         //     depth — catches vertical cycles (`:nmap a a`) which
         //     would otherwise stack-overflow.
         const MAX_STEPS: usize = 1024;
         // Vertical recursion depth cap. Sized to fit comfortably
         // within macOS's 512 KB per-thread stack default (cargo
-        // nextest spawns tests on non-main threads): each frame
-        // of this replay carries a VecDeque, sub_replay Vec, and the
-        // recursive call into dispatch_action. 128 frames is far
-        // beyond any realistic nested-map depth and leaves plenty
-        // of stack headroom on all platforms.
+        // nextest spawns tests on non-main threads): each level
+        // stacks this replay, the key route and the action dispatch
+        // before it gets back here. 128 levels is far beyond any
+        // realistic nested-map depth and leaves plenty of stack
+        // headroom on all platforms.
         const MAX_DEPTH: usize = 128;
         if recursive {
             if self.replay_depth >= MAX_DEPTH {

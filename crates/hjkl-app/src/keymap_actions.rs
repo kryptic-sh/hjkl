@@ -229,10 +229,6 @@ pub enum AppAction {
     /// engine exits visual mode. Bound for `d` / `c` / `y` / `>` / `<` in
     /// `Mode::Visual` (which covers Visual, VisualLine, and VisualBlock
     /// per the mode-collapse in `keymap.rs`).
-    ///
-    /// VisualBlock ops fall back to the engine FSM because block-shape
-    /// range-mutation requires `apply_block_operator`, which is not exposed
-    /// as a public primitive. That gap is tracked in the Phase 4e notes.
     VisualOp {
         op: hjkl_vim::OperatorKind,
         count: u32,
@@ -368,10 +364,10 @@ pub enum AppAction {
 
     // ── User runtime maps (`:map` / `:noremap` family) ─────────────────
     /// User-defined `:map` / `:noremap` runtime mapping. When the trie matches
-    /// the LHS, the dispatcher unrolls `keys` according to `recursive`:
-    ///   - `recursive = true`  → feed each key back through `dispatch_keymap_in_mode`
-    ///     (the RHS can trigger further chord bindings).
-    ///   - `recursive = false` → replay each key straight to the engine.
+    /// the LHS, the dispatcher feeds `keys` back through the app's key route,
+    /// and `recursive` says what they may expand:
+    ///   - `recursive = true`  → user mappings and built-in bindings.
+    ///   - `recursive = false` → built-in bindings only.
     Replay {
         keys: Vec<hjkl_keymap::KeyEvent>,
         recursive: bool,

@@ -1,4 +1,4 @@
-//! Engine-action sub-dispatcher for `App::dispatch_action`.
+//! Engine-action sub-dispatcher for `App::dispatch_action_table`.
 //!
 //! Handles variants that mutate the active editor engine directly:
 //!   - DotRepeat
@@ -45,8 +45,8 @@ impl App {
     }
 
     /// Dispatch an engine-mutating [`AppAction`] with the given (already-clamped)
-    /// count. Called by the top-level `dispatch_action` for all variants that
-    /// directly call into `Editor` or the vim-FSM replay path.
+    /// count. Called by `dispatch_action_table` for every variant that it does
+    /// not route elsewhere.
     pub(crate) fn dispatch_engine_action(
         &mut self,
         action: AppAction,
