@@ -62,69 +62,12 @@ impl App {
                 return MouseOutcome::Continue;
             }
         }
-        // 3 lines/cols per wheel notch — vim's `mousescroll` default.
-        const WHEEL_TICKS: i16 = 3;
         use ttyr::event::KeyModifiers;
-        /// Route scroll to the window under the cursor, focusing it
-        /// if needed. Returns `false` when the pointer is outside
-        /// every window (e.g. over the status bar) — caller should
-        /// skip the scroll in that case.
-        fn focus_window_under_cursor(app: &mut crate::app::App, col: u16, row: u16) -> bool {
-            use crate::app::mouse;
-            if let Some(win_id) = mouse::hit_test_window(app, col, row) {
-                let current_focus = app.focused_window();
-                if win_id != current_focus {
-                    app.switch_focus(win_id);
-                }
-                true
-            } else {
-                false
-            }
-        }
-        // Scroll arms set `pending_recompute` instead of calling
-        // `recompute_and_install` synchronously. The main event loop
-        // drains all currently-ready events before firing one recompute,
-        // so a burst of mouse-wheel scroll events runs the sync query +
-        // install pipeline ONCE per drain instead of N times per burst.
-        // Without this the per-event ~2-5ms sync query stacked into
-        // visible scroll lag.
         match me.kind {
-            MouseEventKind::ScrollDown => {
-                if me.modifiers.contains(KeyModifiers::SHIFT) {
-                    if focus_window_under_cursor(self, me.column, me.row) {
-                        self.active_editor_mut().scroll_right(WHEEL_TICKS);
-                        self.sync_viewport_from_editor();
-                        self.pending_recompute = true;
-                    }
-                } else if focus_window_under_cursor(self, me.column, me.row) {
-                    self.active_editor_mut().scroll_down(WHEEL_TICKS);
-                    self.sync_viewport_from_editor();
-                    self.pending_recompute = true;
-                }
-            }
-            MouseEventKind::ScrollUp => {
-                if me.modifiers.contains(KeyModifiers::SHIFT) {
-                    if focus_window_under_cursor(self, me.column, me.row) {
-                        self.active_editor_mut().scroll_left(WHEEL_TICKS);
-                        self.sync_viewport_from_editor();
-                        self.pending_recompute = true;
-                    }
-                } else if focus_window_under_cursor(self, me.column, me.row) {
-                    self.active_editor_mut().scroll_up(WHEEL_TICKS);
-                    self.sync_viewport_from_editor();
-                    self.pending_recompute = true;
-                }
-            }
-            MouseEventKind::ScrollLeft if focus_window_under_cursor(self, me.column, me.row) => {
-                self.active_editor_mut().scroll_left(WHEEL_TICKS);
-                self.sync_viewport_from_editor();
-                self.pending_recompute = true;
-            }
-            MouseEventKind::ScrollRight if focus_window_under_cursor(self, me.column, me.row) => {
-                self.active_editor_mut().scroll_right(WHEEL_TICKS);
-                self.sync_viewport_from_editor();
-                self.pending_recompute = true;
-            }
+            MouseEventKind::ScrollDown
+            | MouseEventKind::ScrollUp
+            | MouseEventKind::ScrollLeft
+            | MouseEventKind::ScrollRight => self.wheel_scroll(me),
             MouseEventKind::Down(MouseButton::Left) => {
                 use crate::app::mouse;
 
@@ -715,5 +658,75 @@ impl App {
             _ => {}
         }
         MouseOutcome::Continue
+    }
+
+    /// Scroll the window under the pointer.
+    fn wheel_scroll(&mut self, me: ttyr::event::MouseEvent) {
+        use ttyr::event::MouseEventKind;
+        // 3 lines/cols per wheel notch — vim's `mousescroll` default.
+        const WHEEL_TICKS: i16 = 3;
+        use ttyr::event::KeyModifiers;
+        /// Route scroll to the window under the cursor, focusing it
+        /// if needed. Returns `false` when the pointer is outside
+        /// every window (e.g. over the status bar) — caller should
+        /// skip the scroll in that case.
+        fn focus_window_under_cursor(app: &mut crate::app::App, col: u16, row: u16) -> bool {
+            use crate::app::mouse;
+            if let Some(win_id) = mouse::hit_test_window(app, col, row) {
+                let current_focus = app.focused_window();
+                if win_id != current_focus {
+                    app.switch_focus(win_id);
+                }
+                true
+            } else {
+                false
+            }
+        }
+        // Scroll arms set `pending_recompute` instead of calling
+        // `recompute_and_install` synchronously. The main event loop
+        // drains all currently-ready events before firing one recompute,
+        // so a burst of mouse-wheel scroll events runs the sync query +
+        // install pipeline ONCE per drain instead of N times per burst.
+        // Without this the per-event ~2-5ms sync query stacked into
+        // visible scroll lag.
+        match me.kind {
+            MouseEventKind::ScrollDown => {
+                if me.modifiers.contains(KeyModifiers::SHIFT) {
+                    if focus_window_under_cursor(self, me.column, me.row) {
+                        self.active_editor_mut().scroll_right(WHEEL_TICKS);
+                        self.sync_viewport_from_editor();
+                        self.pending_recompute = true;
+                    }
+                } else if focus_window_under_cursor(self, me.column, me.row) {
+                    self.active_editor_mut().scroll_down(WHEEL_TICKS);
+                    self.sync_viewport_from_editor();
+                    self.pending_recompute = true;
+                }
+            }
+            MouseEventKind::ScrollUp => {
+                if me.modifiers.contains(KeyModifiers::SHIFT) {
+                    if focus_window_under_cursor(self, me.column, me.row) {
+                        self.active_editor_mut().scroll_left(WHEEL_TICKS);
+                        self.sync_viewport_from_editor();
+                        self.pending_recompute = true;
+                    }
+                } else if focus_window_under_cursor(self, me.column, me.row) {
+                    self.active_editor_mut().scroll_up(WHEEL_TICKS);
+                    self.sync_viewport_from_editor();
+                    self.pending_recompute = true;
+                }
+            }
+            MouseEventKind::ScrollLeft if focus_window_under_cursor(self, me.column, me.row) => {
+                self.active_editor_mut().scroll_left(WHEEL_TICKS);
+                self.sync_viewport_from_editor();
+                self.pending_recompute = true;
+            }
+            MouseEventKind::ScrollRight if focus_window_under_cursor(self, me.column, me.row) => {
+                self.active_editor_mut().scroll_right(WHEEL_TICKS);
+                self.sync_viewport_from_editor();
+                self.pending_recompute = true;
+            }
+            _ => {}
+        }
     }
 }
