@@ -67,7 +67,7 @@ pub fn replay(app: &mut App, path: &Path) -> ControlFlow<()> {
                 // consumes overlay/prefix/`:`-command keys inline, but
                 // Insert-mode text and Normal/Visual-mode motions return
                 // `FallThrough` and must be driven through
-                // `dispatch_fallthrough_key` the same way `run()` does —
+                // `dispatch_fallthrough_key` the same way `run_event_loop` does —
                 // otherwise scripted inserts would never actually reach
                 // the buffer.
                 match app.handle_keypress(key.clone()) {

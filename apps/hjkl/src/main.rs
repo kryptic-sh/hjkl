@@ -166,8 +166,7 @@ fn main() -> Result<()> {
     // `-n`: disable swap files for the rest of the session. Must run before
     // `open_files` loads stdin and the extra files so nothing opened this
     // session ever arms or writes a swap. This also removes the swap `new()`
-    // already armed on slot 0 (a fresh session always arms it before this
-    // flag can take effect).
+    // armed on slot 0, if it armed one, before this flag could take effect.
     if args.no_swap {
         app.disable_swapfiles();
     }

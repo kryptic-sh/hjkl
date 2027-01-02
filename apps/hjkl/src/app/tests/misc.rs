@@ -61,7 +61,7 @@ fn load_stdin_buffer_dismisses_start_screen() {
 // key-read arm does. This proves that wiring actually drives an edit
 // through the real input path — `handle_keypress` alone consumes
 // `:`-command / overlay keys, but Insert-mode text returns `FallThrough`
-// and needs the same fallthrough dispatch `run()` performs, or scripted
+// and needs the same fallthrough dispatch `run_event_loop` performs, or scripted
 // inserts would silently never reach the buffer.
 #[test]
 fn scriptin_replay_ihello_esc_inserts_text_and_returns_to_normal() {
@@ -487,8 +487,8 @@ fn config_load_from_disk_then_with_config_propagates_overrides() {
     // End-to-end pipeline: write a user config to a tempfile, parse it
     // through the on-disk loader (deep-merged over bundled defaults),
     // hand the result to App::with_config, and verify the override
-    // landed on the App. Pins the `--config <PATH>` path that main
-    // uses without spinning up the terminal.
+    // landed on the App. Pins the `--config <PATH>` path that
+    // `load_user_config` in main.rs uses without spinning up the terminal.
     use std::io::Write as _;
     let mut tmp = tempfile::NamedTempFile::new().unwrap();
     writeln!(
