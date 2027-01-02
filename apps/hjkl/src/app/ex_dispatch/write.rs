@@ -125,7 +125,6 @@ impl App {
         if !self.may_write(idx, &target, force) {
             return false;
         }
-        let SaveTarget { name: p, dest, .. } = &target;
         if !self.run_pre_save_hooks(idx, &target) {
             return false;
         }
@@ -138,37 +137,8 @@ impl App {
         let Some(written) = self.write_to_disk(idx, &target) else {
             return false;
         };
-        self.report_written(p, &written);
-        // Record disk metadata so checktime knows the new baseline.
-        self.slots[idx].disk = DiskBaseline::record(p, dest);
-        self.slots[idx].disk_state = DiskState::Synced;
-        self.slots[idx].filename = Some(p.clone());
-        self.slots[idx].git_repo_present = None; // re-probe for new path
-        // Keep `"%` in sync when the buffer gets a (new) filename.
-        self.registers
-            .lock()
-            .unwrap()
-            .set_filename(Some(p.to_string_lossy().into_owned()));
-        self.slots[idx].is_new_file = false;
-        self.slots[idx].eol.newline_on_disk = written.trailing_nl;
-        self.slots[idx].snapshot_saved();
-        // Persist the last-moved cursor for cross-session
-        // restore. Best-effort, keyed on the path
-        // just written (slot.filename updated above).
-        self.persist_slot_cursor(idx);
-        // Persist the undo tree for cross-session undo/redo
-        // Best-effort; the buffer IS the tree's
-        // current node at save time, so the persisted `current`
-        // matches the file just written.
-        self.persist_slot_undofile(idx);
-        // Update swap ownership for the saved file.
-        self.swap_on_save(idx, p);
-        if idx == self.focused_slot_idx() {
-            self.refresh_git_signs_force();
-        }
-        // Tell the language server the file was saved so its
-        // on-save flycheck (e.g. rust-analyzer clippy) re-runs.
-        self.lsp_notify_save_slot(idx);
+        self.report_written(&target.name, &written);
+        self.mark_slot_written(idx, &target, written.trailing_nl);
         true
     }
 
@@ -374,6 +344,42 @@ impl App {
             line_count,
             byte_count,
         ));
+    }
+
+    /// Bring slot `idx` and what follows its file up to date after `target`
+    /// was written.
+    fn mark_slot_written(&mut self, idx: usize, target: &SaveTarget, trailing_nl: bool) {
+        let SaveTarget { name: p, dest, .. } = target;
+        // Record disk metadata so checktime knows the new baseline.
+        self.slots[idx].disk = DiskBaseline::record(p, dest);
+        self.slots[idx].disk_state = DiskState::Synced;
+        self.slots[idx].filename = Some(p.clone());
+        self.slots[idx].git_repo_present = None; // re-probe for new path
+        // Keep `"%` in sync when the buffer gets a (new) filename.
+        self.registers
+            .lock()
+            .unwrap()
+            .set_filename(Some(p.to_string_lossy().into_owned()));
+        self.slots[idx].is_new_file = false;
+        self.slots[idx].eol.newline_on_disk = trailing_nl;
+        self.slots[idx].snapshot_saved();
+        // Persist the last-moved cursor for cross-session
+        // restore. Best-effort, keyed on the path
+        // just written (slot.filename updated above).
+        self.persist_slot_cursor(idx);
+        // Persist the undo tree for cross-session undo/redo
+        // Best-effort; the buffer IS the tree's
+        // current node at save time, so the persisted `current`
+        // matches the file just written.
+        self.persist_slot_undofile(idx);
+        // Update swap ownership for the saved file.
+        self.swap_on_save(idx, p);
+        if idx == self.focused_slot_idx() {
+            self.refresh_git_signs_force();
+        }
+        // Tell the language server the file was saved so its
+        // on-save flycheck (e.g. rust-analyzer clippy) re-runs.
+        self.lsp_notify_save_slot(idx);
     }
 
     /// `:wa[!]` — write every changed buffer; `force` writes past the guards of
