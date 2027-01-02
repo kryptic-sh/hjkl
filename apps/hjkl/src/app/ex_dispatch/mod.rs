@@ -23,6 +23,7 @@ use super::run::Command;
 use crate::host::TuiHost;
 
 pub use expand::build_expand_context;
+pub use expand::expanding_argument;
 
 /// The text an `ExEffect::Error` reaches the bus with: the message as it is
 /// when it already carries an `E: ` prefix or a vim error code (`E21: …`),
@@ -70,6 +71,15 @@ fn classify_bar_rule(word: &str, args: &str) -> hjkl_ex::BarRule {
 /// registry.
 pub(super) fn split_ex_line(line: &str) -> Vec<&str> {
     hjkl_ex::split_commands(line, &classify_bar_rule)
+}
+
+/// Byte offset in `head`, an ex line up to the caret, where the command the
+/// caret is in starts: past the last `|` that [`split_ex_line`] splits at.
+pub(super) fn command_start(head: &str) -> usize {
+    // The stand-in for what follows the caret keeps a command that has not
+    // begun yet from being dropped as an empty segment.
+    let probe = format!("{head}x");
+    probe.len() - split_ex_line(&probe).pop().map_or(0, str::len)
 }
 
 /// `body` with its first word, an abbreviation or alias the `hjkl-ex`

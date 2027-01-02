@@ -82,14 +82,21 @@ impl App {
                 let caret = field_caret_byte(field);
                 let token_start = find_token_start(&line, caret);
                 let token = &line[token_start..caret];
-                if token.starts_with('%')
+                // Only where dispatch would expand it: elsewhere a file name
+                // would become part of the range or the command.
+                if (token.starts_with('%')
                     || token.starts_with('#')
                     || token.starts_with("<cword>")
                     || token.starts_with("<cWORD>")
-                    || token.starts_with("<cfile>")
+                    || token.starts_with("<cfile>"))
+                    && let Some((command, starts_argument)) =
+                        crate::app::ex_dispatch::expanding_argument(&line[..token_start])
                 {
                     let ctx = crate::app::ex_dispatch::build_expand_context(self);
-                    if let Some(expanded) = hjkl_ex::expand_filename(&ctx, token) {
+                    if let Some(mut expanded) = hjkl_ex::expand_filename(&ctx, token) {
+                        if starts_argument {
+                            expanded = hjkl_ex::expand_command_args(&ctx, command, token);
+                        }
                         let new_text =
                             format!("{}{}{}", &line[..token_start], expanded, &line[caret..]);
                         let field = self

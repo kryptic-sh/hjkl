@@ -503,3 +503,222 @@ fn edit_percent_still_expands_to_filename() {
         "reload must replace the dirty buffer, got: {content:?}"
     );
 }
+
+/// The focused buffer, line by line.
+fn lines(app: &App) -> Vec<String> {
+    let content = app.active_editor().buffer().content_joined();
+    // Windows' `echo` ends its line with `\r\n`.
+    content.lines().map(|l| l.trim_end().to_string()).collect()
+}
+
+/// The body of the file in the tests below, which no command prints.
+const BANG_BODY: &str = "read from the file";
+
+/// A name `:r` would run as the command that makes the directory `made`.
+const BANG_NAME: &str = "!mkdir made";
+
+#[test]
+fn an_expanded_read_argument_that_starts_with_a_bang_reads_the_file() {
+    // `%` in the file itself, `#` from another one.
+    for (cmd, from_alternate) in [
+        ("r %", false),
+        ("r%", false),
+        ("0r %", false),
+        ("r #", true),
+        ("r#", true),
+    ] {
+        let td = tempfile::tempdir().unwrap();
+        let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+        std::fs::write(BANG_NAME, BANG_BODY).unwrap();
+        std::fs::write("other.txt", "other").unwrap();
+        let mut app = App::new(Some(BANG_NAME.into()), false, None, None).unwrap();
+        if from_alternate {
+            app.dispatch_ex("e other.txt");
+        }
+
+        app.dispatch_ex(cmd);
+
+        assert!(!td.path().join("made").exists(), "`:{cmd}` ran a command");
+        let content = app.active_editor().buffer().content_joined();
+        let copies = content.matches(BANG_BODY).count();
+        assert_eq!(
+            copies,
+            if from_alternate { 1 } else { 2 },
+            "`:{cmd}` must read the file, got {content:?}"
+        );
+    }
+}
+
+#[test]
+fn a_big_word_that_starts_with_a_bang_names_the_file_to_read() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("!echo", BANG_BODY).unwrap();
+    std::fs::write("words.txt", "!echo\n").unwrap();
+    let mut app = App::new(Some("words.txt".into()), false, None, None).unwrap();
+
+    app.dispatch_ex("r <cWORD>");
+
+    assert_eq!(
+        lines(&app),
+        vec!["!echo".to_string(), BANG_BODY.to_string()]
+    );
+}
+
+#[test]
+fn a_typed_read_shell_command_still_expands_percent() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("cur.txt", "cur").unwrap();
+    let mut app = App::new(Some("cur.txt".into()), false, None, None).unwrap();
+
+    app.dispatch_ex("r !echo %");
+
+    assert_eq!(lines(&app), vec!["cur".to_string(), "cur.txt".to_string()]);
+}
+
+#[test]
+fn a_glued_name_that_starts_with_a_bang_does_not_force_the_command() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("!x", "old").unwrap();
+    std::fs::write("x", "other file").unwrap();
+    let mut app = App::new(Some("!x".into()), false, None, None).unwrap();
+    seed_buffer(&mut app, "changed");
+    edit_focused(&mut app);
+
+    app.dispatch_ex("e%");
+    assert_eq!(
+        app.active().filename.as_deref(),
+        Some(std::path::Path::new("!x"))
+    );
+
+    app.dispatch_ex("w%");
+
+    assert_eq!(std::fs::read_to_string("x").unwrap(), "other file");
+    assert_eq!(std::fs::read_to_string("!x").unwrap(), "changed\n");
+}
+
+#[test]
+fn tab_writes_a_read_argument_that_starts_with_a_bang_as_a_file() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("!x", BANG_BODY).unwrap();
+    let mut app = App::new(Some("!x".into()), false, None, None).unwrap();
+    for (typed, expected) in [
+        ("r %", "r ./!x"),
+        ("0r %", "0r ./!x"),
+        ("set nu | r %", "set nu | r ./!x"),
+        ("e %", "e !x"),
+    ] {
+        app.command_field = None;
+        app.completion = None;
+        app.open_command_prompt();
+        type_str(&mut app, typed);
+
+        app.handle_command_field_key(key(KeyCode::Tab));
+
+        let field = app.command_field.as_ref().expect("the prompt stays open");
+        assert_eq!(field.text(), expected, "`:{typed}<Tab>`");
+    }
+}
+
+/// Type `typed` into a fresh `:` prompt.
+fn type_command(app: &mut App, typed: &str) {
+    app.command_field = None;
+    app.completion = None;
+    app.open_command_prompt();
+    type_str(app, typed);
+}
+
+fn command_text(app: &App) -> String {
+    app.command_field
+        .as_ref()
+        .expect("the prompt is open")
+        .text()
+}
+
+#[test]
+fn completion_after_a_bar_is_for_the_command_there() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("!x", BANG_BODY).unwrap();
+    // The buffer is named as the file, for `:b`'s candidates to hold it too.
+    let mut app = App::new(Some("!x".into()), false, None, None).unwrap();
+    for (typed, accepted) in [
+        ("b 1 | r ", "b 1 | r ./!x"),
+        ("set nu |r ", "set nu |r ./!x"),
+        ("set nu | wri", "set nu | write "),
+    ] {
+        type_command(&mut app, typed);
+        app.accept_command_completion();
+        assert_eq!(command_text(&app), accepted, "`:{typed}`");
+    }
+
+    // A bar that belongs to its command starts none.
+    for typed in ["!cat | r ", "g/a/r ", "e a\\| r "] {
+        type_command(&mut app, typed);
+        assert!(app.completion.is_none(), "`:{typed}` offers nothing");
+    }
+}
+
+#[test]
+fn completion_in_the_middle_of_the_line_keeps_what_follows() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("!x", BANG_BODY).unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    type_command(&mut app, " | set nu");
+    for _ in 0.." | set nu".len() {
+        app.handle_command_field_key(key(KeyCode::Left));
+    }
+    type_str(&mut app, "r ");
+
+    app.accept_command_completion();
+
+    assert_eq!(command_text(&app), "r ./!x | set nu");
+}
+
+#[test]
+fn tab_expands_only_in_an_argument_that_takes_a_file() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("!x", BANG_BODY).unwrap();
+    let mut app = App::new(Some("!x".into()), false, None, None).unwrap();
+    for (typed, expected) in [
+        // A range or a command word.
+        ("%", "%"),
+        ("set nu | %", "set nu | %"),
+        ("<cfile>", "<cfile>"),
+        // Arguments that stay literal.
+        ("s/a/ %", "s/a/ %"),
+        ("g/a/ %", "g/a/ %"),
+        // Shell commands.
+        ("!echo %", "!echo !x"),
+        ("%!cat %", "%!cat !x"),
+        ("r !cat %", "r !cat !x"),
+        ("w | e %", "w | e !x"),
+    ] {
+        type_command(&mut app, typed);
+        app.handle_command_field_key(key(KeyCode::Tab));
+        assert_eq!(command_text(&app), expected, "`:{typed}<Tab>`");
+    }
+}
+
+#[test]
+fn enter_accepts_a_popup_entry_after_the_caret_moved_past_a_bar() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("src.txt", "").unwrap();
+    let mut app = App::new(None, false, None, None).unwrap();
+    type_command(&mut app, "e  | w");
+    for _ in 0.." | w".len() {
+        app.handle_command_field_key(key(KeyCode::Left));
+    }
+    type_str(&mut app, "sr");
+    app.handle_command_field_key(key(KeyCode::End));
+
+    app.handle_command_field_key(key(KeyCode::Enter));
+
+    assert_eq!(command_text(&app), "e src.txt | w");
+}

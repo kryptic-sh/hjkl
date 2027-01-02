@@ -83,6 +83,21 @@ pub fn build_expand_context(app: &App) -> hjkl_ex::ExpandContext<'_> {
     }
 }
 
+/// For a token that follows `head` on the command line: the canonical name of
+/// the command in whose argument it stands, and whether it starts that
+/// argument. `None` where dispatch does not expand: in a range, as a command
+/// word, or in the argument of a command without [`hjkl_ex::ExpandRule::Args`].
+pub fn expanding_argument(head: &str) -> Option<(&str, bool)> {
+    let command = &head[super::command_start(head)..];
+    let after_range = &command[hjkl_ex::range_prefix_len(command)..];
+    let (word, word_len) = expand_word(after_range);
+    if word.is_empty() || classify_expand_rule(word) != hjkl_ex::ExpandRule::Args {
+        return None;
+    }
+    let canonical = command_table::resolve(word).map_or(word, |cmd| cmd.name);
+    Some((canonical, after_range[word_len..].trim().is_empty()))
+}
+
 impl App {
     /// The trimmed line `raw` with its argument expanded. `after_range` is its
     /// text past the leading range, which is `range_len` bytes long.
@@ -92,21 +107,23 @@ impl App {
     /// table's rule when it owns the word, else `hjkl_ex::expand_rule`.
     /// Neither the leading range (a leading `%` is "whole buffer", `:%s`)
     /// nor the command word itself (`:b#` is a command name) is expanded;
-    /// only the argument slice after the word is.
+    /// only the argument slice after the word is. What the argument is follows
+    /// from the typed text ([`hjkl_ex::expand_command_args`]).
     pub(super) fn expand_argument(&self, raw: &str, after_range: &str, range_len: usize) -> String {
         let (word, word_len) = expand_word(after_range);
         if classify_expand_rule(word) == hjkl_ex::ExpandRule::Args {
             let ctx = build_expand_context(self);
             let head = &raw[..range_len];
             let (word_text, args) = after_range.split_at(word_len);
-            let expanded = hjkl_ex::expand_args(&ctx, args);
-            // A glued argument whose expansion starts with an ASCII
-            // alphanumeric would otherwise join the command word (`:w%`
-            // with a relative or Windows path becomes `wrel.txt`) and be
-            // read back as the command `wrel`. One space keeps the word
-            // boundary the original line had.
+            let canonical = command_table::resolve(word).map_or(word, |cmd| cmd.name);
+            let expanded = hjkl_ex::expand_command_args(&ctx, canonical, args);
+            // A glued argument's expansion would otherwise join the command
+            // word: `:w%` with a relative or Windows path becomes `wrel.txt`,
+            // read back as the command `wrel`, and with a name that starts
+            // with `!` it becomes `w!…`, the command `w!`. One space keeps the
+            // word boundary the original line had.
             let sep = if !args.starts_with(char::is_whitespace)
-                && expanded.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && (expanded != args || expanded.starts_with(|c: char| c.is_ascii_alphanumeric()))
             {
                 " "
             } else {

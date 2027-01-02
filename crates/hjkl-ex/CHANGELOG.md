@@ -11,11 +11,17 @@ patch bumps.
 ### Added
 
 - `:saveas!` / `:sav!`.
+- `expand_command_args`: `expand_args` for the argument of a named command,
+  where `:read` keeps a file name that starts with `!` a file (`./!…`).
 
 ### Changed (BREAKING)
 
 - `ExEffect::SaveAndRename` has a new field, `force`: `true` for `:saveas!`. A
   host must refuse to replace another existing file when it is `false`.
+
+### Fixed
+
+- `:read` file completions that start with `!` are offered as `./!…`.
 
 ## [0.50.1] - 2026-12-31
 

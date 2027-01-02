@@ -8,6 +8,7 @@ use crate::{
     ArgKind,
     HostRegistry,
     Registry,
+    expand::read_file_argument,
 };
 use path::complete_path_entries;
 pub use path::home_dir;
@@ -882,7 +883,24 @@ where
     } else {
         sources
     };
-    complete_arg(line, caret, arg_kind, sources)
+    let mut result = complete_arg(line, caret, arg_kind, sources);
+    if resolved.is_some_and(|c| c.name == "read") {
+        keep_read_files(&mut result, line);
+    }
+    result
+}
+
+/// Make each of `:read`'s file candidates one that is read as a file once
+/// accepted. An argument typed with a leading `!` is a shell command, which a
+/// file name is not offered to complete.
+fn keep_read_files(result: &mut Completions, line: &str) {
+    if line[result.replace_range.clone()].starts_with('!') {
+        result.candidates.clear();
+        return;
+    }
+    for candidate in &mut result.candidates {
+        *candidate = read_file_argument(candidate);
+    }
 }
 
 #[cfg(test)]
@@ -2390,5 +2408,28 @@ mod tests {
         assert_eq!(cands[0].arg_kind, ArgKind::ExCommand);
         assert!(cands[0].takes_arg);
         assert_eq!(cands[0].usage, "<cmd>");
+    }
+
+    #[test]
+    fn a_read_candidate_that_starts_with_a_bang_names_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("!x"), "").unwrap();
+        let sources = ArgSources {
+            cwd: Some(dir.path()),
+            ..Default::default()
+        };
+        let candidates = |line: &str| {
+            complete_with_lookup(line, line.len(), &[], &sources, |word| {
+                Some(ResolvedCommand {
+                    name: if word == "r" { "read" } else { "edit" },
+                    arg_kind: ArgKind::Path,
+                    arg_choices: &[],
+                })
+            })
+            .candidates
+        };
+        assert_eq!(candidates("r "), vec!["./!x".to_string()]);
+        assert_eq!(candidates("r !"), Vec::<String>::new());
+        assert_eq!(candidates("e "), vec!["!x".to_string()]);
     }
 }
