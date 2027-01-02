@@ -25,4 +25,5 @@
   `HOVER_DELAY` do not resolve, since it is private to `event_loop.rs`; the doc
   of `build_slot` names `wait_for_initial_result`, which is gone, and says
   `App::new` always passes a path; `slots_mut` names `active_slot_mut` and
-  `load_stdin_buffer` names `event_loop::handle_key`, which do not exist.
+  `load_stdin_buffer` names `event_loop::handle_key`, which do not exist; a
+  comment in `syntax.rs` lists the files that use its re-exports, incompletely.
