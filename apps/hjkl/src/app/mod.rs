@@ -763,17 +763,6 @@ pub struct App {
 
 pub use prompt::prompt_cursor_shape;
 
-/// Build a [`BufferSlot`] from disk content.
-///
-/// - `path = None` → empty unnamed scratch buffer (used by `:bd` on the
-///   last slot; today `open_new_slot`/`App::new` always pass `Some(path)`,
-///   but accepting `None` lets future call sites converge here too).
-/// - `path = Some(p)` and file missing → `is_new_file = true`,
-///   buffer empty, filename retained.
-/// - `path = Some(p)` and file unreadable → `Err`.
-///
-/// Both original call sites used `wait_for_initial_result(150ms)`; that
-/// method is kept here as the single canonical timeout.
 /// Probe whether `path` is writable by the current process without modifying it.
 ///
 /// Uses `OpenOptions::append` which does not truncate. Returns `true` when the
@@ -829,6 +818,18 @@ impl AppSession {
     };
 }
 
+/// Build a [`BufferSlot`] from disk content.
+///
+/// - `path = None` → empty unnamed scratch buffer (used by `:bd` on the
+///   last slot; today `open_new_slot`/`App::new` always pass `Some(path)`,
+///   but accepting `None` lets future call sites converge here too).
+/// - `path = Some(p)` and file missing → `is_new_file = true`,
+///   buffer empty, filename retained.
+/// - `path = Some(p)` and file unreadable → `Err`.
+///
+/// Both original call sites used `wait_for_initial_result(150ms)`; that
+/// method is kept here as the single canonical timeout.
+///
 /// `live_modeline` is the running session's `('modeline', 'modelines')` pair,
 /// or `None` to take them from `config`.
 ///
