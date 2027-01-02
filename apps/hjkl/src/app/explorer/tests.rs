@@ -6,7 +6,9 @@ use super::render::{
 };
 use super::*;
 use hjkl_engine::Host;
+use hjkl_vim::VimEditorExt;
 use std::fs;
+use std::path::PathBuf;
 
 /// Build a unique temp dir tree:
 /// root/{ a_dir/{ inner.txt }, b_dir/, m_file.txt, z_file.txt }
