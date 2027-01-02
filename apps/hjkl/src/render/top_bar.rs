@@ -23,8 +23,9 @@ use crate::app::App;
 
 /// Render the unified top bar into a single row.
 ///
-/// Left side: buffer-line entries (one per slot), only when `app.slots().len() > 1`.
-/// Format: ` name ` or ` name+ ` (dirty), separated by `│`.
+/// Left side: buffer-line entries (one per slot that is not a special pane),
+/// only when there is more than one.
+/// Format: ` name ✕ ` or ` name+ ✕ ` (dirty), separated by `│`.
 ///
 /// Right side: tab entries (one per layout tab), only when `app.tabs.len() > 1`.
 /// Rendered via [`hjkl_tabs_tui::build_line`] so tab-bar behaviour (active
@@ -35,7 +36,7 @@ use crate::app::App;
 /// they are dropped entirely.
 ///
 /// Show the row whenever EITHER side has content. When neither does, this
-/// function is not called (see `render::frame`).
+/// function is not called (see `render::draw`).
 pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
     let show_tabs = app.tabs.len() > 1;
     // Count only real (non-special-pane) slots for the buffer-line visibility check.
@@ -97,7 +98,7 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
 ///
 /// Each `hjkl_layout::Tab` (a window-split tree tab) maps to one
 /// `hjkl_tabs::Tab<usize>` where the id is the positional index.
-/// The title is `"{n}: {filename}"` matching the pre-migration format.
+/// The title is `"{n}: {filename} ✕"`.
 /// Dirty = any leaf window in the layout has a dirty slot.
 fn layout_tab_bar(app: &App) -> TabBar<usize> {
     let mut tab_bar: TabBar<usize> = TabBar::new();

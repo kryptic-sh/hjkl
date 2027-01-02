@@ -255,7 +255,7 @@ impl UiTheme {
     }
 
     /// THE style painted over search-pattern matches — hlsearch in a normal
-    /// buffer (`render::buffer_pane`'s `search_bg`), the substitute-confirm
+    /// buffer (`render::text_view::draw_text`'s `search_bg`), the substitute-confirm
     /// current-match flash, and the quickfix dock's match overlay all read
     /// this one accessor so a "search match" always looks the same
     /// everywhere. Both bg AND fg are set, which is what lets the style WIN

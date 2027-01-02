@@ -23,23 +23,18 @@
   `_ => {}`. Naming the engine's variants in the table would make it a compile
   error (`dispatch_action_stays_small` limits that function's length).
 - Comments in `apps/hjkl/src/app` that say something untrue (found 2027-01-02):
-  `handle_disk_change_key` claims to return `true` only once the prompt is
-  dismissed, but an unknown key returns `true` too; the doc links to
-  `checktime_all` and `AppTheme` look unresolvable (rustdoc not run); the doc of
-  `indent_flash_bg` in `theme.rs` says 150 ms, but `INDENT_FLASH_DURATION` is 75
-  ms; three doc links to `HOVER_DELAY` do not resolve, since it is private to
-  `event_loop/mod.rs`; `slots_mut` names `active_slot_mut`, which does not
-  exist; a comment in `syntax.rs` lists the files that use its re-exports,
-  incompletely. In the renderer: `buffer_pane`, named in the docs of
-  `render/mod.rs`, `theme.rs` and `app/buffer_slot.rs`, does not exist; the doc
-  of `buffer_background_style` sits on `frame_background_style`;
+  the doc links to `checktime_all` and `AppTheme` look unresolvable (rustdoc not
+  run); the doc of `indent_flash_bg` in `theme.rs` says 150 ms, but
+  `INDENT_FLASH_DURATION` is 75 ms; three doc links to `HOVER_DELAY` do not
+  resolve, since it is private to `event_loop/mod.rs`; `slots_mut` names
+  `active_slot_mut`, which does not exist; a comment in `syntax.rs` lists the
+  files that use its re-exports, incompletely. In the renderer:
   `diag_severity_style` has two opening sentences; comments in
   `app/mouse/coords.rs` and `folds.rs` of `hjkl-buffer` name a `render.rs` that
   is a directory in `hjkl-buffer-tui` now. In `app/mouse/`: the doc of
   `cell_to_doc` sits on `box_plan_doc_row` and describes a `line_fn` callback
-  that does not exist, and `Zone::None` is documented as "e.g. the status line",
-  which has `Zone::StatusLine`. In `nvim_api/`: `replace_termcodes` documents
-  `<C-x>` for letters only but also turns digits into control bytes, and
+  that does not exist. In `nvim_api/`: `replace_termcodes` documents `<C-x>` for
+  letters only but also turns digits into control bytes, and
   `byte_col_to_char_col` does not say that a negative column means the line end.
   Comments in `chord_routing.rs`, `keymap_build.rs`, `hjkl-app`'s
   `keymap_actions.rs` and the tests `lsp.rs`, `splits_windows.rs` and `misc.rs`

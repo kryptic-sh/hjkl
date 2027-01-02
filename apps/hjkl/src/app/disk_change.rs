@@ -44,7 +44,8 @@ impl App {
     ///   (equivalent to `:e!`).
     /// - `d` → open a `:DiffOrig` split of buffer vs disk, then dismiss.
     ///
-    /// Returns `true` once the prompt is dismissed (any handled key), so the
+    /// Returns `false` only when no prompt is pending. Any key a pending prompt
+    /// sees returns `true`, an unknown one that leaves it up included, so the
     /// caller can request a repaint.
     pub(crate) fn handle_disk_change_key(&mut self, key: ttyr::event::KeyEvent) -> bool {
         use ttyr::event::KeyCode;
@@ -178,12 +179,13 @@ impl App {
 
     /// Check a single slot for external changes, mirroring [`checktime_all`]'s
     /// per-slot logic. Reloads a clean+autoreload buffer in place (cursor
-    /// preserved, syntax/git refreshed); a dirty buffer, `noautoreload` or a
-    /// non-interactive session (which cannot answer the keep/reload/diff
-    /// prompt) only flips `disk_state` + pushes a one-shot `W:` warning into
-    /// `messages`; a missing file flags `DeletedOnDisk`. Returns `true` when
-    /// the buffer content was reloaded (so the event-driven caller can request
-    /// a repaint).
+    /// preserved, syntax/git refreshed). A dirty buffer or `noautoreload` only
+    /// flips `disk_state` and, on the first such look, pushes a one-shot `W:`
+    /// warning into `messages`, or, for the focused dirty buffer of an
+    /// interactive session with no prompt already up, raises the
+    /// keep/reload/diff prompt instead. A missing file flags `DeletedOnDisk`.
+    /// Returns `true` when the buffer content was reloaded (so the event-driven
+    /// caller can request a repaint).
     ///
     /// Shared by the poll path ([`checktime_all`] on focus-regain / `:checktime`)
     /// and the event-driven fs-watch path (`drain_fs_watch_events`).
@@ -215,10 +217,8 @@ impl App {
             Err(_) => false,
             Ok(OnDisk::Unchanged) => {
                 if self.slots[idx].disk_state == DiskState::DeletedOnDisk {
-                    // File reappeared. If we were in Deleted state,
-                    // reset to Synced so a follow-up checktime can pick
-                    // it up properly (the next block below handles
-                    // the actual reload when dirty==false).
+                    // The file is back as it was recorded, moved back say:
+                    // nothing to reload.
                     self.slots[idx].disk_state = DiskState::Synced;
                 }
                 false

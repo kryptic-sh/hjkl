@@ -2,7 +2,7 @@
 //!
 //! [`frame`] is the top-level entry point called from the event loop.
 //! It splits the terminal area into a buffer pane + status line row and
-//! delegates to [`buffer_pane`] and [`status_line()`].
+//! delegates to [`render_layout`] and [`status_line()`].
 
 mod annotations;
 mod cursor;
@@ -83,13 +83,6 @@ fn cursor_line_bg(theme: &crate::theme::UiTheme) -> Style {
     Style::default().bg(theme.cursor_line_bg)
 }
 
-/// Base background painted behind the editor text area + gutter (#303).
-///
-/// Returns `Style::default()` (no fill — the terminal's own background shows
-/// through, vim's transparent behaviour) when `app.theme_transparent` is set;
-/// otherwise a `bg`-only style using the theme's editor background. Threaded
-/// into [`hjkl_buffer_tui::BufferView::background`], which layers it under
-/// syntax / cursorline / selection styling.
 /// Base background for the whole terminal, not just the editor pane.
 ///
 /// Same rule as [`buffer_background_style`] — `Style::default()` (transparent)
@@ -101,6 +94,13 @@ pub fn frame_background_style(app: &App) -> Style {
     buffer_background_style(app)
 }
 
+/// Base background painted behind the editor text area + gutter (#303).
+///
+/// Returns `Style::default()` (no fill — the terminal's own background shows
+/// through, vim's transparent behaviour) when `app.theme_transparent` is set;
+/// otherwise a `bg`-only style using the theme's editor background. Threaded
+/// into [`hjkl_buffer_tui::BufferView::background`], which layers it under
+/// syntax / cursorline / selection styling.
 pub fn buffer_background_style(app: &App) -> Style {
     if app.theme_transparent {
         Style::default()

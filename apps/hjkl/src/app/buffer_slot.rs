@@ -174,7 +174,7 @@ pub struct BufferSlot {
     pub is_untracked: bool,
     /// Diagnostic gutter signs (tree-sitter ERROR / MISSING) for the
     /// current viewport. Refreshed by `recompute_and_install`; read by
-    /// `render::buffer_pane`.
+    /// `render/annotations.rs` and `render/gutter.rs`.
     pub diag_signs: Vec<Sign>,
     /// LSP diagnostic gutter signs. Separate from `diag_signs` so the
     /// oracle/syntax source can be cleared independently of LSP.

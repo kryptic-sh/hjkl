@@ -41,8 +41,9 @@ pub enum Zone {
     /// Click on the close glyph (`✕`) of a tab-bar entry.
     TabBarClose { tab_idx: usize },
     /// On the buffer-line region of the unified top bar (one entry per open
-    /// slot, left-aligned) — shown when `app.slots.len() > 1`. Always at
-    /// row 0; shares the row with `TabBar` entries (right-aligned).
+    /// slot, left-aligned) — shown when more than one slot is not a special
+    /// pane. Always at row 0; shares the row with `TabBar` entries
+    /// (right-aligned).
     BufferLine { slot_idx: usize },
     /// Click on the close glyph (`✕`) of a buffer-line entry.
     BufferLineClose { slot_idx: usize },
@@ -62,7 +63,7 @@ pub enum Zone {
     /// On a visible row inside the picker overlay. `row_idx` is the
     /// 0-based index into the picker's current filtered list.
     PickerRow { row_idx: usize },
-    /// Outside every known zone (e.g. the status line).
+    /// Outside every known zone.
     None,
 }
 
@@ -167,7 +168,7 @@ pub fn tab_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
 /// `bar_width` otherwise).
 ///
 /// Mirrors `render::top_bar::buffer_entries` (separator `│` between entries,
-/// label formatted as ` name ` or ` name+ ` when dirty).
+/// label formatted as ` name ✕ ` or ` name+ ✕ ` when dirty).
 pub fn buffer_line_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
     let show_tabs = app.tabs.len() > 1;
     let tabs_len = if show_tabs { tabs_total_width(app) } else { 0 };
@@ -220,7 +221,7 @@ pub fn buffer_line_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
 pub fn picker_overlay_rect(app: &App) -> Option<Rect> {
     app.picker.as_ref()?;
     let vp = app.active_editor().host().viewport();
-    // Same counter as `render::frame` — see the note there.
+    // Same counter as `render::draw` — see the note there.
     let show_top_bar = app.tabs.len() > 1 || app.real_slot_count() > 1;
     let top_bar_h = if show_top_bar {
         crate::app::TOP_BAR_HEIGHT
@@ -309,7 +310,7 @@ pub fn hit_test_picker_row(app: &App, col: u16, row: u16) -> Option<usize> {
 /// 1. **Picker exclusive**: when the picker is open, check `hit_test_picker_row`.
 ///    Returns `Zone::PickerRow` or `Zone::None`; no other zones are tested.
 /// 2. If the unified top bar is visible (`app.tabs.len() > 1 ||
-///    app.slots().len() > 1`) and `row == 0`:
+///    app.real_slot_count() > 1`) and `row == 0`:
 ///    - Right side (tab region): if `col` falls in a tab range → `Zone::TabBar`.
 ///    - Left side (buffer region): if `col` falls in a buffer range →
 ///      `Zone::BufferLine`.
@@ -330,13 +331,13 @@ pub fn hit_test_zone(app: &App, col: u16, row: u16) -> Zone {
     }
 
     let show_tab_bar = app.tabs.len() > 1;
-    // Same counter as `render::frame` — see the note there.
+    // Same counter as `render::draw` — see the note there.
     let show_buffer_line = app.real_slot_count() > 1;
     let show_top_bar = show_tab_bar || show_buffer_line;
 
     // Terminal width fallback for bar-geometry math (windows publish their
     // last_rect every frame; before the first render we use 80 as a safe
-    // default — the same value `render::frame` would compute from the area).
+    // default).
     let bar_width = app
         .windows
         .iter()
