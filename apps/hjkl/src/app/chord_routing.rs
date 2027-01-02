@@ -86,9 +86,11 @@ impl App {
     ///
     /// Order (matches production event loop exactly — this IS the production
     /// routing now, not a test mirror):
-    ///   1. pending_state reducer (all modes, when `pending_state.is_some()`)
-    ///   2. Non-Normal trie dispatch (mode != Normal AND pending_state.is_none())
-    ///   3. Normal-mode keymap dispatch (mode == Normal AND pending_state.is_none())
+    ///   - `q:` `q/` `q?`, which open the command-line window
+    ///   - (1) pending_state reducer (all modes, when `pending_state.is_some()`)
+    ///   - (2) Non-Normal trie dispatch (mode != Normal AND pending_state.is_none())
+    ///   - (2b) explorer keymap (Normal mode, explorer focused)
+    ///   - (3) Normal-mode keymap dispatch (mode == Normal AND pending_state.is_none())
     ///
     /// Out of scope (run BEFORE this method in key_route.rs or pre_route.rs):
     ///   - command-field overlay (`self.command_field.is_some()`)
@@ -116,11 +118,9 @@ impl App {
         // that triggered the start is a bookkeeping key and must NOT be recorded.
         // Similarly, if we were not recording before and are now, skip this key.
         //
-        // The @{reg} register-name key (PlayMacro arm) also must not be recorded;
-        // that arm, in commit_pending_cmd, ends the route, so is_recording_macro()
-        // state doesn't change between before/after — BUT recording may be active
-        // before the @{reg} key (recording a macro that includes a @a call). In
-        // that case we ALSO skip the register name (pending_was_macro_chord logic).
+        // The @{reg} register-name key (PlayMacro arm) also must not be recorded:
+        // recording may be active before it (recording a macro that includes a @a
+        // call), so `was_play_macro_pending` skips it.
         let was_recording_before = self.active_editor().is_recording_macro();
         let was_play_macro_pending = matches!(
             self.pending_state,
@@ -187,8 +187,8 @@ impl App {
         }
 
         // (2) Non-Normal trie dispatch — gated on pending_state.is_none().
-        // Step (1) above already returns early when pending_state.is_some(),
-        // so this gate is logically redundant but documents intent: the second
+        // Step (1) returns early only for a key it takes: an arrow or function
+        // key leaves the chord pending and must not fire the trie. The second
         // key of a chord (e.g. second `g` of `gg` in VisualLine) must reach
         // the reducer's commit arm through `take_pending_state_key`
         // (pending_state.rs), not re-fire the trie.

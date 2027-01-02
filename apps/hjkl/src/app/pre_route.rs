@@ -252,9 +252,11 @@ impl App {
     pub(super) fn route_tracked_chord(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
         // ── Canonical chord routing ───────────────────────────────
         // Handles:
-        //   (1) pending_state reducer (all modes, pending_state.is_some())
-        //   (2) Non-Normal trie dispatch (mode != Normal, pending_state.is_none())
-        //   (3) Normal-mode keymap dispatch (mode == Normal, pending_state.is_none())
+        //   - `q:` `q/` `q?`, which open the command-line window
+        //   - (1) pending_state reducer (all modes, pending_state.is_some())
+        //   - (2) Non-Normal trie dispatch (mode != Normal, pending_state.is_none())
+        //   - (2b) explorer keymap (Normal mode, explorer focused)
+        //   - (3) Normal-mode keymap dispatch (mode == Normal, pending_state.is_none())
         // Engine-pending bypass and replay logic are inside route_chord_key for
         // step (3); count prefixes are buffered earlier, in pre_route_key.
         //

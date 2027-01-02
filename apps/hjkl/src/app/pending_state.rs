@@ -162,13 +162,11 @@ impl App {
                 self.apply_mark_jump(jump, false);
             }
             hjkl_vim::EngineCmd::StartMacroRecord { reg } => {
-                // `q{reg}` chord completed — begin recording. The
-                // bookkeeping key (`q` itself) was already excluded from
-                // the recording by QChord's pending-count reset path;
-                // this register-char is also a bookkeeping key (it names
-                // the register, not a replay action), so the recorder hook
-                // in `route_chord_key` must skip it. We clear pending_state before
-                // returning so the hook sees None and skips naturally.
+                // `q{reg}` chord completed — begin recording. Neither key of
+                // the chord is recorded: no recording was active for `q`, and
+                // the recorder hook in `route_chord_key` skips the register
+                // name because recording was off before the key and is on
+                // after it (`just_started_recording`).
                 self.finish_pending_state();
                 self.active_editor_mut().start_macro_record(reg);
                 // Do NOT call the recorder hook here — the register char is
@@ -192,7 +190,8 @@ impl App {
                 // iterative replay work queue. NEVER recurses: a
                 // nested `@{reg}` inside a playing macro splices its
                 // keys into the front of the active queue instead of
-                // re-entering this arm's drain loop (audit R2).
+                // re-entering the drain loop in `run_macro_replay`
+                // (macro_replay.rs) (audit R2).
                 self.play_macro_chord(reg, count);
             }
         }
