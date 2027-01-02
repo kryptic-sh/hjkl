@@ -152,6 +152,16 @@ const ARGS: &[&str] = &[
     "laddfile", "recover",
 ];
 
+/// Whether `name` can be put into an ex command line as it is: it holds no
+/// `|`, which [`split_commands`] splits at, and no line break.
+///
+/// [`complete_arg`](crate::complete_arg) offers no name that fails this.
+pub fn fits_command_line(name: &str) -> bool {
+    !name.contains([
+        '|', '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+    ])
+}
+
 /// Split `line` into its `|`-separated commands the way vim does.
 ///
 /// Each returned slice borrows `line` and has its leading and trailing
@@ -568,6 +578,25 @@ mod tests {
                 Some(*name),
                 "`{name}` is not a canonical hjkl-ex command"
             );
+        }
+    }
+
+    #[test]
+    fn a_name_with_a_bar_or_a_line_break_does_not_fit_a_command_line() {
+        for name in [
+            "a|b",
+            "a\nb",
+            "a\rb",
+            "a\u{b}b",
+            "a\u{c}b",
+            "a\u{85}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+        ] {
+            assert!(!fits_command_line(name), "{name:?}");
+        }
+        for name in ["", "a b", "!x", "a%#<b>\\c;&"] {
+            assert!(fits_command_line(name), "{name:?}");
         }
     }
 }

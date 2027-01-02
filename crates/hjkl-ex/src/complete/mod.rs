@@ -9,6 +9,7 @@ use crate::{
     HostRegistry,
     Registry,
     expand::read_file_argument,
+    rules::fits_command_line,
 };
 use path::complete_path_entries;
 pub use path::home_dir;
@@ -431,6 +432,9 @@ where
 /// Per-arg-kind completion. Caller resolves the command and passes its
 /// arg_kind. Returns empty Completions when caret isn't in arg position,
 /// or when no sources match.
+///
+/// Names from files and buffers, and colorschemes, that fail
+/// [`fits_command_line`](crate::fits_command_line) are left out.
 pub fn complete_arg(
     line: &str,
     caret: usize,
@@ -449,7 +453,7 @@ pub fn complete_arg(
     let token_start = arg_token_start(line, arg_start, caret, arg_kind);
     let prefix = &line[token_start..caret];
 
-    match arg_kind {
+    let mut result = match arg_kind {
         // `ExCommand` (inner-command args) is handled entirely in [`complete`]
         // before this dispatch; it never reaches `complete_arg`.
         ArgKind::None | ArgKind::Raw | ArgKind::ExCommand => Completions::empty(caret),
@@ -463,7 +467,15 @@ pub fn complete_arg(
         ArgKind::Colorscheme => {
             complete_colorscheme_arg(prefix, token_start, caret, sources.colorschemes)
         }
+    };
+    // The other kinds offer the editor's own names.
+    if matches!(
+        arg_kind,
+        ArgKind::Path | ArgKind::Directory | ArgKind::View | ArgKind::Colorscheme
+    ) {
+        result.candidates.retain(|name| fits_command_line(name));
     }
+    result
 }
 
 /// Find the byte offset where the argument token under `caret` begins.
@@ -2431,5 +2443,18 @@ mod tests {
         assert_eq!(candidates("r "), vec!["./!x".to_string()]);
         assert_eq!(candidates("r !"), Vec::<String>::new());
         assert_eq!(candidates("e "), vec!["!x".to_string()]);
+    }
+
+    #[test]
+    fn a_name_that_does_not_fit_a_command_line_is_not_offered() {
+        let names = names(&["a|b", "a\nb", "a\rb", "ab"]);
+        let sources = ArgSources {
+            buffers: &names,
+            colorschemes: &names,
+            ..Default::default()
+        };
+        for kind in [ArgKind::View, ArgKind::Colorscheme] {
+            assert_eq!(complete_arg("b ", 2, kind, &sources).candidates, ["ab"]);
+        }
     }
 }

@@ -93,7 +93,11 @@ impl App {
                         crate::app::ex_dispatch::expanding_argument(&line[..token_start])
                 {
                     let ctx = crate::app::ex_dispatch::build_expand_context(self);
-                    if let Some(mut expanded) = hjkl_ex::expand_filename(&ctx, token) {
+                    // A name that does not fit the line stays as typed:
+                    // dispatch expands it after splitting.
+                    if let Some(mut expanded) = hjkl_ex::expand_filename(&ctx, token)
+                        && hjkl_ex::fits_command_line(&expanded)
+                    {
                         if starts_argument {
                             expanded = hjkl_ex::expand_command_args(&ctx, command, token);
                         }

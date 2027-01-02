@@ -12,10 +12,22 @@ use crate::keymap_actions::AppAction;
 
 use super::{
     App,
+    BusMark,
+    Outcome,
     keymap,
 };
 
 impl App {
+    /// Run the `:map`-family `line` as one command and settle: a `|` in it is
+    /// one of the keys, not the end of the command.
+    pub(crate) fn run_map_line(&mut self, line: &str) -> Outcome {
+        let mark = BusMark::take(&self.bus);
+        let handled = self.try_handle_runtime_map(line);
+        debug_assert!(handled, "not a `:map` command: {line}");
+        self.settle();
+        Outcome::capture(&self.bus, mark, false)
+    }
+
     /// Try to handle a `:map`-family ex command.
     ///
     /// Returns `true` if `raw` was a map command and has been applied (the

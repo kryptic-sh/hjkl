@@ -722,3 +722,52 @@ fn enter_accepts_a_popup_entry_after_the_caret_moved_past_a_bar() {
 
     assert_eq!(command_text(&app), "e src.txt | w");
 }
+
+#[test]
+fn tab_leaves_the_token_for_a_name_that_does_not_fit_the_line() {
+    for name in ["a|b", "a\nb"] {
+        let mut app = App::new(None, false, None, None).unwrap();
+        app.active_mut().filename = Some(name.into());
+        for typed in ["e %", "r %", "!echo %", "r !cat %"] {
+            type_command(&mut app, typed);
+            app.handle_command_field_key(key(KeyCode::Tab));
+            assert_eq!(command_text(&app), typed, "{name:?}");
+        }
+    }
+
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, "a|b");
+    type_command(&mut app, "e <cWORD>");
+    app.handle_command_field_key(key(KeyCode::Tab));
+    assert_eq!(command_text(&app), "e <cWORD>");
+}
+
+#[test]
+fn a_buffer_name_that_does_not_fit_the_line_is_not_offered() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    app.active_mut().filename = Some("a|b".into());
+
+    type_command(&mut app, "b ");
+
+    assert!(app.completion.is_none());
+}
+
+/// Windows file names hold no `|`.
+#[cfg(unix)]
+#[test]
+fn a_file_name_with_a_bar_is_read_through_percent_and_not_completed() {
+    let td = tempfile::tempdir().unwrap();
+    let _cwd = crate::test_cwd::CwdGuard::enter(td.path());
+    std::fs::write("a|b", BANG_BODY).unwrap();
+    let mut app = App::new(Some("a|b".into()), false, None, None).unwrap();
+
+    type_command(&mut app, "e ");
+    assert!(app.completion.is_none());
+
+    app.command_field = None;
+    app.dispatch_ex("r %");
+    assert_eq!(
+        lines(&app),
+        vec![BANG_BODY.to_string(), BANG_BODY.to_string()]
+    );
+}

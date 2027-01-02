@@ -1,5 +1,6 @@
 //! The command seam: every ex line, key action and picker action runs
-//! through [`App::run`].
+//! through [`App::run`]. The one exception is [`App::run_map_line`], for
+//! mappings set over RPC, where a `|` is a key and ends no command.
 //!
 //! `run` takes a [`Command`] and the [`Origin`] that asked for it, executes
 //! it, settles and reports an [`Outcome`]:
