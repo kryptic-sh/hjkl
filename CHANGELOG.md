@@ -25,6 +25,8 @@ patch bumps.
 ### Fixed
 
 - `-o`, `-O`, `-p` and `-q` take file names literally.
+- A config parse error in a file with CRLF line endings quotes the line without
+  its carriage return.
 - The stash picker applies, pops and drops the stash in the row, also when
   stashes were made or dropped since the list was read; one that is gone is
   reported. Alt+D now asks before dropping.

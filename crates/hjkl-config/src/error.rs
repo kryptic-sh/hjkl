@@ -45,7 +45,7 @@ pub enum ConfigError {
 ///
 /// `line` and `col` are 1-indexed; `col` counts characters, not bytes, so
 /// multibyte text earlier in the line doesn't skew it. `line_text` is the
-/// full line containing the offset, with no trailing newline. Used to
+/// full line containing the offset, with no trailing LF or CRLF. Used to
 /// enrich `toml::de::Error` span info into human-readable parse errors.
 pub fn locate(src: &str, byte_offset: usize) -> (usize, usize, String) {
     let mut clamped = byte_offset.min(src.len());
@@ -68,7 +68,8 @@ pub fn locate(src: &str, byte_offset: usize) -> (usize, usize, String) {
     let line_end = src[line_start..]
         .find('\n')
         .map_or(src.len(), |n| line_start + n);
-    let line_text = src[line_start..line_end].to_string();
+    let line = &src[line_start..line_end];
+    let line_text = line.strip_suffix('\r').unwrap_or(line).to_string();
     let col = src[line_start..clamped].chars().count() + 1;
     (line_no, col, line_text)
 }
@@ -87,6 +88,13 @@ mod tests {
     #[test]
     fn locate_second_line_mid() {
         let (l, c, txt) = locate("hello\nworld\n", 8);
+        assert_eq!((l, c), (2, 3));
+        assert_eq!(txt, "world");
+    }
+
+    #[test]
+    fn locate_leaves_out_the_carriage_return_of_a_crlf_line() {
+        let (l, c, txt) = locate("hello\r\nworld\r\n", 9);
         assert_eq!((l, c), (2, 3));
         assert_eq!(txt, "world");
     }

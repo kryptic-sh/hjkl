@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A parse error in a file with CRLF line endings quotes the line without its
+  carriage return.
+
 ## [0.49.0] - 2026-12-27
 
 ### Breaking
