@@ -96,33 +96,7 @@ pub fn build_slot(
     // before the first paint of a slot, so a pre-render here would be
     // redundant work discarded when the eventual window editor is built.
 
-    // Compute initial swap ownership for named files (best-effort; ignore
-    // errors here — the write path handles errors per-write). `swap_root`
-    // names the directory: production passes the app's `SwapRoot::Xdg`, tests
-    // inject an explicit one so no swap file lands under the real XDG cache.
-    // With both writing (`swapfiles`) and recovery reads (`swap_recovery`)
-    // off — `--headless` — skip the path computation entirely: resolving it
-    // creates the swap directory. `-n` keeps recovery on, so its slots still
-    // resolve the path to read a swap, while arming and writing stay gated by
-    // `swapfile_enabled`.
-    let swap = if (session.swapfiles || session.swap_recovery)
-        && let Some(ref p) = path
-    {
-        let canonical = swap_owner::canonical_swap_target(p);
-        match hjkl_app::swap::swap_path_in(swap_root, &canonical) {
-            Ok(swap_path) => swap_owner::SwapState {
-                ownership: swap_owner::SwapOwnership::Named {
-                    canonical,
-                    path: swap_path,
-                },
-                last_flushed_gen: None,
-                declined_file_swap: None,
-            },
-            Err(_) => swap_owner::SwapState::default(),
-        }
-    } else {
-        swap_owner::SwapState::default()
-    };
+    let swap = swap_owner::initial_swap_state(path.as_deref(), swap_root, session);
 
     // Cross-session cursor restore. Best-effort:
     // look up the last-known cursor for this file and clamp it to the freshly

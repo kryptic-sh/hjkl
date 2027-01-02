@@ -11,6 +11,7 @@ use hjkl_app::swap::{
 };
 
 use super::App;
+use super::AppSession;
 use super::disk_baseline::DiskBaseline;
 
 /// Who owns a [`BufferSlot`](super::BufferSlot)'s swap file on disk.
@@ -123,6 +124,41 @@ enum ClaimCheck {
     Proceed,
     LiveConflict(u32),
     DeadCrashConflict,
+}
+
+/// The swap state a slot starts with when loaded from `path`.
+pub(super) fn initial_swap_state(
+    path: Option<&Path>,
+    swap_root: &swap::SwapRoot,
+    session: AppSession,
+) -> SwapState {
+    // Compute initial swap ownership for named files (best-effort; ignore
+    // errors here — the write path handles errors per-write). `swap_root`
+    // names the directory: production passes the app's `SwapRoot::Xdg`, tests
+    // inject an explicit one so no swap file lands under the real XDG cache.
+    // With both writing (`swapfiles`) and recovery reads (`swap_recovery`)
+    // off — `--headless` — skip the path computation entirely: resolving it
+    // creates the swap directory. `-n` keeps recovery on, so its slots still
+    // resolve the path to read a swap, while arming and writing stay gated by
+    // `swapfile_enabled`.
+    if (session.swapfiles || session.swap_recovery)
+        && let Some(p) = path
+    {
+        let canonical = canonical_swap_target(p);
+        match hjkl_app::swap::swap_path_in(swap_root, &canonical) {
+            Ok(swap_path) => SwapState {
+                ownership: SwapOwnership::Named {
+                    canonical,
+                    path: swap_path,
+                },
+                last_flushed_gen: None,
+                declined_file_swap: None,
+            },
+            Err(_) => SwapState::default(),
+        }
+    } else {
+        SwapState::default()
+    }
 }
 
 impl App {
