@@ -101,7 +101,7 @@ fn recovery_q_on_sole_slot_aborts_and_resets_buffer() {
 
     let mut s = TerminalSession::spawn_with_file_and_cache_dir(&file_path, cache_dir);
 
-    // The recovery prompt (see render.rs's "E325: swap file found ...
+    // The recovery prompt (see render/status_line.rs's "E325: swap file found ...
     // Recover? [y/N/q]") must appear on startup.
     assert!(
         wait_for_text_anywhere(&s, "Recover? [y/N/q]", 2000),

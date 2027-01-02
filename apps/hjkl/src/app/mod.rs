@@ -385,7 +385,7 @@ pub struct App {
     /// the language for every slot's path and triggers a fresh recompute.
     /// Default `true` — vim parity.
     pub syntax_enabled: bool,
-    /// Cache for `render::search_count` — keyed by buffer id, dirty_gen and
+    /// Cache for `render::status_line::search_count` — keyed by buffer id, dirty_gen and
     /// pattern text (NOT the cursor), so the document scan re-runs only on
     /// an edit, a buffer switch or a pattern change. Without this the status
     /// line scans the whole document on every render — 50 %+ of CPU on big
