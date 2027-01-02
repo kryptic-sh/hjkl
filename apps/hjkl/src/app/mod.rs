@@ -84,6 +84,7 @@ mod prompt;
 pub mod quickfix;
 mod recovery;
 mod run;
+mod scroll_anim;
 mod settle;
 mod slot_removal;
 mod swap_owner;
@@ -117,6 +118,7 @@ pub use outcome::{
 pub use prompt::CmdLineKind;
 use prompt::CmdLineWindow;
 pub use recovery::PendingRecovery;
+pub use scroll_anim::ScrollAnim;
 pub use types::BufferFeatures;
 pub use types::{
     BufKind,
@@ -185,17 +187,6 @@ fn rebase_row_for_edit(row: usize, start: usize, old_end: usize, new_end: usize)
     } else {
         (row as isize + (new_end as isize - old_end as isize)).max(0) as usize
     }
-}
-
-/// Active smooth-scroll animation (#195). Render-only: the window editor's
-/// real viewport top is already at `target_top`; this interpolates the
-/// RENDERED top from `start_top` over `duration`.
-pub struct ScrollAnim {
-    pub win_id: window::WindowId,
-    pub start_top: usize,
-    pub target_top: usize,
-    pub started_at: std::time::Instant,
-    pub duration: std::time::Duration,
 }
 
 /// Top-level application state. Everything the event loop and renderer need.
@@ -1481,31 +1472,6 @@ impl App {
             let c = e.buffer().cursor();
             (c.row, c.col)
         })
-    }
-
-    /// Interpolated RENDER top for `win_id` if a scroll animation is mid-flight,
-    /// else None (render uses the real viewport top). Ease-out cubic.
-    pub(crate) fn scroll_anim_render_top(&self, win_id: window::WindowId) -> Option<usize> {
-        let a = self.scroll_anim.as_ref()?;
-        if a.win_id != win_id {
-            return None;
-        }
-        let elapsed = a.started_at.elapsed();
-        if elapsed >= a.duration {
-            return None;
-        }
-        let p = (elapsed.as_secs_f32() / a.duration.as_secs_f32()).clamp(0.0, 1.0);
-        let eased = 1.0 - (1.0 - p).powi(3); // ease-out cubic
-        let start = a.start_top as f32;
-        let target = a.target_top as f32;
-        Some((start + (target - start) * eased).round().max(0.0) as usize)
-    }
-
-    /// True once the active animation has run its full duration.
-    pub(crate) fn scroll_anim_expired(&self) -> bool {
-        self.scroll_anim
-            .as_ref()
-            .is_some_and(|a| a.started_at.elapsed() >= a.duration)
     }
 
     /// Scroll origin `(top_row, top_col)` of window `win_id`, read from its own
