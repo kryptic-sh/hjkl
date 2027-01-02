@@ -200,6 +200,16 @@ fn merge_by_file(file_edits: Vec<(url::Url, Vec<lsp_types::TextEdit>)>) -> Vec<F
     merged
 }
 
+/// Whether `tp` lies in one of `workspace_roots`, as it is spelled or with
+/// its symlinks resolved.
+fn is_in_a_root(tp: &std::path::Path, workspace_roots: &[std::path::PathBuf]) -> bool {
+    let canon = std::fs::canonicalize(tp).unwrap_or_else(|_| tp.to_path_buf());
+    workspace_roots.iter().any(|r| {
+        let rc = std::fs::canonicalize(r).unwrap_or_else(|_| r.clone());
+        tp.starts_with(r) || canon.starts_with(&rc)
+    })
+}
+
 impl App {
     // ── Code actions ──────────────────────────────────────────────────────
 
@@ -484,11 +494,7 @@ impl App {
             // exist — but record the path so the user gets a visible warning
             // before a hurried `:w` / `:wa` persists them.
             if let Some(ref tp) = target_path {
-                let canon = std::fs::canonicalize(tp).unwrap_or_else(|_| tp.clone());
-                let in_root = workspace_roots.iter().any(|r| {
-                    let rc = std::fs::canonicalize(r).unwrap_or_else(|_| r.clone());
-                    tp.starts_with(r) || canon.starts_with(&rc)
-                });
+                let in_root = is_in_a_root(tp, &workspace_roots);
                 if !in_root {
                     out_of_root.push(tp.clone());
                 }
