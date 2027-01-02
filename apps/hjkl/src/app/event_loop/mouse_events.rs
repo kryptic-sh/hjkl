@@ -48,7 +48,7 @@ impl App {
         // was lumped into the blanket return above with a "Phase 8 will
         // handle mouse in overlays" comment, but Phase 8 WAS built (the
         // `Zone::PickerRow` right-click menu below, plus `hit_test_zone` /
-        // `hit_test_picker_row` / `picker_overlay_rect` in mouse/mod.rs) — the
+        // `hit_test_picker_row` / `picker_overlay_rect` in mouse/hit.rs) — the
         // blanket return just made all of it unreachable.
         if self.picker.is_some() {
             return self.handle_picker_mouse(me);

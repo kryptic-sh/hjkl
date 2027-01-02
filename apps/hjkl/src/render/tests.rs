@@ -1162,7 +1162,7 @@ fn status_line_returns_once_the_splash_is_gone() {
 /// PANE dims (`render_window`, `vp.height = area.height`), so
 /// with a horizontal split the old `screen_rect()` returned the
 /// focused pane's height, not the terminal's. That broke the
-/// status-line hit-test (mouse/mod.rs) and context-menu clamping/hover
+/// status-line hit-test (mouse/hit.rs) and context-menu clamping/hover
 /// (event_loop/mouse_events.rs): right-clicking the real bottom row resolved to a
 /// mid-screen zone instead of `Zone::StatusLine`.
 #[test]

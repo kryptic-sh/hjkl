@@ -1,5 +1,9 @@
 //! Tests for mouse support.
 
+use hjkl_engine::Host;
+use ratatui::layout::Rect;
+
+use super::hit::picker_overlay_rect;
 use super::*;
 
 // ── visual_col_to_char_col (through the buffer crate) ────────────────────
