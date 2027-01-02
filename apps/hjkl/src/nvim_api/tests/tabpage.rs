@@ -1,5 +1,9 @@
 //! Tabpage listing, switching, validity, and window-list tests.
 
+use super::super::wire::{
+    TABPAGE_EXT,
+    WINDOW_EXT,
+};
 use super::*;
 use rmpv::Value;
 

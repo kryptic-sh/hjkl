@@ -16,6 +16,10 @@
 //! [`WINDOW_EXT`], and [`TABPAGE_EXT`]. The payload is the msgpack encoding of
 //! the id integer itself, so id 1 is a positive fixint (0x01).
 //!
+//! [`BUFFER_EXT`]: wire::BUFFER_EXT
+//! [`WINDOW_EXT`]: wire::WINDOW_EXT
+//! [`TABPAGE_EXT`]: wire::TABPAGE_EXT
+//!
 //! Buffer ids start at 1 and increment; a Nil, missing, or 0 handle means the
 //! current buffer. Window and tabpage ids are 0-based indices into the window
 //! table and tab list respectively, so 0 is a real id there and only
@@ -26,6 +30,7 @@
 //! The arms of the dispatch `match`. `docs/embed-rpc.md` has the conventions
 //! and where they differ from nvim.
 
+mod params;
 mod wire;
 
 use std::io::{
@@ -53,10 +58,18 @@ use crate::non_tty::{
     teardown,
 };
 
+use params::{
+    as_array,
+    map_get,
+    param_bool,
+    param_buf,
+    param_i64,
+    param_str,
+    param_string_array,
+    param_tabpage,
+    param_win,
+};
 use wire::{
-    BUFFER_EXT,
-    TABPAGE_EXT,
-    WINDOW_EXT,
     buf_handle,
     err,
     ok,
@@ -68,76 +81,6 @@ use wire::{
 /// Maximum bytes the msgpack-RPC reader will accept in a single message.
 /// Matching the JSON-RPC line cap, oversized messages close the RPC session.
 const MAX_MSG_SIZE: u64 = 64 * 1024 * 1024; // 64 MiB
-
-/// Decode a `Value::Ext(BUFFER_EXT, bytes)` back to a buffer id.
-/// If the param is missing, Nil, or decodes to 0, returns `None` (caller
-/// substitutes the current buffer id).
-fn param_buf(params: &[Value], idx: usize) -> std::result::Result<Option<u64>, String> {
-    match params.get(idx) {
-        None | Some(Value::Nil) => Ok(None),
-        Some(Value::Ext(tag, bytes)) if *tag == BUFFER_EXT => {
-            let mut cursor = std::io::Cursor::new(bytes.as_slice());
-            match rmpv::decode::read_value(&mut cursor) {
-                Ok(inner) => {
-                    let id = inner.as_u64().unwrap_or(0);
-                    Ok(if id == 0 { None } else { Some(id) })
-                }
-                Err(e) => Err(format!("invalid buffer handle encoding: {e}")),
-            }
-        }
-        Some(Value::Integer(n)) => {
-            // Some clients send a raw integer 0 meaning "current".
-            let id = n.as_u64().unwrap_or(0);
-            Ok(if id == 0 { None } else { Some(id) })
-        }
-        Some(other) => Err(format!(
-            "params[{idx}] must be buffer handle, got {other:?}"
-        )),
-    }
-}
-
-/// Decode a `Value::Ext(WINDOW_EXT, bytes)` back to a window id.
-/// Missing or Nil => returns `None` (caller substitutes the current window).
-/// Unlike buffers, window id=0 is a valid real window (first window), so we
-/// do NOT remap 0 to None.
-fn param_win(params: &[Value], idx: usize) -> std::result::Result<Option<u64>, String> {
-    match params.get(idx) {
-        None | Some(Value::Nil) => Ok(None),
-        Some(Value::Ext(tag, bytes)) if *tag == WINDOW_EXT => {
-            let mut cursor = std::io::Cursor::new(bytes.as_slice());
-            match rmpv::decode::read_value(&mut cursor) {
-                Ok(inner) => Ok(Some(inner.as_u64().unwrap_or(0))),
-                Err(e) => Err(format!("invalid window handle encoding: {e}")),
-            }
-        }
-        Some(Value::Integer(n)) => {
-            // Raw integer window id (some clients send these).
-            Ok(Some(n.as_u64().unwrap_or(0)))
-        }
-        Some(other) => Err(format!(
-            "params[{idx}] must be window handle, got {other:?}"
-        )),
-    }
-}
-
-/// Decode a `Value::Ext(TABPAGE_EXT, bytes)` back to a tabpage index.
-/// Missing or Nil => returns `None` (caller substitutes `app.active_tab`).
-fn param_tabpage(params: &[Value], idx: usize) -> std::result::Result<Option<u64>, String> {
-    match params.get(idx) {
-        None | Some(Value::Nil) => Ok(None),
-        Some(Value::Ext(tag, bytes)) if *tag == TABPAGE_EXT => {
-            let mut cursor = std::io::Cursor::new(bytes.as_slice());
-            match rmpv::decode::read_value(&mut cursor) {
-                Ok(inner) => Ok(Some(inner.as_u64().unwrap_or(0))),
-                Err(e) => Err(format!("invalid tabpage handle encoding: {e}")),
-            }
-        }
-        Some(Value::Integer(n)) => Ok(Some(n.as_u64().unwrap_or(0))),
-        Some(other) => Err(format!(
-            "params[{idx}] must be tabpage handle, got {other:?}"
-        )),
-    }
-}
 
 // ── App construction ──────────────────────────────────────────────────────────
 
@@ -169,62 +112,6 @@ fn win_area(app: &crate::app::App) -> LayoutRect {
     let w = vp.width.max(1);
     let h = vp.height.max(1);
     LayoutRect::new(0, 0, w, h)
-}
-
-// ── Parameter extractors ──────────────────────────────────────────────────────
-
-/// Get params as a slice.
-fn as_array(params: &Value) -> std::result::Result<&[Value], String> {
-    match params {
-        Value::Array(v) => Ok(v.as_slice()),
-        _ => Err("params must be an array".to_string()),
-    }
-}
-
-fn param_i64(params: &[Value], idx: usize) -> std::result::Result<i64, String> {
-    match params.get(idx) {
-        Some(Value::Integer(n)) => n
-            .as_i64()
-            .ok_or_else(|| format!("params[{idx}] out of i64 range")),
-        Some(other) => Err(format!("params[{idx}] must be integer, got {other:?}")),
-        None => Err(format!("params[{idx}] missing")),
-    }
-}
-
-fn param_bool(params: &[Value], idx: usize) -> std::result::Result<bool, String> {
-    match params.get(idx) {
-        Some(Value::Boolean(b)) => Ok(*b),
-        Some(_) | None => Ok(false), // nvim-rs often sends Nil for the strict flag
-    }
-}
-
-fn param_str(params: &[Value], idx: usize) -> std::result::Result<String, String> {
-    match params.get(idx) {
-        Some(Value::String(s)) => s
-            .as_str()
-            .map(|s| s.to_owned())
-            .ok_or_else(|| format!("params[{idx}] not valid UTF-8")),
-        Some(other) => Err(format!("params[{idx}] must be string, got {other:?}")),
-        None => Err(format!("params[{idx}] missing")),
-    }
-}
-
-fn param_string_array(params: &[Value], idx: usize) -> std::result::Result<Vec<String>, String> {
-    match params.get(idx) {
-        Some(Value::Array(arr)) => arr
-            .iter()
-            .enumerate()
-            .map(|(i, v)| match v {
-                Value::String(s) => s
-                    .as_str()
-                    .map(|s| s.to_owned())
-                    .ok_or_else(|| format!("params[{idx}][{i}] not valid UTF-8")),
-                other => Err(format!("params[{idx}][{i}] must be string, got {other:?}")),
-            })
-            .collect(),
-        Some(other) => Err(format!("params[{idx}] must be array, got {other:?}")),
-        None => Err(format!("params[{idx}] missing")),
-    }
 }
 
 // ── nvim_get_mode helper ───────────────────────────────────────────────────────
@@ -365,18 +252,6 @@ fn qf_entry_to_value(app: &crate::app::App, entry: &QfEntry) -> Value {
         (Value::from("text"), Value::from(entry.message.as_str())),
         (Value::from("valid"), Value::from(1i64)),
     ])
-}
-
-/// Extract a value from a `Value::Map` by string key.
-fn map_get<'a>(map: &'a [(Value, Value)], key: &str) -> Option<&'a Value> {
-    map.iter().find_map(|(k, v)| {
-        if let Value::String(s) = k
-            && s.as_str() == Some(key)
-        {
-            return Some(v);
-        }
-        None
-    })
 }
 
 /// Parse `fn_args[list_idx]` as a list of dicts and convert to `Vec<QfEntry>`.

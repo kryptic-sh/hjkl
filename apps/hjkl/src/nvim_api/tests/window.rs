@@ -1,5 +1,6 @@
 //! Window handle, focus, buffer-binding, cursor, and dimension tests.
 
+use super::super::wire::WINDOW_EXT;
 use super::*;
 use rmpv::Value;
 
