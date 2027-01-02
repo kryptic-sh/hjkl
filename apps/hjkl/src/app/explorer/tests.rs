@@ -1,5 +1,9 @@
 //! Tests for the file explorer.
 
+use super::render::{
+    nodes_from_buffer,
+    overlay_nodes_from_buffer,
+};
 use super::*;
 use std::fs;
 
