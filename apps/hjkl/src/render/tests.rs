@@ -1215,15 +1215,13 @@ fn screen_rect_is_real_terminal_rect_with_split() {
     );
 }
 
-// ── Fix 5: completion popup anchored to the stale slot-editor viewport ──
+// ── Fix 5: completion popup follows the window's scroll ─────────────────
 
-/// `completion_popup` used to read `app.slots()[slot_idx].editor.host().viewport()`
-/// — the SLOT bridge editor's viewport, which stays pinned at its
-/// creation `top_row` (#151: per-window editors own scroll, not the
-/// slot bridge). Scroll a window deep, open a completion popup anchored
-/// near the new (scrolled) cursor row, and check the popup actually
-/// renders near that row instead of computing a huge/garbage row from
-/// the stale `top_row=0` and vanishing off the 24-row screen entirely.
+/// `completion_popup` has to read the viewport of the window's own editor,
+/// which owns the scroll (#151). Scroll a window deep, open a completion
+/// popup anchored near the new (scrolled) cursor row, and check the popup
+/// actually renders near that row instead of vanishing off the 24-row
+/// screen.
 #[test]
 fn completion_popup_anchors_to_scrolled_window_not_stale_slot_viewport() {
     use crate::app::App;
@@ -1249,9 +1247,7 @@ fn completion_popup_anchors_to_scrolled_window_not_stale_slot_viewport() {
     terminal.draw(|f| frame(f, &mut app)).unwrap();
 
     // Scroll the WINDOW's own editor deep (mirrors real scroll: #151
-    // per-window editors own top_row) while leaving the SLOT bridge
-    // editor's viewport at its creation value (top_row=0) — exactly the
-    // divergence the bug depends on.
+    // per-window editors own top_row).
     let fw = app.focused_window();
     if let Some(e) = app.window_editors.get_mut(&fw) {
         e.host_mut().viewport_mut().top_row = 50;

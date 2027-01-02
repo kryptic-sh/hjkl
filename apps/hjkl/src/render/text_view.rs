@@ -189,9 +189,9 @@ pub(super) fn draw_text(
         //
         // Passing it explicitly (rather than `None` → the renderer's slot-buffer
         // fallback) matters because `BufferView.buffer` is the SHARED slot
-        // editor's buffer, whose cursor is a distinct object from the focused
-        // window editor's cursor; the two can diverge, and the fallback would
-        // then paint the cursorline on the wrong row.
+        // buffer, whose cursor is a distinct object from the focused window
+        // editor's cursor; the two can diverge, and the fallback would then
+        // paint the cursorline on the wrong row.
         cursor_line_row: Some(w_cursor_row),
         // Same reason as `cursor_line_row` directly above, for the other axis.
         // Without it the bar reads the shared slot buffer's cursor, which no

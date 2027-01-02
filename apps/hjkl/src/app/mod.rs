@@ -196,9 +196,8 @@ pub struct App {
     slots: Vec<BufferSlot>,
     /// Window list. Indexed by `WindowId`. Entries are `Option<AppWindow>`;
     /// closed windows are set to `None` so ids stay stable.
-    /// Each `AppWindow` stores the per-window cursor/scroll snapshot
-    /// (authoritative at all times). The slot editor's cursor/scroll are only
-    /// synced on focus changes, not before every keypress.
+    /// Per-window cursor and scroll live on the window's editor, in
+    /// `window_editors`.
     pub windows: Vec<Option<window::AppWindow>>,
     /// Per-window fold open/closed state, keyed by `WindowId` (window-level
     /// folds). The shared slot buffer only ever holds the *focused* window's

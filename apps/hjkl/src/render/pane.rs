@@ -42,11 +42,12 @@ pub(super) struct PaneState {
     pub(super) fold_enabled: bool,
 }
 
-/// Copy what drawing needs out of the window's editor (or its slot's).
+/// Copy what drawing needs out of the window's editor, or without one out of
+/// the slot.
 pub(super) fn pane_state(app: &App, win_id: window::WindowId, slot_idx: usize) -> PaneState {
     // Per-window state (#151 Phase D): settings, cursor, viewport, blame-view
     // come from THIS window's editor. Buffer + syntax spans + per-buffer
-    // metadata (blame data, diag/git signs) stay on the slot editor (shared).
+    // metadata (blame data, diag/git signs) stay on the slot (shared).
     // `is_blame` has no slot-level counterpart (#151 Stage 2b — it's
     // transient per-window UI state, never meant to persist beyond a
     // window's life); default it off in the (should-not-happen) fallback.

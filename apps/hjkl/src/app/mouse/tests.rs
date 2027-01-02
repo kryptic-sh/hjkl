@@ -230,10 +230,9 @@ fn cell_to_doc_with_visible_sign_first_text_cell_is_at_sign_w_plus_num_gw() {
 // ── Fix 3: cell_to_doc ignores soft wrap ────────────────────────────────
 
 /// Set window 0's wrap mode + text_width directly on its WINDOW editor's
-/// viewport (not the slot editor) — `cell_to_doc` reads
-/// `app.window_editor(win_id)` / `app.window_scroll(win_id)`, which after
-/// `reconcile_window_editors()` is a distinct copy from the slot editor
-/// (mirrors `cell_to_doc_unfocused_window_uses_window_scroll` above).
+/// viewport — `cell_to_doc` reads `app.window_editor(win_id)` /
+/// `app.window_scroll(win_id)` (mirrors
+/// `cell_to_doc_unfocused_window_uses_window_scroll` above).
 fn set_win0_wrap(app: &mut App, wrap: hjkl_buffer::Wrap, text_width: u16) {
     if let Some(e) = app.window_editors.get_mut(&0) {
         let vp = e.host_mut().viewport_mut();

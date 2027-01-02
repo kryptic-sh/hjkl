@@ -179,7 +179,7 @@ pub(super) fn set_lines(
             }
         }
     } else {
-        // Non-current buffer: operate on the slot's own editor.
+        // Non-current buffer: operate on the slot.
         let rope = match app.nvim_slot(buf_id) {
             Some(ed) => ed.buffer().rope(),
             None => return err(stdout, msgid, "invalid buffer id"),

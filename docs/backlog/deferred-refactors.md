@@ -28,31 +28,27 @@
   `checktime_all` and `AppTheme` look unresolvable (rustdoc not run); the doc of
   `indent_flash_bg` in `theme.rs` says 150 ms, but `INDENT_FLASH_DURATION` is 75
   ms; three doc links to `HOVER_DELAY` do not resolve, since it is private to
-  `event_loop/mod.rs`; the doc of `build_slot` names `wait_for_initial_result`,
-  which is gone, and says `App::new` always passes a path; `slots_mut` names
-  `active_slot_mut` and `load_stdin_buffer` names `event_loop::handle_key`,
-  which do not exist; a comment in `syntax.rs` lists the files that use its
-  re-exports, incompletely. In the renderer: `buffer_pane`, named in the docs of
+  `event_loop/mod.rs`; `slots_mut` names `active_slot_mut`, which does not
+  exist; a comment in `syntax.rs` lists the files that use its re-exports,
+  incompletely. In the renderer: `buffer_pane`, named in the docs of
   `render/mod.rs`, `theme.rs` and `app/buffer_slot.rs`, does not exist; the doc
   of `buffer_background_style` sits on `frame_background_style`;
   `diag_severity_style` has two opening sentences; comments in
   `app/mouse/coords.rs` and `folds.rs` of `hjkl-buffer` name a `render.rs` that
-  is a directory in `hjkl-buffer-tui` now. `render/popups.rs` says
-  `hit_test_window` reads the window editor, but it reads only `last_rect`. In
-  `app/mouse/`: the doc of `cell_to_doc` sits on `box_plan_doc_row` and
-  describes a `line_fn` callback that does not exist, and `Zone::None` is
-  documented as "e.g. the status line", which has `Zone::StatusLine`. In
-  `nvim_api/`: `replace_termcodes` documents `<C-x>` for letters only but also
-  turns digits into control bytes, and `byte_col_to_char_col` does not say that
-  a negative column means the line end. Comments in `chord_routing.rs`,
-  `keymap_build.rs`, `hjkl-app`'s `keymap_actions.rs` and the tests `lsp.rs`,
-  `splits_windows.rs` and `misc.rs` place code in `event_loop.rs` that is not
-  there. In `app/quickfix/`: `qf_rebuild_dock_buffer` points at an argument in
-  the module doc that is not there and lists `directory` and
-  `preview_highlighters`, which `qf_dock_spans` does not read; the doc of
-  `set_loclist` says it opens the popup, but it fills the list and closes the
-  dock; other docs say "popup" for what is the dock now. In
-  `app/prompt/completion.rs`, the doc of `accept_command_completion` sits on
+  is a directory in `hjkl-buffer-tui` now. In `app/mouse/`: the doc of
+  `cell_to_doc` sits on `box_plan_doc_row` and describes a `line_fn` callback
+  that does not exist, and `Zone::None` is documented as "e.g. the status line",
+  which has `Zone::StatusLine`. In `nvim_api/`: `replace_termcodes` documents
+  `<C-x>` for letters only but also turns digits into control bytes, and
+  `byte_col_to_char_col` does not say that a negative column means the line end.
+  Comments in `chord_routing.rs`, `keymap_build.rs`, `hjkl-app`'s
+  `keymap_actions.rs` and the tests `lsp.rs`, `splits_windows.rs` and `misc.rs`
+  place code in `event_loop.rs` that is not there. In `app/quickfix/`:
+  `qf_rebuild_dock_buffer` points at an argument in the module doc that is not
+  there and lists `directory` and `preview_highlighters`, which `qf_dock_spans`
+  does not read; the doc of `set_loclist` says it opens the popup, but it fills
+  the list and closes the dock; other docs say "popup" for what is the dock now.
+  In `app/prompt/completion.rs`, the doc of `accept_command_completion` sits on
   `computed_command_accept_text`. In `app/explorer/`: the module doc of `mod.rs`
   calls the explorer a read-only buffer, but it is modifiable; the doc of
   `ID_SEP` says it is re-exported, but it is only imported; the doc of

@@ -439,8 +439,8 @@ pub(super) fn set_width(
 /// Return the headless buffer-pane area that the layout tree is divided into.
 ///
 /// `build_app` stores the BUFFER-PANE height (total terminal height minus the
-/// 1-row status line) directly in the slot editor and the initial window
-/// editor. Subsequent splits inherit that height via `make_view_editor`.
+/// 1-row status line) in the initial window editor. Subsequent splits
+/// inherit that height via `make_view_editor`.
 /// Therefore `vp.height` already IS the buffer-pane height — no further
 /// subtraction is needed here.
 ///

@@ -37,12 +37,8 @@ pub(super) fn completion_popup(frame: &mut Frame, app: &App, buf_area: Rect) {
     let fw = app.focused_window();
     let win_rect = app.windows[fw].as_ref().and_then(|w| w.last_rect);
     let (base_x, base_y) = win_rect.map_or((buf_area.x, buf_area.y), |r| (r.x, r.y));
-    // Per-window viewport lives on the window's own editor (#151 Phase D) —
-    // per-window editors own scroll, but the SLOT bridge editor's viewport
-    // stays pinned at its creation top_row. Reading the slot viewport here
-    // (as this used to) anchored the popup using a stale top_row once the
-    // window had scrolled independently of the slot (mouse/coords.rs's
-    // `hit_test_window` reads the window editor first for the same reason).
+    // Per-window viewport lives on the window's own editor (#151 Phase D), so
+    // the popup follows the top_row this window has scrolled to.
     let focused_editor = app.window_editor(fw);
     let vp = focused_editor.host().viewport();
     let vp_top = vp.top_row;

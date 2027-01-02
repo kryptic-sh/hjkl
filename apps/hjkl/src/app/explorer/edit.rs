@@ -601,8 +601,7 @@ impl App {
         self.explorer_rebuild_buffer();
         // Open a line below + enter insert (autoindent copies the dir's indent).
         // Dispatch to the focused window's editor (#151 Phase D / #252) — that's
-        // the one render + reconcile read; the slot editor is just a content
-        // bridge and is never the dispatched editor.
+        // the one render + reconcile read.
         hjkl_vim_tui::handle_key(
             self.active_editor_mut(),
             &ttyr::event::KeyEvent::new(
@@ -635,7 +634,7 @@ impl App {
     pub(crate) fn explorer_paste_in_dir(&mut self) -> bool {
         use super::reconcile::ID_SEP;
         // Guard: explorer slot must exist. Editing goes through the focused
-        // window's editor (#151 Phase D / #252), not the slot bridge.
+        // window's editor (#151 Phase D / #252).
         if self.explorer_slot_idx().is_none() {
             return false;
         }

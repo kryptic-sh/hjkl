@@ -1276,8 +1276,7 @@ fn explorer_i_enters_insert() {
     assert!(app.explorer_buf_focused());
     // Press `i`.
     app.handle_keypress(key(KeyCode::Char('i')));
-    // Mode lives on the focused window's editor (#151 Phase D), not the slot
-    // bridge editor (which is never dispatched).
+    // Mode lives on the focused window's editor (#151 Phase D).
     assert_eq!(
         app.active_editor().vim_mode(),
         hjkl_engine::VimMode::Insert,

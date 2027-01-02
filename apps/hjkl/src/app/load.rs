@@ -38,15 +38,11 @@ fn is_path_writable(path: &std::path::Path) -> bool {
 
 /// Build a [`BufferSlot`] from disk content.
 ///
-/// - `path = None` → empty unnamed scratch buffer (used by `:bd` on the
-///   last slot; today `open_new_slot`/`App::new` always pass `Some(path)`,
-///   but accepting `None` lets future call sites converge here too).
+/// - `path = None` → empty unnamed scratch buffer (the first slot when no
+///   file is named).
 /// - `path = Some(p)` and file missing → `is_new_file = true`,
 ///   buffer empty, filename retained.
 /// - `path = Some(p)` and file unreadable → `Err`.
-///
-/// Both original call sites used `wait_for_initial_result(150ms)`; that
-/// method is kept here as the single canonical timeout.
 ///
 /// `live_modeline` is the running session's `('modeline', 'modelines')` pair,
 /// or `None` to take them from `config`.
@@ -337,7 +333,7 @@ impl App {
     /// Clears `start_screen` — without this the splash (rendered by
     /// `render/mod.rs` whenever `start_screen.is_some()`, covering the whole
     /// buffer area) would hide the just-loaded content until the user's
-    /// first keypress dismisses it (see `event_loop::handle_key`).
+    /// first keypress dismisses it (see `App::dismiss_popups`).
     pub(crate) fn load_stdin_buffer(&mut self, text: &str) {
         self.start_screen = None;
         let idx = self.active_index();
