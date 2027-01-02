@@ -38,6 +38,7 @@ mod options;
 mod params;
 mod server;
 mod tabpage;
+mod vars;
 mod window;
 mod wire;
 
@@ -64,9 +65,7 @@ use options::coerce_option_display;
 use params::{
     as_array,
     map_get,
-    param_buf,
     param_str,
-    param_win,
 };
 use wire::{
     buf_handle,
@@ -524,178 +523,19 @@ fn dispatch(
         }
 
         // ── global variable store (g:) ────────────────────────────────────────
-        "nvim_set_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 0) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let value = match p.get(1) {
-                Some(v) => v.clone(),
-                None => return err(stdout, msgid, "params[1] (value) missing"),
-            };
-            app.nvim_gvars.insert(name, value);
-            ok(stdout, msgid, Value::Nil)
-        }
-
-        "nvim_get_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 0) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_gvars.get(&name) {
-                Some(v) => ok(stdout, msgid, v.clone()),
-                None => err(stdout, msgid, &format!("Key not found: {name}")),
-            }
-        }
-
-        "nvim_del_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 0) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_gvars.remove(&name) {
-                Some(_) => ok(stdout, msgid, Value::Nil),
-                None => err(stdout, msgid, &format!("Key not found: {name}")),
-            }
-        }
+        "nvim_set_var" => vars::set_var(app, params, stdout, msgid),
+        "nvim_get_var" => vars::get_var(app, params, stdout, msgid),
+        "nvim_del_var" => vars::del_var(app, params, stdout, msgid),
 
         // ── buffer-local variable store (b:) ──────────────────────────────────
-        "nvim_buf_set_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let buf_id = match param_buf(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.nvim_current_buffer_id(),
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 1) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let value = match p.get(2) {
-                Some(v) => v.clone(),
-                None => return err(stdout, msgid, "params[2] (value) missing"),
-            };
-            app.nvim_bvars.insert((buf_id, name), value);
-            ok(stdout, msgid, Value::Nil)
-        }
-
-        "nvim_buf_get_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let buf_id = match param_buf(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.nvim_current_buffer_id(),
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 1) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_bvars.get(&(buf_id, name.clone())) {
-                Some(v) => ok(stdout, msgid, v.clone()),
-                None => err(stdout, msgid, &format!("Key not found: {name}")),
-            }
-        }
-
-        "nvim_buf_del_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let buf_id = match param_buf(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.nvim_current_buffer_id(),
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 1) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_bvars.remove(&(buf_id, name.clone())) {
-                Some(_) => ok(stdout, msgid, Value::Nil),
-                None => err(stdout, msgid, &format!("Key not found: {name}")),
-            }
-        }
+        "nvim_buf_set_var" => vars::buf_set_var(app, params, stdout, msgid),
+        "nvim_buf_get_var" => vars::buf_get_var(app, params, stdout, msgid),
+        "nvim_buf_del_var" => vars::buf_del_var(app, params, stdout, msgid),
 
         // ── window-local variable store (w:) ──────────────────────────────────
-        "nvim_win_set_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let win_id = match param_win(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.nvim_current_window_id(),
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 1) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let value = match p.get(2) {
-                Some(v) => v.clone(),
-                None => return err(stdout, msgid, "params[2] (value) missing"),
-            };
-            app.nvim_wvars.insert((win_id, name), value);
-            ok(stdout, msgid, Value::Nil)
-        }
-
-        "nvim_win_get_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let win_id = match param_win(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.nvim_current_window_id(),
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 1) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_wvars.get(&(win_id, name.clone())) {
-                Some(v) => ok(stdout, msgid, v.clone()),
-                None => err(stdout, msgid, &format!("Key not found: {name}")),
-            }
-        }
-
-        "nvim_win_del_var" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let win_id = match param_win(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.nvim_current_window_id(),
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let name = match param_str(p, 1) {
-                Ok(s) => s,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_wvars.remove(&(win_id, name.clone())) {
-                Some(_) => ok(stdout, msgid, Value::Nil),
-                None => err(stdout, msgid, &format!("Key not found: {name}")),
-            }
-        }
+        "nvim_win_set_var" => vars::win_set_var(app, params, stdout, msgid),
+        "nvim_win_get_var" => vars::win_get_var(app, params, stdout, msgid),
+        "nvim_win_del_var" => vars::win_del_var(app, params, stdout, msgid),
 
         // ── keymap API ────────────────────────────────────────────────────────
         "nvim_set_keymap" => {
