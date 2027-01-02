@@ -227,8 +227,8 @@ impl App {
         // but trimming first keeps the two hooks independent and correct
         // on their own).
         //
-        // Note: `:w!` is not distinguished from `:w` at the ExEffect
-        // level in v1 — both hooks always fire when their option is true.
+        // Note: `force` does not reach the hooks: `:w!` runs them as `:w`
+        // does.
         let s = self.slots[idx].settings().clone();
         // Both hooks rewrite the buffer, so a buffer that cannot be
         // edited (`nomodifiable` or the blame view) skips them and
