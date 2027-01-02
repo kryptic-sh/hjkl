@@ -10,6 +10,19 @@ use super::disk_baseline::{
     OnDisk,
 };
 
+/// Pending dirty-buffer disk-change prompt state (issue #241).
+///
+/// Set when the focused, modified buffer's on-disk file changes underneath it.
+/// Key presses route to [`App::handle_disk_change_key`] while this is `Some`:
+/// `k` keeps the buffer, `r` reloads from disk (discarding edits), `d` opens a
+/// `:DiffOrig` split of buffer vs disk.
+pub struct PendingDiskChange {
+    /// Buffer whose file changed (the focused one when it was raised).
+    pub buffer_id: u64,
+    /// Path of the file that changed on disk.
+    pub path: std::path::PathBuf,
+}
+
 impl App {
     /// Handle a keypress while the dirty-buffer disk-change prompt is active (#241).
     ///

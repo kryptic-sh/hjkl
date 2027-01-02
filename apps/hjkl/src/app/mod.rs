@@ -95,6 +95,7 @@ pub mod window;
 use crate::completion::Completion;
 use hjkl_info_popup::InfoPopup;
 
+pub use disk_change::PendingDiskChange;
 pub use origin::Origin;
 pub use outcome::{
     BusMark,
@@ -798,19 +799,6 @@ pub struct App {
     /// per buffer and clones a String per unique word. `None` until the
     /// first harvest runs.
     buffer_words_cache: Option<lsp_glue::BufferWordsCache>,
-}
-
-/// Pending dirty-buffer disk-change prompt state (issue #241).
-///
-/// Set when the focused, modified buffer's on-disk file changes underneath it.
-/// Key presses route to [`App::handle_disk_change_key`] while this is `Some`:
-/// `k` keeps the buffer, `r` reloads from disk (discarding edits), `d` opens a
-/// `:DiffOrig` split of buffer vs disk.
-pub struct PendingDiskChange {
-    /// Buffer whose file changed (the focused one when it was raised).
-    pub buffer_id: u64,
-    /// Path of the file that changed on disk.
-    pub path: std::path::PathBuf,
 }
 
 /// Cached side-by-side alignment for the active diff pair (issue #208 Phase 2).
