@@ -88,6 +88,7 @@ deletes its file and its line.
 - [The explorer and `q:` ignore the config's options](special-window-options.md)
 - [A stash apply that failed halfway cannot be retried](stash-apply-partial-retry.md)
 - [A stash message that is not UTF-8 empties the stash picker](stash-scan-non-utf8.md)
+- [Status line: diagnostic colours, and names that are not UTF-8](status-line-gaps.md)
 - [A refused `:s///c` still updates the repeat state](substitute-confirm-repeat-state.md)
 - [Tab-bar clicks ignore the filetype icon](tab-bar-click-ranges.md)
 - [Text objects and sentence motions: gaps against vim](text-object-gaps.md)
