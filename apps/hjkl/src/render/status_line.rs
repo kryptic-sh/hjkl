@@ -86,16 +86,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     // ── Left side ────────────────────────────────────────────────────────────
     // Note: recording @r is handled in build_status_line as a full-line
     // takeover (vim bottom-line behaviour). It never reaches this path.
-    bar.left.push(mode_segment(mode, &theme));
-
-    {
-        let pc = app.active_editor().pending_count();
-        let po = app.active_editor().pending_op();
-        let po_str = po.map(|s| s.to_string());
-        if let Some(seg) = pending_segment(pc.map(|n| n as u64), po_str.as_deref(), &theme) {
-            bar.left.push(seg);
-        }
-    }
+    push_mode_segments(&mut bar, app, mode, &theme);
 
     // Filename with tags.
     let ro_tag = if app.active_editor().is_readonly() {
@@ -320,6 +311,20 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     });
 
     hjkl_statusline_tui::to_line(&bar, width)
+}
+
+/// Push the mode block and, while a count or an operator is pending, its block.
+fn push_mode_segments(bar: &mut Bar, app: &App, mode: &str, theme: &StatusTheme) {
+    bar.left.push(mode_segment(mode, theme));
+
+    {
+        let pc = app.active_editor().pending_count();
+        let po = app.active_editor().pending_op();
+        let po_str = po.map(|s| s.to_string());
+        if let Some(seg) = pending_segment(pc.map(|n| n as u64), po_str.as_deref(), theme) {
+            bar.left.push(seg);
+        }
+    }
 }
 
 /// Build a [`PromptTheme`] from the app's [`crate::theme::UiTheme`].
