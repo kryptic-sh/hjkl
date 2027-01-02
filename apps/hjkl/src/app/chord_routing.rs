@@ -1047,7 +1047,7 @@ impl App {
     /// **Popup-mode note:** this intentionally reads only the Normal pending
     /// buffer.  When the editor is in Visual or Insert mode the Normal buffer
     /// is empty, so callers see an empty `Vec` and suppress the popup.  See
-    /// the comment in `render.rs::which_key_popup` for the full rationale.
+    /// the comment in `render/popups.rs::which_key_popup` for the full rationale.
     pub fn active_which_key_prefix(&self) -> Vec<hjkl_keymap::KeyEvent> {
         let trie = self.ctx_keymap().pending(hjkl_vim::Mode::Normal);
         if !trie.is_empty() {

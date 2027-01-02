@@ -9,6 +9,7 @@ use crate::app::{
     DiagSeverity,
     window,
 };
+use hjkl_engine::Host;
 use hjkl_vim::VimEditorExt;
 use ratatui::style::Modifier;
 

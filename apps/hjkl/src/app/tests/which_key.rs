@@ -314,7 +314,7 @@ fn which_key_no_pending_popup_suppressed() {
     // When no prefix is pending, active_which_key_prefix returns an empty Vec.
     // The render path checks pending.is_empty() and skips the popup.
     // This test verifies that active_which_key_prefix is empty on a fresh app
-    // (no keys fed yet), matching the popup-suppression guard in render.rs.
+    // (no keys fed yet), matching the popup-suppression guard in render/popups.rs.
     let app = App::new(None, false, None, None).unwrap();
     let pending = app.active_which_key_prefix();
     assert!(
@@ -424,7 +424,7 @@ fn which_key_visual_mode_suppresses_popup() {
     // active_which_key_prefix reads the NORMAL mode pending buffer.
     // After entering Visual mode the Normal buffer stays empty (no prefix was
     // accumulated in Normal), so active_which_key_prefix returns empty — which
-    // is the "popup off" signal in render.rs (pending.is_empty() &&
+    // is the "popup off" signal in render/popups.rs (pending.is_empty() &&
     // !which_key_sticky).
     let mut app = App::new(None, false, None, None).unwrap();
 
@@ -451,7 +451,7 @@ fn which_key_sticky_root_includes_fsm_entries() {
     // With which_key_sticky = true and an empty pending prefix, entries_for at
     // the Normal root must include BOTH FSM root entries (e.g. `h`, `{`) AND
     // app root entries (e.g. `h` shadowed as "char left", `:` as "open command
-    // prompt").  The sticky flag itself is a render.rs concern; this test drives
+    // prompt").  The sticky flag itself is a render/popups.rs concern; this test drives
     // entries_for directly to confirm the underlying data is correct.
     let mut app = App::new(None, false, None, None).unwrap();
     app.which_key_sticky = true;
