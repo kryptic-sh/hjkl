@@ -78,21 +78,7 @@ impl App {
         }
 
         // ── <C-f> mid-prompt: switch into the ex cmdline window ──────────────
-        if key.key == KeyCode::Char('f') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            if let Some(field) = self.command_field.take() {
-                let text = field.text();
-                let (_, col) = field.cursor();
-                self.completion = None;
-                self.command_completion_range = None;
-                // The window runs the line as the prompt's origin, not as
-                // whichever key pressed `<C-f>`.
-                let origin = std::mem::replace(&mut self.command_prompt_origin, Origin::Typed);
-                self.restore_previewed_theme();
-                self.prompt_history_index = None;
-                self.prompt_user_input = None;
-                let prefill = Some((text, col));
-                self.open_cmdline_window(CmdLineKind::Ex, prefill, origin);
-            }
+        if self.command_window_key(&key) {
             return;
         }
 
@@ -324,6 +310,29 @@ impl App {
                 &mut self.prompt_user_input,
                 field,
             );
+            return true;
+        }
+        false
+    }
+
+    /// `<C-f>`: move the line into the command-line window. `false` leaves the
+    /// key to the caller.
+    fn command_window_key(&mut self, key: &ttyr::event::KeyEvent) -> bool {
+        if key.key == KeyCode::Char('f') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            if let Some(field) = self.command_field.take() {
+                let text = field.text();
+                let (_, col) = field.cursor();
+                self.completion = None;
+                self.command_completion_range = None;
+                // The window runs the line as the prompt's origin, not as
+                // whichever key pressed `<C-f>`.
+                let origin = std::mem::replace(&mut self.command_prompt_origin, Origin::Typed);
+                self.restore_previewed_theme();
+                self.prompt_history_index = None;
+                self.prompt_user_input = None;
+                let prefill = Some((text, col));
+                self.open_cmdline_window(CmdLineKind::Ex, prefill, origin);
+            }
             return true;
         }
         false
