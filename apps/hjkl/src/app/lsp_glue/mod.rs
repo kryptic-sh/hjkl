@@ -10,6 +10,7 @@ mod language;
 mod notify;
 mod position;
 mod state;
+mod workspace_edit;
 
 use std::path::PathBuf;
 
