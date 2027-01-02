@@ -75,6 +75,7 @@ deletes its file and its line.
 - [Glued `:r!cmd` and `:read!cmd` are rejected](read-bang-glued.md)
 - [A register outlives a command that does not use it](register-survives-commands.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
+- [A reload can block on a pipe](reload-of-special-files.md)
 - [RPC: writes ignore `modifiable`, and positions in Visual mode](rpc-buffer-and-position-gaps.md)
 - [RPC key input misses some key-notation tags](rpc-input-key-notation.md)
 - [`nvim_set_keymap` builds a line that is split at blanks](rpc-keymap-arguments.md)
