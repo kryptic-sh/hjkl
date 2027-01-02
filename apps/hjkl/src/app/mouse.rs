@@ -870,7 +870,7 @@ pub fn tabs_total_width(app: &App) -> usize {
 
 /// Compute the x-position ranges for each tab label on the unified top bar.
 ///
-/// Mirrors the layout logic in `render::top_bar` (right-aligned tabs).
+/// Mirrors the layout logic in `render::top_bar::top_bar` (right-aligned tabs).
 /// `start_x` is the column where tabs begin: `bar_width - tabs_total_width()`.
 ///
 /// Each tab occupies `[start, end)` cells in absolute screen columns.
@@ -926,7 +926,7 @@ pub fn tab_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
 /// available to buffers (`bar_width - tabs_total_width` when tabs are shown,
 /// `bar_width` otherwise).
 ///
-/// Mirrors `render::top_bar` (separator `│` between entries, label formatted
+/// Mirrors `render::top_bar::top_bar` (separator `│` between entries, label formatted
 /// as ` name ` or ` name+ ` when dirty).
 pub fn buffer_line_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
     let show_tabs = app.tabs.len() > 1;
