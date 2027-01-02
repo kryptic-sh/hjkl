@@ -81,7 +81,6 @@ mod picker_glue;
 mod prompt;
 pub mod quickfix;
 mod recovery;
-mod recovery_queue;
 mod run;
 mod settle;
 mod slot_removal;
