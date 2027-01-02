@@ -73,78 +73,17 @@ impl App {
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) => {
-                use crate::app::mouse;
-
                 // ── Phase 9: border drag ──────────────────────────
-                if let Some(drag) = self.border_drag {
-                    let new_pos = match drag.orientation {
-                        mouse::SplitOrientation::Vertical => me.column,
-                        mouse::SplitOrientation::Horizontal => me.row,
-                    };
-                    if drag.dock {
-                        // Dock resize (#63 Phase A/B) is delta-based against
-                        // the live config width/height, not a ratio
-                        // recompute — there's no split origin/total to work
-                        // from. Persistence happens once on release, not per
-                        // drag frame (see the `Up` arm below).
-                        let delta = new_pos as i32 - drag.last_pos as i32;
-                        match drag.orientation {
-                            mouse::SplitOrientation::Vertical => self.resize_dock_width_by(delta),
-                            // The bottom dock sits BELOW its top border, so
-                            // dragging the border down (positive row delta)
-                            // shrinks it — the inverse sign of the width
-                            // case, where dragging right (positive col
-                            // delta) grows the (left-anchored) dock.
-                            mouse::SplitOrientation::Horizontal => {
-                                self.resize_dock_height_by(-delta)
-                            }
-                        }
-                    } else {
-                        let split_pos = new_pos.saturating_sub(drag.split_origin);
-                        self.resize_split_to(
-                            drag.orientation,
-                            drag.split_origin,
-                            drag.split_total,
-                            split_pos,
-                        );
-                    }
-                    if let Some(d) = self.border_drag.as_mut() {
-                        d.last_pos = new_pos;
-                    }
-                    return MouseOutcome::Continue;
+                if let Some(outcome) = self.drag_border(me) {
+                    return outcome;
                 }
 
-                let win_id = self.focused_window();
-                if let Some((doc_row, doc_col)) =
-                    mouse::cell_to_doc(self, win_id, me.column, me.row)
-                {
-                    // Begin drag on first drag event if not already in
-                    // visual mode.
-                    if self.active_editor().vim_mode() != VimMode::Visual {
-                        self.active_editor_mut().mouse_begin_drag();
-                    }
-                    self.active_editor_mut()
-                        .mouse_extend_drag_doc(doc_row, doc_col);
-                    self.sync_after_engine_mutation_deferred();
-                }
+                self.drag_text(me);
             }
             // Up: clear any active border drag; vim stays in
             // Visual after a text drag-release — no-op otherwise.
             MouseEventKind::Up(MouseButton::Left) if self.border_drag.is_some() => {
-                use crate::app::mouse;
-                // Dock drags persist once here on release, rather than per
-                // drag-frame (`<C-w><`/`<C-w>>`/`<C-w>+`/`<C-w>-` persist per
-                // press instead — see `App::persist_dock_width`'s doc
-                // comment).
-                if let Some(drag) = self.border_drag
-                    && drag.dock
-                {
-                    match drag.orientation {
-                        mouse::SplitOrientation::Vertical => self.persist_dock_width(),
-                        mouse::SplitOrientation::Horizontal => self.persist_dock_height(),
-                    }
-                }
-                self.border_drag = None;
+                self.end_border_drag()
             }
 
             // ── P4.3: Middle-click → primary-selection paste ──────
@@ -788,5 +727,82 @@ impl App {
             }
         }
         None
+    }
+
+    /// Move the border being dragged, resizing its dock or split.
+    fn drag_border(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        use crate::app::mouse;
+
+        if let Some(drag) = self.border_drag {
+            let new_pos = match drag.orientation {
+                mouse::SplitOrientation::Vertical => me.column,
+                mouse::SplitOrientation::Horizontal => me.row,
+            };
+            if drag.dock {
+                // Dock resize (#63 Phase A/B) is delta-based against
+                // the live config width/height, not a ratio
+                // recompute — there's no split origin/total to work
+                // from. Persistence happens once on release, not per
+                // drag frame (see `end_border_drag` below).
+                let delta = new_pos as i32 - drag.last_pos as i32;
+                match drag.orientation {
+                    mouse::SplitOrientation::Vertical => self.resize_dock_width_by(delta),
+                    // The bottom dock sits BELOW its top border, so
+                    // dragging the border down (positive row delta)
+                    // shrinks it — the inverse sign of the width
+                    // case, where dragging right (positive col
+                    // delta) grows the (left-anchored) dock.
+                    mouse::SplitOrientation::Horizontal => self.resize_dock_height_by(-delta),
+                }
+            } else {
+                let split_pos = new_pos.saturating_sub(drag.split_origin);
+                self.resize_split_to(
+                    drag.orientation,
+                    drag.split_origin,
+                    drag.split_total,
+                    split_pos,
+                );
+            }
+            if let Some(d) = self.border_drag.as_mut() {
+                d.last_pos = new_pos;
+            }
+            return Some(MouseOutcome::Continue);
+        }
+        None
+    }
+
+    /// Extend the focused window's selection to the dragged cell.
+    fn drag_text(&mut self, me: ttyr::event::MouseEvent) {
+        use crate::app::mouse;
+
+        let win_id = self.focused_window();
+        if let Some((doc_row, doc_col)) = mouse::cell_to_doc(self, win_id, me.column, me.row) {
+            // Begin drag on first drag event if not already in
+            // visual mode.
+            if self.active_editor().vim_mode() != VimMode::Visual {
+                self.active_editor_mut().mouse_begin_drag();
+            }
+            self.active_editor_mut()
+                .mouse_extend_drag_doc(doc_row, doc_col);
+            self.sync_after_engine_mutation_deferred();
+        }
+    }
+
+    /// Release the dragged border.
+    fn end_border_drag(&mut self) {
+        use crate::app::mouse;
+        // Dock drags persist once here on release, rather than per
+        // drag-frame (`<C-w><`/`<C-w>>`/`<C-w>+`/`<C-w>-` persist per
+        // press instead — see `App::persist_dock_width`'s doc
+        // comment).
+        if let Some(drag) = self.border_drag
+            && drag.dock
+        {
+            match drag.orientation {
+                mouse::SplitOrientation::Vertical => self.persist_dock_width(),
+                mouse::SplitOrientation::Horizontal => self.persist_dock_height(),
+            }
+        }
+        self.border_drag = None;
     }
 }
