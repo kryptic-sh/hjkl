@@ -313,18 +313,7 @@ impl App {
         let was_exit = self.exit_requested;
         let raw = cmd.trim();
         if !raw.is_empty() && origin.records_history() {
-            // Capture for `@:` repeat (Phase 5d, kryptic-sh/hjkl#71).
-            // Vim captures every typed command including errored ones; match
-            // that. The literal user text is stored; replay re-runs through
-            // `run` with a non-typed origin, so it does not record again.
-            self.last_ex_command = Some(raw.to_string());
-            self.registers
-                .lock()
-                .unwrap()
-                .set_last_command(Some(raw.to_string()));
-            // Phase 1 (#37): push to ex history ring.
-            let raw_owned = raw.to_string();
-            Self::push_history(&mut self.ex_history, &raw_owned);
+            self.record_typed_ex(raw);
         }
         // Split the line on unescaped `|` (vim's `:help :bar`) and run each
         // command in order inside this one outcome envelope. A segment that
@@ -342,6 +331,23 @@ impl App {
         }
         self.settle();
         Outcome::capture(&self.bus, mark, !was_exit && self.exit_requested)
+    }
+
+    /// Record a typed ex line as the `@:` target, the `":` register and the
+    /// newest history entry.
+    fn record_typed_ex(&mut self, raw: &str) {
+        // Capture for `@:` repeat (Phase 5d, kryptic-sh/hjkl#71).
+        // Vim captures every typed command including errored ones; match
+        // that. The literal user text is stored; replay re-runs through
+        // `run` with a non-typed origin, so it does not record again.
+        self.last_ex_command = Some(raw.to_string());
+        self.registers
+            .lock()
+            .unwrap()
+            .set_last_command(Some(raw.to_string()));
+        // Phase 1 (#37): push to ex history ring.
+        let raw_owned = raw.to_string();
+        Self::push_history(&mut self.ex_history, &raw_owned);
     }
 
     /// Run one key action with `origin`, settle and report what it pushed.
