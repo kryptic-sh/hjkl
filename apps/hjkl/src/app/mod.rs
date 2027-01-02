@@ -435,8 +435,8 @@ pub struct App {
     /// profile during mouse drags. `None` forces a recompute.
     pub(crate) last_synced_syntax_view: Option<(hjkl_lsp::BufferId, usize, u16, u64)>,
     /// User config (bundled defaults + optional XDG overrides). Tests
-    /// receive `Config::default()` (the bundled values); main wires the
-    /// XDG-merged value via [`Self::with_config`] before entering the
+    /// receive `Config::default()` (the bundled values); `build_app` in
+    /// main.rs wires the XDG-merged value via [`Self::with_config`] before entering the
     /// event loop.
     pub config: hjkl_app::config::Config,
     /// Explicit swap directory (mirrors [`hjkl_app::trash::TrashRoot`]).

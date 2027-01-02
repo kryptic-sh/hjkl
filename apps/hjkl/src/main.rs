@@ -138,10 +138,7 @@ fn main() -> Result<()> {
         std::process::exit(run_without_terminal(args)?);
     }
 
-    let UserConfig {
-        config: cfg,
-        path: cfg_path,
-    } = load_user_config(&args);
+    let user_config = load_user_config(&args);
     // `hjkl -` (vim/nvim `-`): read the buffer from stdin instead of opening
     // a file. Only recognised here in the TUI path — `--headless -` falls
     // through to headless's own file-loading, which treats `-` as a literal
@@ -158,40 +155,14 @@ fn main() -> Result<()> {
     } else {
         args.files.first().cloned()
     };
-    // Glyph set, resolved once at startup: flag > `HJKL_GLYPH_MODE` > config >
-    // auto.
-    let (glyph_mode, glyph_warnings) = glyph_mode::pick(
+    let mut app = build_app(
+        initial_file,
+        args.readonly,
+        args.line,
+        args.pattern,
         args.glyph_mode,
-        std::env::var(glyph_mode::ENV_VAR).ok().as_deref(),
-        &cfg.editor.glyph_mode,
-    );
-    for w in glyph_warnings {
-        eprintln!("{w}");
-    }
-    let base_app = app::App::new(initial_file, args.readonly, args.line, args.pattern)?
-        .with_glyphs(glyph_mode.resolve())
-        .with_config(cfg.clone());
-    let base_app = match cfg_path {
-        Some(p) => base_app.with_config_path(p),
-        None => base_app,
-    };
-
-    let mut app = if cfg.lsp.enabled {
-        let mgr = hjkl_lsp::LspManager::spawn(cfg.lsp.clone());
-        base_app.with_lsp(mgr)
-    } else {
-        base_app
-    };
-    // Apply the configured colorscheme (#303). `App::new` seeds the dark theme;
-    // resolve the config name to a bundled scheme (`tokyonight`/`dark`/`light`)
-    // and install its UI chrome + syntax. Unknown non-empty names warn and keep
-    // the dark fallback rather than aborting, so a typo still opens the editor.
-    if !app.apply_named_theme(&cfg.theme.name) {
-        eprintln!(
-            "hjkl: warning: theme.name = {:?} is not a bundled colorscheme; falling back to \"dark\"",
-            cfg.theme.name
-        );
-    }
+        user_config,
+    )?;
     // `-n`: disable swap files for the rest of the session. Must run before
     // stdin loading and the extra-files loop below so nothing opened this
     // session ever arms or writes a swap. This also removes the swap `new()`
@@ -491,6 +462,57 @@ fn load_user_config(args: &Args) -> UserConfig {
         config: cfg,
         path: cfg_path,
     }
+}
+
+/// Build the TUI's app on `initial_file`, with the glyph set, the user config,
+/// the language servers and the colorscheme applied.
+fn build_app(
+    initial_file: Option<PathBuf>,
+    readonly: bool,
+    line: Option<usize>,
+    pattern: Option<String>,
+    glyph_flag: Option<capr::GlyphMode>,
+    user_config: UserConfig,
+) -> Result<app::App> {
+    let UserConfig {
+        config: cfg,
+        path: cfg_path,
+    } = user_config;
+    // Glyph set, resolved once at startup: flag > `HJKL_GLYPH_MODE` > config >
+    // auto.
+    let (glyph_mode, glyph_warnings) = glyph_mode::pick(
+        glyph_flag,
+        std::env::var(glyph_mode::ENV_VAR).ok().as_deref(),
+        &cfg.editor.glyph_mode,
+    );
+    for w in glyph_warnings {
+        eprintln!("{w}");
+    }
+    let base_app = app::App::new(initial_file, readonly, line, pattern)?
+        .with_glyphs(glyph_mode.resolve())
+        .with_config(cfg.clone());
+    let base_app = match cfg_path {
+        Some(p) => base_app.with_config_path(p),
+        None => base_app,
+    };
+
+    let mut app = if cfg.lsp.enabled {
+        let mgr = hjkl_lsp::LspManager::spawn(cfg.lsp.clone());
+        base_app.with_lsp(mgr)
+    } else {
+        base_app
+    };
+    // Apply the configured colorscheme (#303). `App::new` seeds the dark theme;
+    // resolve the config name to a bundled scheme (`tokyonight`/`dark`/`light`)
+    // and install its UI chrome + syntax. Unknown non-empty names warn and keep
+    // the dark fallback rather than aborting, so a typo still opens the editor.
+    if !app.apply_named_theme(&cfg.theme.name) {
+        eprintln!(
+            "hjkl: warning: theme.name = {:?} is not a bundled colorscheme; falling back to \"dark\"",
+            cfg.theme.name
+        );
+    }
+    Ok(app)
 }
 
 /// Puts the terminal in the state the editor runs in: raw mode, the

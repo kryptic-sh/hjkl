@@ -164,11 +164,11 @@ impl App {
         let directory = std::sync::Arc::new(directory);
         let mut syntax = syntax::layer_with_theme(theme.syntax.clone(), directory.clone());
         let buffer_id: BufferId = 1;
-        // App::new uses bundled config defaults; main wires the XDG-merged
-        // value via `with_config` after construction. For build_slot's
+        // App::new uses bundled config defaults; `build_app` in main.rs wires
+        // the XDG-merged value via `with_config` after construction. For build_slot's
         // initial Options seed, the bundled defaults are correct because
-        // tests never customize config and main re-applies overrides via
-        // `apply_options` after `with_config`.
+        // tests never customize config and `build_app` re-applies overrides
+        // via `apply_options` after `with_config`.
         let bootstrap_config = hjkl_app::config::Config::default();
         let no_file = filename.is_none();
         // The app's default swap root: XDG, resolved per use. Tests replace
@@ -352,8 +352,8 @@ impl App {
             replay_depth: 0,
             suppress_user_maps: false,
             macro_replay: None,
-            // Default to bundled config's value; main overrides via with_config
-            // before mouse capture is enabled.
+            // Default to bundled config's value; `build_app` overrides via
+            // with_config before mouse capture is enabled.
             mouse_enabled: hjkl_app::config::Config::default().editor.mouse,
             mouse_flags: MouseFlags::all(),
             app_keymap: {
@@ -541,7 +541,7 @@ impl App {
         self.icon_mode = resolve_icon_mode(&config.editor.icons, self.glyphs);
         // Terminal-background painting (#303): store the transparent flag so
         // `render/mod.rs` can decide whether to fill the editor bg. The theme
-        // itself is applied by `main` via `apply_named_theme` from
+        // itself is applied by `build_app` via `apply_named_theme` from
         // `config.theme.name`.
         self.theme_transparent = config.theme.transparent;
         self.config = config;
@@ -585,7 +585,7 @@ impl App {
     /// interactive dock resizes (`<C-w><`/`<C-w>>`, border-drag) know where
     /// to persist via `hjkl_config::write_key_at`.
     ///
-    /// `main` calls this with the same path `hjkl_app::config::load`/
+    /// `build_app` calls this with the same path `hjkl_app::config::load`/
     /// `load_from` resolved (the XDG default or an explicit `--config`
     /// override) right alongside `with_config`. Tests that exercise
     /// persistence call it with a tempfile path; tests that don't care about

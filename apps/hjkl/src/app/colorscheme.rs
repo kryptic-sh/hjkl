@@ -9,7 +9,7 @@ impl App {
     /// (leaving the current theme untouched) when `name` is not a registered
     /// scheme, so callers can emit `E185` / a startup warning.
     ///
-    /// This is the single source of truth for a theme switch: startup (`main`),
+    /// This is the single source of truth for a theme switch: startup (`build_app`),
     /// `:colorscheme <name>`, and `:set background=` all route through it, which
     /// is what fixes the historical bug where the chrome didn't follow the
     /// syntax when the scheme changed.
