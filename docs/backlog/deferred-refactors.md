@@ -64,6 +64,5 @@
   doc of `dispatch_git_action` in `app/picker_glue/git.rs` says every arm opens
   a picker, but `GitBlameLine` toggles the blame column; the module doc of
   `chord_routing.rs` claims `to_ttyr`, which is in `hjkl-keymap-tui`. In
-  `app/syntax_glue.rs`, the doc of `recompute_and_install` says it returns
-  spans, and in `app/git_refresh.rs` that of `refresh_blame` names a `force`
-  parameter; neither is so.
+  `app/git_refresh.rs` the doc of `refresh_blame` names a `force` parameter that
+  it does not have.

@@ -82,7 +82,7 @@ impl App {
             return;
         }
 
-        // ── Esc / C-e: dismiss popup or close prompt ─────────────────────────
+        // ── Esc: dismiss popup or close prompt ───────────────────────────────
         let input: EngineInput = hjkl_engine_tui::ttyr_to_input(&key);
 
         if input.key == EngineKey::Esc {
