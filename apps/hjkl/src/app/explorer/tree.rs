@@ -404,7 +404,7 @@ impl ExplorerTree {
     ///
     /// The buffer contains indentation spaces + the bare name + a hidden id
     /// tail (`<US><id>`, see [`Self::row_id`]) for all non-root lines.  The root line (index 0) has
-    /// no id tail.  All glyphs are painted as a render overlay in `render/window_view.rs`.
+    /// no id tail.  All glyphs are painted as a render overlay in `render/explorer_overlay.rs`.
     ///
     /// Column layout (identical to what was emitted before; the overlay paints
     /// the leading cells):

@@ -8,6 +8,18 @@ use hjkl_buffer::Viewport;
 use hjkl_engine::Host;
 use ratatui::layout::Rect;
 
+/// The window being drawn: which one, where on screen and at what scroll.
+pub(super) struct Pane {
+    pub(super) win_id: window::WindowId,
+    pub(super) slot_idx: usize,
+    pub(super) is_focused: bool,
+    pub(super) is_explorer: bool,
+    /// Inside the explorer's side padding.
+    pub(super) area: Rect,
+    /// The window's viewport, its top row animated during a smooth scroll.
+    pub(super) viewport: Viewport,
+}
+
 /// The cursor position, the blame-view flag and the scalar settings of one
 /// window's editor.
 pub(super) struct PaneState {

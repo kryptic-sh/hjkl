@@ -56,7 +56,7 @@ impl ExplorerRenderData {
 /// previous pane's text.
 ///
 /// Deliberately NOT cached here (they change without a text edit, so they stay
-/// per-frame in `render/window_view.rs`): git status colors, the `expanded` set that drives
+/// per-frame in `render/explorer_overlay.rs`): git status colors, the `expanded` set that drives
 /// the dir icon, folds, cursor/selection.
 #[derive(Debug, Default)]
 pub struct ExplorerRenderCache {
@@ -139,7 +139,7 @@ impl ExplorerRenderCache {
 /// `reconcile::parse_buffer` (which `reconcile()` calls internally),
 /// then fills in `is_last` and `branches` by scanning forward in the depth
 /// sequence, mirroring the logic used by `ExplorerTree::push_children` so the
-/// guide overlay produced by `render/window_view.rs` stays aligned.
+/// guide overlay produced by `render/explorer_overlay.rs` stays aligned.
 ///
 /// The root line (line 0) becomes a depth-0 node for `path = root`.
 /// Subsequent lines: `depth = ((indent - 2) / 2).max(1)`.
@@ -163,7 +163,7 @@ pub fn nodes_from_buffer(text: &str, root: &Path) -> Vec<ExplorerNode> {
 /// Like [`nodes_from_buffer`], but returns ONE entry per buffer line — `None`
 /// for blank / nameless lines — so the result indexes **1:1 with buffer rows**.
 ///
-/// This is what the `render/window_view.rs` glyph/color overlay walks: deriving the tree
+/// This is what the `render/explorer_overlay.rs` glyph/color overlay walks: deriving the tree
 /// layout from the LIVE buffer text (rather than the last-reconciled
 /// `ExplorerTree::nodes`) keeps icons, guides, and git colors aligned **while
 /// the buffer is being edited** — before the Normal-mode reconcile rebuilds the
@@ -173,7 +173,7 @@ pub fn nodes_from_buffer(text: &str, root: &Path) -> Vec<ExplorerNode> {
 ///
 /// `git` is left `None` on every node — the overlay resolves git status by
 /// path against the reconciled tree's status map (so a row's color follows its
-/// path, not its row index). See `render/window_view.rs`.
+/// path, not its row index). See `render/explorer_overlay.rs`.
 pub fn overlay_nodes_from_buffer(text: &str, root: &Path) -> Vec<Option<ExplorerNode>> {
     // ── Pass 1: parse path / depth / is_dir, one slot per buffer line ────────
     struct RawNode {
