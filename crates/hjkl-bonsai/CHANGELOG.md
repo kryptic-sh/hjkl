@@ -6,6 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A grammar or query download no longer acts on the repository that `GIT_DIR` or
+  a related variable names. It added the grammar's remote there and detached
+  `HEAD`, or failed where an `origin` existed. With `GIT_WORK_TREE` set too, as
+  in a dotfiles shell, it replaced the tracked files there with the grammar's,
+  and in the editor of `git commit -a` it staged the grammar's files. An
+  inherited `GIT_DEFAULT_HASH=sha256` or `GIT_ATTR_SOURCE` no longer breaks it.
+
 ## [0.45.0] - 2026-11-04
 
 ### Changed (breaking)

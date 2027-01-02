@@ -35,6 +35,12 @@ patch bumps.
 - The stash picker runs `git stash` to apply, pop and drop, so files in the way
   are treated as git treats them. A pop that conflicts or fails keeps the stash,
   where it could be dropped and content lost, and only a conflict is called one.
+- A grammar or query download no longer acts on the repository that `GIT_DIR` or
+  a related variable names. It added the grammar's remote there and detached
+  `HEAD`, or failed where an `origin` existed. With `GIT_WORK_TREE` set too, as
+  in a dotfiles shell, it replaced the tracked files there with the grammar's,
+  and in the editor of `git commit -a` it staged the grammar's files. An
+  inherited `GIT_DEFAULT_HASH=sha256` or `GIT_ATTR_SOURCE` no longer breaks it.
 - Restarting the language server, or closing a buffer and opening another right
   away, no longer leaves the new server without its documents: the old server's
   exit removed the new one.

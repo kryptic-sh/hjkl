@@ -94,6 +94,7 @@ deletes its file and its line.
 - [Backward-compatibility leftovers](compat-leftovers.md)
 - [Deferred refactors and cleanups](deferred-refactors.md)
 - [Engine and editor: fragile spots](engine-hardening.md)
+- [An incomplete download stays in the grammar cache](grammar-cache-incomplete.md)
 - [Injected folds and query edge cases](injected-folds-and-query-edges.md)
 - [File, watcher and install I/O: fragile spots](io-hardening.md)
 - [Buffers are not reattached after a server crash](lsp-crash-buffers.md)
@@ -124,6 +125,7 @@ deletes its file and its line.
 - [Oracle and fuzzer: open divergences and uncovered behaviour](oracle-and-fuzzer-gaps.md)
 - [Replay exit guards have no test](replay-exit-guards-untested.md)
 - [Code no review or audit has read closely](review-coverage-gaps.md)
+- [Test helpers run git with the inherited environment](test-git-environment.md)
 - [Tests that depend on, or leave files in, the user's directories](tests-leave-files.md)
 - [Tests and settings that check nothing](tests-that-check-nothing.md)
 

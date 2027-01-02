@@ -529,15 +529,73 @@ fn clone_into(dir: &Path, url: &str, rev: &str) -> Result<()> {
     Ok(())
 }
 
-fn run_git(cwd: &Path, args: &[&str]) -> Result<()> {
-    let out = Command::new("git")
+/// The variables by which `git` takes its repository, or a part of it, from the
+/// environment instead of from the directory it is run in. A shell that keeps a
+/// bare repository exports them, and so does `git` for the editor of a commit;
+/// left in place, a clone here would add its remote to that repository and move
+/// its `HEAD`.
+///
+/// What `git rev-parse --local-env-vars` lists and stays: `GIT_CONFIG_PARAMETERS`
+/// and `GIT_CONFIG_COUNT` carry the user's `git -c` settings (proxies,
+/// credentials, `insteadOf`), `GIT_CONFIG` only affects `git config`, and
+/// `GIT_NO_REPLACE_OBJECTS` and `GIT_REPLACE_REF_BASE` are preferences about
+/// replacement objects that select no repository.
+const REPOSITORY_VARS: [&str; 20] = [
+    // The repository, its shared part and its working tree.
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    // Its index and objects.
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    // Its history and refs.
+    "GIT_GRAFT_FILE",
+    "GIT_SHALLOW_FILE",
+    "GIT_NAMESPACE",
+    // The subdirectory of that repository a command was started from.
+    "GIT_PREFIX",
+    // The object store of a push being received, which refuses ref updates.
+    "GIT_QUARANTINE_PATH",
+    // The storage of its refs and objects, which a URI puts elsewhere. Newer
+    // git reads these and `--local-env-vars` does not list them.
+    "GIT_REF_STORAGE_FORMAT",
+    "GIT_REFERENCE_BACKEND",
+    "GIT_DEFAULT_REF_STORAGE_FORMAT",
+    "GIT_DEFAULT_REF_FORMAT",
+    "GIT_OBJECT_STORAGE_FORMAT",
+    "GIT_DEFAULT_OBJECT_STORAGE_FORMAT",
+    // A tree of that repository to read attributes from, which the checkout
+    // cannot find here. Not in `--local-env-vars` either.
+    "GIT_ATTR_SOURCE",
+    // The hash of a new repository: the remotes are sha1, and a sha256 clone
+    // finds no ref in them.
+    "GIT_DEFAULT_HASH",
+];
+
+/// `git <args>` on the repository of `cwd`, whatever the environment names.
+fn git_command(cwd: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         // Git for Windows caps paths at MAX_PATH (260) unless told otherwise;
         // a cache dir under a long profile path plus `.git/objects/xx/<38 hex>`
         // crosses it, and every fetch then fails "Filename too long". Other
         // platforms' git has no such cap and accepts the unused setting.
         .args(["-c", "core.longpaths=true"])
+        // The config form of `GIT_DEFAULT_HASH`, for the same remotes. An older
+        // git ignores the unknown key, where it would refuse `--object-format`.
+        .args(["-c", "init.defaultObjectFormat=sha1"])
         .args(args)
-        .current_dir(cwd)
+        .current_dir(cwd);
+    for name in REPOSITORY_VARS {
+        command.env_remove(name);
+    }
+    command
+}
+
+fn run_git(cwd: &Path, args: &[&str]) -> Result<()> {
+    let out = git_command(cwd, args)
         .output()
         .with_context(|| format!("spawn git {}", args.join(" ")))?;
     if !out.status.success() {
@@ -581,6 +639,45 @@ mod tests {
             nvim_treesitter_repo: "https://github.com/nvim-treesitter/nvim-treesitter".into(),
             nvim_treesitter_rev: "ffff5555aaaa0000bbbb1111cccc2222dddd3333".into(),
         }
+    }
+
+    // Read off the built command: setting the variables here would reach every
+    // test that shares this process.
+    #[test]
+    fn a_git_command_is_cut_off_from_the_inherited_repository_settings() {
+        let command = git_command(Path::new("clone"), &["init"]);
+        let envs: Vec<_> = command.get_envs().collect();
+        // In `get_envs` order, by name. Nothing else is touched, so the user's
+        // `git -c` settings reach the clone.
+        let removed = [
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_ATTR_SOURCE",
+            "GIT_COMMON_DIR",
+            "GIT_DEFAULT_HASH",
+            "GIT_DEFAULT_OBJECT_STORAGE_FORMAT",
+            "GIT_DEFAULT_REF_FORMAT",
+            "GIT_DEFAULT_REF_STORAGE_FORMAT",
+            "GIT_DIR",
+            "GIT_GRAFT_FILE",
+            "GIT_IMPLICIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_NAMESPACE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_OBJECT_STORAGE_FORMAT",
+            "GIT_PREFIX",
+            "GIT_QUARANTINE_PATH",
+            "GIT_REFERENCE_BACKEND",
+            "GIT_REF_STORAGE_FORMAT",
+            "GIT_SHALLOW_FILE",
+            "GIT_WORK_TREE",
+        ]
+        .map(|name| (std::ffi::OsStr::new(name), None));
+        assert_eq!(envs, removed);
+        assert!(
+            command
+                .get_args()
+                .any(|arg| arg == "init.defaultObjectFormat=sha1")
+        );
     }
 
     #[test]
