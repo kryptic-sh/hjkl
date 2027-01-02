@@ -12,6 +12,12 @@ struct PendingEdit {
     cur_gen: u64,
 }
 
+/// The explorer buffer's text and the filesystem ops it asks for.
+struct ExplorerDiff {
+    text: String,
+    ops: Vec<super::reconcile::FsOp>,
+}
+
 impl App {
     /// Rebuild the explorer buffer text (after expand/collapse). Keeps the
     /// cursor row on the same path when possible.
@@ -114,17 +120,7 @@ impl App {
             return;
         };
 
-        // Clone what we need out of the tab's explorer pane before borrowing
-        // self mutably.
-        let (baseline, text, root) = {
-            let ep = self.tabs[self.active_tab].explorer.as_ref().unwrap();
-            let baseline = ep.baseline.clone();
-            let text = self.slots[slot_idx].buffer().as_string();
-            let root = ep.tree.root.clone();
-            (baseline, text, root)
-        };
-
-        let ops = super::reconcile::reconcile(&baseline, &text, &root);
+        let ExplorerDiff { text, ops } = self.diff_explorer_buffer(slot_idx);
 
         if ops.is_empty() {
             // No fs changes. But the buffer may still hold cosmetic cruft that
@@ -305,6 +301,20 @@ impl App {
             return None;
         }
         Some(PendingEdit { slot_idx, cur_gen })
+    }
+
+    /// Parse the buffer and diff it against the pane's baseline.
+    fn diff_explorer_buffer(&self, slot_idx: usize) -> ExplorerDiff {
+        let (baseline, text, root) = {
+            let ep = self.tabs[self.active_tab].explorer.as_ref().unwrap();
+            let baseline = ep.baseline.clone();
+            let text = self.slots[slot_idx].buffer().as_string();
+            let root = ep.tree.root.clone();
+            (baseline, text, root)
+        };
+
+        let ops = super::reconcile::reconcile(&baseline, &text, &root);
+        ExplorerDiff { text, ops }
     }
 
     /// After a reconcile transaction touched disk, keep open buffers
