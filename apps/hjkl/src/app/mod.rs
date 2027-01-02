@@ -68,6 +68,7 @@ pub mod explorer_reconcile;
 mod fs_watch;
 pub mod git_hunks;
 pub mod hop;
+mod indent_flash;
 mod key_route;
 pub mod keymap;
 pub mod keymap_build;
@@ -99,6 +100,9 @@ use hjkl_info_popup::InfoPopup;
 pub use confirm_substitute::ConfirmingSubstitute;
 use diff_mode::DiffCacheEntry;
 pub use disk_change::PendingDiskChange;
+#[cfg(doc)]
+pub use indent_flash::INDENT_FLASH_DURATION;
+pub use indent_flash::IndentFlash;
 pub use lsp_glue::HoverTimer;
 pub use mouse::{
     BorderDrag,
@@ -764,19 +768,6 @@ pub struct App {
     /// per buffer and clones a String per unique word. `None` until the
     /// first harvest runs.
     buffer_words_cache: Option<lsp_glue::BufferWordsCache>,
-}
-
-/// Auto-indent flash duration — single brief on-pulse, no fade, no
-/// repeat. 75 ms keeps it snappy and out of the way of further input.
-pub const INDENT_FLASH_DURATION: Duration = Duration::from_millis(75);
-
-/// Visual flash state set immediately after an `=` / `==` / `=G` / Visual-`=`
-/// auto-indent operation. The renderer paints a highlight bg over rows
-/// `[top, bot]` (inclusive) while `started_at.elapsed() < INDENT_FLASH_DURATION`.
-pub struct IndentFlash {
-    pub top: usize,
-    pub bot: usize,
-    pub started_at: Instant,
 }
 
 pub use prompt::prompt_cursor_shape;
@@ -2012,21 +2003,6 @@ impl App {
                 }
             }
         }
-    }
-
-    /// Return the active auto-indent flash row range `(top, bot)` while
-    /// `started_at.elapsed() < INDENT_FLASH_DURATION`, otherwise clear
-    /// the stored flash and return `None`.
-    ///
-    /// Renderer calls this every frame; event-loop tick also calls it to
-    /// expire the flash even when no key is pressed.
-    pub(crate) fn indent_flash_active(&mut self) -> Option<(usize, usize)> {
-        let elapsed = self.indent_flash.as_ref().map(|f| f.started_at.elapsed())?;
-        if elapsed >= INDENT_FLASH_DURATION {
-            self.indent_flash = None;
-            return None;
-        }
-        self.indent_flash.as_ref().map(|f| (f.top, f.bot))
     }
 
     // ── External formatter dispatch (hjkl-mangler) ───────────────────────
