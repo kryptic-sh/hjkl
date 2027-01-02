@@ -86,39 +86,7 @@ impl App {
         let input: EngineInput = hjkl_engine_tui::ttyr_to_input(&key);
 
         if input.key == EngineKey::Esc {
-            // Dismiss the popup if open, but DON'T stop here — Esc must also
-            // propagate to the field's normal handling (leave insert mode /
-            // close prompt). A single Esc both closes the popup and steps the
-            // prompt's mode, matching the buffer/LSP popup behavior.
-            self.completion = None;
-            self.command_completion_range = None;
-            let Some(field) = self.command_field.as_mut() else {
-                return;
-            };
-            // Esc semantics:
-            //   empty field   → close the prompt outright (a single Esc on a
-            //                   bare `:` dismisses everything; no popup shows on
-            //                   an empty command line, so there's nothing to
-            //                   step through first).
-            //   Insert + text → leave Insert (one Esc both dismisses the popup
-            //                   AND steps out of Insert; matches the buffer/LSP
-            //                   popup behavior).
-            //   Normal + text → close the prompt.
-            if field.text().is_empty() {
-                self.command_field = None;
-                self.command_prompt_origin = Origin::Typed;
-                self.prompt_history_index = None;
-                self.prompt_user_input = None;
-                self.restore_previewed_theme();
-            } else if field.coarse_mode() == hjkl_form::CoarseMode::Insert {
-                field.enter_normal();
-            } else {
-                self.command_field = None;
-                self.command_prompt_origin = Origin::Typed;
-                self.prompt_history_index = None;
-                self.prompt_user_input = None;
-                self.restore_previewed_theme();
-            }
+            self.escape_command_prompt();
             return;
         }
 
@@ -336,5 +304,42 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// Dismiss the popup, then step out of the prompt.
+    fn escape_command_prompt(&mut self) {
+        // Dismiss the popup if open, but DON'T stop here — Esc must also
+        // propagate to the field's normal handling (leave insert mode /
+        // close prompt). A single Esc both closes the popup and steps the
+        // prompt's mode, matching the buffer/LSP popup behavior.
+        self.completion = None;
+        self.command_completion_range = None;
+        let Some(field) = self.command_field.as_mut() else {
+            return;
+        };
+        // Esc semantics:
+        //   empty field   → close the prompt outright (a single Esc on a
+        //                   bare `:` dismisses everything; no popup shows on
+        //                   an empty command line, so there's nothing to
+        //                   step through first).
+        //   Insert + text → leave Insert (one Esc both dismisses the popup
+        //                   AND steps out of Insert; matches the buffer/LSP
+        //                   popup behavior).
+        //   Normal + text → close the prompt.
+        if field.text().is_empty() {
+            self.command_field = None;
+            self.command_prompt_origin = Origin::Typed;
+            self.prompt_history_index = None;
+            self.prompt_user_input = None;
+            self.restore_previewed_theme();
+        } else if field.coarse_mode() == hjkl_form::CoarseMode::Insert {
+            field.enter_normal();
+        } else {
+            self.command_field = None;
+            self.command_prompt_origin = Origin::Typed;
+            self.prompt_history_index = None;
+            self.prompt_user_input = None;
+            self.restore_previewed_theme();
+        }
     }
 }
