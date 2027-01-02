@@ -179,7 +179,7 @@ impl super::App {
     /// `H{ V{explorer, tree}, dock }`, which is exactly the wrong shape.
     ///
     /// `kind` is always [`DockKind::Quickfix`] or [`DockKind::Loclist`];
-    /// callers (`quickfix::open_bottom_dock_for`) handle sequencing (focus,
+    /// callers (`quickfix::dock::open_bottom_dock_for`) handle sequencing (focus,
     /// window-editor reconcile, buffer content) themselves.
     pub(crate) fn install_bottom_dock(&mut self, slot_idx: usize, kind: DockKind) -> WindowId {
         let win_id = self.next_window_id;

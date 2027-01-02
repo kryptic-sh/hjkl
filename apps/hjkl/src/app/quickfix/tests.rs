@@ -53,7 +53,7 @@ fn qf_format_list_renders_path_line_col_space_message() {
         entry("a.rs", 0, 0, "short"),
         entry("a_much_longer_path/name.rs", 11, 33, "longer one"),
     ]);
-    let text = super::qf_format_list(&list);
+    let text = super::dock::qf_format_list(&list);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0], "a.rs:1:1 short");
@@ -74,7 +74,7 @@ fn qf_format_list_renders_path_line_col_space_message() {
 fn qf_dock_spans_styles_path_loc_and_dim_code() {
     let app = App::new(None, false, None, None).unwrap();
     let entries = vec![entry("src/main.rs", 4, 7, "unused variable")];
-    let layouts = super::qf_row_layouts(&{
+    let layouts = super::dock::qf_row_layouts(&{
         let mut l = QfList::new();
         l.set(entries.clone());
         l
@@ -132,7 +132,7 @@ fn qf_dock_spans_overlays_search_matches_in_code_column() {
     let mut list = QfList::new();
     list.set(entries.clone());
     list.set_search_pattern(Some("match".to_string()));
-    let layouts = super::qf_row_layouts(&list);
+    let layouts = super::dock::qf_row_layouts(&list);
     let code_start = "src/x.qf-test-unknown-ext:1:1".len() + 1;
 
     let spans = app.qf_dock_spans(&entries, &layouts, list.search_pattern());
@@ -181,7 +181,7 @@ fn qf_dock_spans_no_overlay_without_a_pattern() {
     let entries = vec![entry("src/x.qf-test-unknown-ext", 0, 0, "alpha match beta")];
     let mut list = QfList::new();
     list.set(entries.clone()); // `set` also clears any prior pattern
-    let layouts = super::qf_row_layouts(&list);
+    let layouts = super::dock::qf_row_layouts(&list);
 
     let spans = app.qf_dock_spans(&entries, &layouts, list.search_pattern());
     let search_style = app.theme.ui.search_match_style();
@@ -198,13 +198,13 @@ fn qf_dock_spans_no_overlay_without_a_pattern() {
 /// `overlay_search_ranges` so no real grammar is needed.
 #[test]
 fn overlay_search_ranges_wins_over_underlying_spans() {
-    use super::RStyle;
     use ratatui::style::Color;
+    use ratatui::style::Style as RStyle;
     let syntax = RStyle::default().fg(Color::Rgb(1, 2, 3));
     let search = RStyle::default().fg(Color::Rgb(9, 9, 9)).bg(Color::Black);
 
     // One broad syntax span [0, 10); match at [3, 6).
-    let merged = super::overlay_search_ranges(vec![(0, 10, syntax)], &[(3, 6)], search);
+    let merged = super::dock::overlay_search_ranges(vec![(0, 10, syntax)], &[(3, 6)], search);
     assert_eq!(
         merged,
         vec![(0, 3, syntax), (3, 6, search), (6, 10, syntax)],
@@ -212,15 +212,18 @@ fn overlay_search_ranges_wins_over_underlying_spans() {
     );
 
     // A match straddling two adjacent syntax spans truncates both.
-    let merged =
-        super::overlay_search_ranges(vec![(0, 5, syntax), (5, 10, syntax)], &[(4, 7)], search);
+    let merged = super::dock::overlay_search_ranges(
+        vec![(0, 5, syntax), (5, 10, syntax)],
+        &[(4, 7)],
+        search,
+    );
     assert_eq!(
         merged,
         vec![(0, 4, syntax), (4, 7, search), (7, 10, syntax)]
     );
 
     // Empty overlay is a no-op.
-    let merged = super::overlay_search_ranges(vec![(0, 5, syntax)], &[], search);
+    let merged = super::dock::overlay_search_ranges(vec![(0, 5, syntax)], &[], search);
     assert_eq!(merged, vec![(0, 5, syntax)]);
 }
 
@@ -229,13 +232,13 @@ fn overlay_search_ranges_wins_over_underlying_spans() {
 /// uppercase letter; invalid patterns disable the overlay (None).
 #[test]
 fn compile_qf_search_regex_smart_case_and_invalid() {
-    let re = super::compile_qf_search_regex("match").expect("valid pattern");
+    let re = super::dock::compile_qf_search_regex("match").expect("valid pattern");
     assert!(
         re.is_match("has MATCH here"),
         "lowercase pattern → insensitive"
     );
 
-    let re = super::compile_qf_search_regex("Match").expect("valid pattern");
+    let re = super::dock::compile_qf_search_regex("Match").expect("valid pattern");
     assert!(
         !re.is_match("has match here"),
         "uppercase pattern → sensitive"
@@ -243,7 +246,7 @@ fn compile_qf_search_regex_smart_case_and_invalid() {
     assert!(re.is_match("has Match here"));
 
     assert!(
-        super::compile_qf_search_regex("(unclosed").is_none(),
+        super::dock::compile_qf_search_regex("(unclosed").is_none(),
         "invalid regex must disable the overlay, not panic"
     );
 }
