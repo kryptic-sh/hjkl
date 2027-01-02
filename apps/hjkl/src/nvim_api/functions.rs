@@ -43,47 +43,10 @@ pub(super) fn call_function(
 
     match fn_name.as_str() {
         "getreg" => getreg(app, fn_args, stdout, msgid),
-
-        // ── getqflist ─────────────────────────────────────────────────
-        "getqflist" => {
-            let entries: Vec<Value> = app
-                .quickfix
-                .entries()
-                .iter()
-                .map(|e| qf_entry_to_value(app, e))
-                .collect();
-            ok(stdout, msgid, Value::Array(entries))
-        }
-
-        // ── getloclist ────────────────────────────────────────────────
-        "getloclist" => {
-            // args[0] = window (ignored)
-            let entries: Vec<Value> = app
-                .loclist
-                .entries()
-                .iter()
-                .map(|e| qf_entry_to_value(app, e))
-                .collect();
-            ok(stdout, msgid, Value::Array(entries))
-        }
-
-        // ── setqflist ─────────────────────────────────────────────────
-        "setqflist" => {
-            // args[0] = list of dicts; optional args[1]=action, args[2]=what ignored
-            let qf_entries = parse_qf_list(fn_args, 0, app);
-            app.qf_push_history(crate::app::quickfix::QfWhich::Quickfix);
-            app.quickfix.set(qf_entries);
-            ok(stdout, msgid, Value::from(0i64))
-        }
-
-        // ── setloclist ────────────────────────────────────────────────
-        "setloclist" => {
-            // args[0] = window (ignored); args[1] = list of dicts
-            let qf_entries = parse_qf_list(fn_args, 1, app);
-            app.qf_push_history(crate::app::quickfix::QfWhich::Location);
-            app.loclist.set(qf_entries);
-            ok(stdout, msgid, Value::from(0i64))
-        }
+        "getqflist" => getqflist(app, stdout, msgid),
+        "getloclist" => getloclist(app, stdout, msgid),
+        "setqflist" => setqflist(app, fn_args, stdout, msgid),
+        "setloclist" => setloclist(app, fn_args, stdout, msgid),
 
         // ── bufnr ─────────────────────────────────────────────────────
         "bufnr" => {
@@ -283,6 +246,53 @@ fn getreg(
         .with_registers(|r| r.read(reg_char).map(|slot| slot.text.clone()))
         .unwrap_or_default();
     ok(stdout, msgid, Value::from(text.as_str()))
+}
+
+fn getqflist(app: &crate::app::App, stdout: &mut impl Write, msgid: u32) -> Result<()> {
+    let entries: Vec<Value> = app
+        .quickfix
+        .entries()
+        .iter()
+        .map(|e| qf_entry_to_value(app, e))
+        .collect();
+    ok(stdout, msgid, Value::Array(entries))
+}
+
+fn getloclist(app: &crate::app::App, stdout: &mut impl Write, msgid: u32) -> Result<()> {
+    // args[0] = window (ignored)
+    let entries: Vec<Value> = app
+        .loclist
+        .entries()
+        .iter()
+        .map(|e| qf_entry_to_value(app, e))
+        .collect();
+    ok(stdout, msgid, Value::Array(entries))
+}
+
+fn setqflist(
+    app: &mut crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    // args[0] = list of dicts; optional args[1]=action, args[2]=what ignored
+    let qf_entries = parse_qf_list(fn_args, 0, app);
+    app.qf_push_history(crate::app::quickfix::QfWhich::Quickfix);
+    app.quickfix.set(qf_entries);
+    ok(stdout, msgid, Value::from(0i64))
+}
+
+fn setloclist(
+    app: &mut crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    // args[0] = window (ignored); args[1] = list of dicts
+    let qf_entries = parse_qf_list(fn_args, 1, app);
+    app.qf_push_history(crate::app::quickfix::QfWhich::Location);
+    app.loclist.set(qf_entries);
+    ok(stdout, msgid, Value::from(0i64))
 }
 
 /// Convert a `QfEntry` into the `Value::Map` dict that `getqflist` /
