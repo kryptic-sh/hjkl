@@ -773,7 +773,7 @@ pub fn build_app_keymap(leader: char) -> Keymap<AppAction, hjkl_vim::Mode> {
 ///
 /// All explorer-specific single-key bindings live here so they surface in the
 /// which-key popup when the sidebar window is focused. The resulting keymap is
-/// stored as `App::explorer_keymap` and consulted by `route_chord_key_inner`
+/// stored as `App::explorer_keymap` and consulted by `take_explorer_key`
 /// before the global `app_keymap` when `explorer_buf_focused()` is true.
 ///
 /// Special cases that remain inline in `event_loop.rs` (conditional, not pure

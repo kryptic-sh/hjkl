@@ -17,7 +17,7 @@ impl App {
     pub(in crate::app) fn explorer_buf_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
         // ── File-explorer buffer (#55) ────────────────────────────
         // Explorer keys are routed through `explorer_keymap` in
-        // `route_chord_key_inner` (step 2b) so they surface in the which-key
+        // `take_explorer_key` (step 2b) so they surface in the which-key
         // popup. `u` (undo) and `<C-r>` (redo) are handled here because
         // they are position-dependent or state-dependent.
         if self.explorer_buf_focused()

@@ -192,16 +192,45 @@ impl App {
         // key of a chord (e.g. second `g` of `gg` in VisualLine) must reach
         // the reducer's commit arm through `take_pending_state_key`
         // (pending_state.rs), not re-fire the trie.
+        if self.take_non_normal_mode_key(&key, origin) {
+            return true;
+        }
+
+        // (2b) Explorer-keymap dispatch — when the sidebar is focused, feed the
+        // explorer keymap BEFORE the global app_keymap so explorer bindings win
+        // over global ones (e.g. `r`, `d`, `y`, `x`, `s`, `v` etc.).
+        // Gated identically to step (3): Normal mode, no pending state, no
+        // engine-pending chord. Additionally gated on app_keymap having no
+        // pending chord: once `<C-w>` or `<leader>` goes pending in app_keymap
+        // the next key must complete that global chord, not fire an explorer bind.
+        if self.take_explorer_key(&key, origin) {
+            return true;
+        }
+
+        // (3) Normal-mode keymap dispatch — only the trie step. Count-prefix
+        // buffering runs in pre_route.rs before this call. While the engine has
+        // a chord pending, the trie is skipped and the key goes to the engine.
+        if self.take_normal_mode_key(&key, origin) {
+            return true;
+        }
+
+        false
+    }
+
+    /// Dispatch `key` through the keymap of a mode other than Normal. Returns
+    /// `false` in Normal mode, with a chord in `pending_state`, for a key with no keymap
+    /// form, and on a miss, after the buffered count was flushed to the engine.
+    fn take_non_normal_mode_key(&mut self, key: &ttyr::event::KeyEvent, origin: Origin) -> bool {
         if self.pending_state.is_none()
             && self.active_editor().vim_mode() != hjkl_engine::VimMode::Normal
-            && let Some(km_ev) = crate::keymap_translate::from_ttyr(&key)
+            && let Some(km_ev) = crate::keymap_translate::from_ttyr(key)
             && let Some(km_mode) = current_km_mode(self)
         {
             // Visual-mode count prefix: the digit buffer is populated by
             // `visual_count_key` in pre_route.rs. Pass it as the dispatch count
             // so visual ops/motions that read `action_count` see it; handlers
             // that read `pending_count` directly (VisualOp / Motion) drain it
-            // via `take_or`. Mirrors the Normal-mode dispatch in step (3) below.
+            // via `take_or`. Mirrors the Normal-mode dispatch in `take_normal_mode_key`.
             let count = self.pending_count.peek().max(1);
             let mut replay: Vec<hjkl_keymap::KeyEvent> = Vec::new();
             let consumed = self.dispatch_keymap_in_mode(km_ev, count, &mut replay, km_mode, origin);
@@ -215,20 +244,17 @@ impl App {
                 self.flush_pending_count_to_engine();
             }
         }
+        false
+    }
 
-        // (2b) Explorer-keymap dispatch — when the sidebar is focused, feed the
-        // explorer keymap BEFORE the global app_keymap so explorer bindings win
-        // over global ones (e.g. `r`, `d`, `y`, `x`, `s`, `v` etc.).
-        // Gated identically to step (3): Normal mode, no pending state, no
-        // engine-pending chord. Additionally gated on app_keymap having no
-        // pending chord: once `<C-w>` or `<leader>` goes pending in app_keymap
-        // the next key must complete that global chord, not fire an explorer bind.
+    /// Feed `key` to the keymap of the focused explorer.
+    fn take_explorer_key(&mut self, key: &ttyr::event::KeyEvent, origin: Origin) -> bool {
         if self.pending_state.is_none()
             && self.explorer_buf_focused()
             && self.active_editor().vim_mode() == hjkl_engine::VimMode::Normal
             && !self.active_editor().is_chord_pending()
             && self.app_keymap.pending(hjkl_vim::Mode::Normal).is_empty()
-            && let Some(km_ev) = crate::keymap_translate::from_ttyr(&key)
+            && let Some(km_ev) = crate::keymap_translate::from_ttyr(key)
         {
             use hjkl_keymap::KeyResolve;
             let mode = hjkl_vim::Mode::Normal;
@@ -257,13 +283,16 @@ impl App {
                 }
             }
         }
+        false
+    }
 
-        // (3) Normal-mode keymap dispatch — only the trie step. Count-prefix
-        // buffering runs in pre_route.rs before this call. While the engine has
-        // a chord pending, the trie is skipped and the key goes to the engine.
+    /// Dispatch `key` through the Normal-mode keymap; a miss is replayed to the
+    /// engine and returns `true`. `false` means another mode, a chord pending in
+    /// the engine or in `pending_state`, or a key with no keymap form.
+    fn take_normal_mode_key(&mut self, key: &ttyr::event::KeyEvent, origin: Origin) -> bool {
         if self.pending_state.is_none()
             && self.active_editor().vim_mode() == hjkl_engine::VimMode::Normal
-            && let Some(km_ev) = crate::keymap_translate::from_ttyr(&key)
+            && let Some(km_ev) = crate::keymap_translate::from_ttyr(key)
         {
             let engine_pending = self.active_editor().is_chord_pending();
             if !engine_pending {
@@ -286,7 +315,6 @@ impl App {
                 return true;
             }
         }
-
         false
     }
 

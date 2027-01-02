@@ -545,7 +545,7 @@ fn gg_via_pending_state_in_visual_block_mode() {
 // causing the second key of a chord (e.g. second `g` of `gg`) to be
 // re-consumed by the keymap instead of reaching the reducer's commit arm.
 //
-// If you revert the `pending_state.is_none()` guard inside `route_chord_key`
+// If you revert the `pending_state.is_none()` guard inside `take_non_normal_mode_key`
 // (step 2 Non-Normal trie dispatch), these tests MUST fail — that is their
 // purpose.
 

@@ -581,7 +581,7 @@ pub struct App {
     pub(crate) app_keymap: Keymap<AppAction, hjkl_vim::Mode>,
     /// Explorer-context chord dispatch. Holds Normal-mode bindings that are
     /// active only when the file-explorer sidebar window is focused. Consulted
-    /// by `route_chord_key_inner` before `app_keymap` when `explorer_buf_focused()`.
+    /// by `take_explorer_key` before `app_keymap` when `explorer_buf_focused()`.
     pub(crate) explorer_keymap: Keymap<AppAction, hjkl_vim::Mode>,
     /// Background install worker pool shared across all `:Anvil install` calls.
     pub anvil_pool: hjkl_anvil::InstallPool,
