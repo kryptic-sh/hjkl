@@ -6,7 +6,7 @@ use super::super::command_table;
 /// The `%` expansion rule for a command `word`: the app table's rule when the
 /// table owns the word, else `hjkl_ex::expand_rule` on the canonical `hjkl-ex`
 /// name (a special form or unknown word goes to `expand_rule` raw).
-pub(super) fn classify_expand_rule(word: &str) -> hjkl_ex::ExpandRule {
+fn classify_expand_rule(word: &str) -> hjkl_ex::ExpandRule {
     if let Some(spec) = command_table::lookup(word) {
         return spec.expand;
     }
@@ -26,7 +26,7 @@ pub(super) fn classify_expand_rule(word: &str) -> hjkl_ex::ExpandRule {
 /// `:r%`). A longer non-whitespace token is the word only when it is an exact
 /// app or host table entry name containing non-alphanumerics (`b#`), so
 /// `:b#` reaches the `b#` command instead of `:b` with a `#` argument.
-pub(super) fn expand_word(after_range: &str) -> (&str, usize) {
+fn expand_word(after_range: &str) -> (&str, usize) {
     if after_range.starts_with('!') {
         return ("!", 1);
     }
@@ -80,5 +80,41 @@ pub fn build_expand_context(app: &App) -> hjkl_ex::ExpandContext<'_> {
         cwword: cwword.map(std::borrow::Cow::Owned),
         cfile: cfile.map(std::borrow::Cow::Owned),
         cwd: None,
+    }
+}
+
+impl App {
+    /// The trimmed line `raw` with its argument expanded. `after_range` is its
+    /// text past the leading range, which is `range_len` bytes long.
+    ///
+    /// Expand `%`, `#`, `<cword>`, `<cWORD>` and `<cfile>` in the command's
+    /// argument only where the command's `ExpandRule` says so — the app
+    /// table's rule when it owns the word, else `hjkl_ex::expand_rule`.
+    /// Neither the leading range (a leading `%` is "whole buffer", `:%s`)
+    /// nor the command word itself (`:b#` is a command name) is expanded;
+    /// only the argument slice after the word is.
+    pub(super) fn expand_argument(&self, raw: &str, after_range: &str, range_len: usize) -> String {
+        let (word, word_len) = expand_word(after_range);
+        if classify_expand_rule(word) == hjkl_ex::ExpandRule::Args {
+            let ctx = build_expand_context(self);
+            let head = &raw[..range_len];
+            let (word_text, args) = after_range.split_at(word_len);
+            let expanded = hjkl_ex::expand_args(&ctx, args);
+            // A glued argument whose expansion starts with an ASCII
+            // alphanumeric would otherwise join the command word (`:w%`
+            // with a relative or Windows path becomes `wrel.txt`) and be
+            // read back as the command `wrel`. One space keeps the word
+            // boundary the original line had.
+            let sep = if !args.starts_with(char::is_whitespace)
+                && expanded.starts_with(|c: char| c.is_ascii_alphanumeric())
+            {
+                " "
+            } else {
+                ""
+            };
+            format!("{head}{word_text}{sep}{expanded}")
+        } else {
+            raw.to_string()
+        }
     }
 }

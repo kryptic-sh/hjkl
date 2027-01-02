@@ -22,8 +22,6 @@ use super::run::Command;
 use crate::host::TuiHost;
 
 pub use expand::build_expand_context;
-use expand::classify_expand_rule;
-use expand::expand_word;
 
 /// The text an `ExEffect::Error` reaches the bus with: the message as it is
 /// when it already carries an `E: ` prefix or a vim error code (`E21: …`),
@@ -124,36 +122,7 @@ impl App {
         };
         let range_len = raw.len() - after_range.len();
 
-        // Expand `%`, `#`, `<cword>`, `<cWORD>` and `<cfile>` in the command's
-        // argument only where the command's `ExpandRule` says so — the app
-        // table's rule when it owns the word, else `hjkl_ex::expand_rule`.
-        // Neither the leading range (a leading `%` is "whole buffer", `:%s`)
-        // nor the command word itself (`:b#` is a command name) is expanded;
-        // only the argument slice after the word is.
-        let cmd_expanded = {
-            let (word, word_len) = expand_word(after_range);
-            if classify_expand_rule(word) == hjkl_ex::ExpandRule::Args {
-                let ctx = build_expand_context(self);
-                let head = &raw[..range_len];
-                let (word_text, args) = after_range.split_at(word_len);
-                let expanded = hjkl_ex::expand_args(&ctx, args);
-                // A glued argument whose expansion starts with an ASCII
-                // alphanumeric would otherwise join the command word (`:w%`
-                // with a relative or Windows path becomes `wrel.txt`) and be
-                // read back as the command `wrel`. One space keeps the word
-                // boundary the original line had.
-                let sep = if !args.starts_with(char::is_whitespace)
-                    && expanded.starts_with(|c: char| c.is_ascii_alphanumeric())
-                {
-                    " "
-                } else {
-                    ""
-                };
-                format!("{head}{word_text}{sep}{expanded}")
-            } else {
-                raw.to_string()
-            }
-        };
+        let cmd_expanded = self.expand_argument(raw, after_range, range_len);
         // Shadow `raw` so dispatch sees the expanded text.
         let raw = cmd_expanded.as_str();
         let body = &raw[range_len..];

@@ -21,7 +21,7 @@ impl App {
             return;
         }
         // Ex callers pass a line whose `%`/`#` expansion already happened
-        // ONCE in `dispatch_ex_inner` (via `hjkl_ex::expand_args`, where the
+        // ONCE in `expand_argument` (via `hjkl_ex::expand_args`, where the
         // command's `ExpandRule` allows it), so their arg
         // may legitimately contain literal `%` characters — e.g. a current
         // filename that itself contains `%`. Direct callers — the explorer,

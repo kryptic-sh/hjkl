@@ -82,7 +82,7 @@ pub use hjkl_ex::BarRule;
 /// command's argument (vim's `:help cmdline-special`).
 ///
 /// The type lives in `hjkl-ex` so the app table and the `hjkl-ex` registry
-/// share one rule type; `dispatch_ex_inner` honours an app entry's rule and
+/// share one rule type; `expand_argument` honours an app entry's rule and
 /// asks [`hjkl_ex::expand_rule`] for the commands the table does not own.
 pub use hjkl_ex::ExpandRule;
 
