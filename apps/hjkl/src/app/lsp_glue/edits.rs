@@ -465,14 +465,7 @@ impl App {
 
         let file_edits = merge_by_file(file_edits);
 
-        // Active LSP workspace roots, for the out-of-root warning below.
-        // When no server is tracked yet (`lsp_state` empty) fall back to the
-        // process cwd so the containment check still means something.
-        let workspace_roots: Vec<std::path::PathBuf> = if self.lsp_state.is_empty() {
-            std::env::current_dir().ok().into_iter().collect()
-        } else {
-            self.lsp_state.keys().map(|k| k.root.clone()).collect()
-        };
+        let workspace_roots = self.lsp_workspace_roots();
         let mut out_of_root: Vec<std::path::PathBuf> = Vec::new();
 
         // DISTINCT files, not entries — the caller reports this to the user as
@@ -575,6 +568,18 @@ impl App {
         }
 
         Ok(count)
+    }
+
+    /// The directories a workspace edit is expected to stay within.
+    fn lsp_workspace_roots(&self) -> Vec<std::path::PathBuf> {
+        // Active LSP workspace roots, for the out-of-root warning.
+        // When no server is tracked yet (`lsp_state` empty) fall back to the
+        // process cwd so the containment check still means something.
+        if self.lsp_state.is_empty() {
+            std::env::current_dir().ok().into_iter().collect()
+        } else {
+            self.lsp_state.keys().map(|k| k.root.clone()).collect()
+        }
     }
 
     // ── Rename ────────────────────────────────────────────────────────────
