@@ -164,112 +164,15 @@ fn main() -> Result<()> {
         user_config,
     )?;
     // `-n`: disable swap files for the rest of the session. Must run before
-    // stdin loading and the extra-files loop below so nothing opened this
+    // `open_files` loads stdin and the extra files so nothing opened this
     // session ever arms or writes a swap. This also removes the swap `new()`
     // already armed on slot 0 (a fresh session always arms it before this
     // flag can take effect).
     if args.no_swap {
         app.disable_swapfiles();
     }
-    // `hjkl -`: read all of stdin into the unnamed active buffer built above.
-    // Safe to consume fd 0 here even though we're about to go interactive —
-    // ttyr's `Reader` reads keystrokes from `/dev/tty` on Unix, not
-    // fd 0, so draining stdin never steals input the TUI needs. When stdin
-    // is a real TTY (no pipe) this blocks until EOF (Ctrl-D), same as vim.
-    // The 256 MiB cap (security fix H3 — `hjkl - < /dev/zero` must not allocate
-    // until OOM) now comes from the `hjkl-fs` seam. Same limit, cleaner failure:
-    // exceeding it is a `FileTooLarge` error instead of a silent truncation that
-    // could land mid-UTF-8-character and surface as `InvalidData`.
-    if read_stdin {
-        match hjkl_fs::read_to_string_capped_from(
-            std::io::stdin().lock(),
-            hjkl_fs::read::caps::STDIN,
-        ) {
-            Ok(stdin_text) => app.load_stdin_buffer(&stdin_text),
-            Err(e) => eprintln!("hjkl: reading stdin: {e}"),
-        }
-    }
-    // Load any additional files (argv order beyond the first). By default
-    // they become extra buffers (bufferline); `-o`/`-O`/`-p` instead lay
-    // each one out in its own horizontal split / vertical split / tab page,
-    // mirroring nvim's layout flags. Errors are printed to stderr but do not
-    // abort — the editor opens with whatever could be loaded. This only
-    // affects the TUI path — headless/embed/nvim-api already returned above.
-    let extra_files: Vec<PathBuf> = args.files.into_iter().skip(1).collect();
-    match args.file_layout {
-        FileLayout::Buffers => {
-            for path in extra_files {
-                if let Err(e) = app.open_extra(path) {
-                    eprintln!("hjkl: {e}");
-                }
-            }
-        }
-        FileLayout::HSplit => {
-            for path in &extra_files {
-                app.dispatch_ex_from(
-                    &format!("split {}", path.display()),
-                    crate::app::Origin::Script,
-                );
-            }
-            if !extra_files.is_empty() {
-                // Return focus to the first file's window (id 0, allocated
-                // by `App::new` before any splits ran), matching nvim's
-                // "first file ends up top-left" behavior.
-                app.switch_focus(0);
-            }
-        }
-        FileLayout::VSplit => {
-            for path in &extra_files {
-                app.dispatch_ex_from(
-                    &format!("vsplit {}", path.display()),
-                    crate::app::Origin::Script,
-                );
-            }
-            if !extra_files.is_empty() {
-                app.switch_focus(0);
-            }
-        }
-        FileLayout::Tabs => {
-            for path in &extra_files {
-                app.dispatch_ex_from(
-                    &format!("tabnew {}", path.display()),
-                    crate::app::Origin::Script,
-                );
-            }
-            if !extra_files.is_empty() {
-                // Return focus to the first tab (index 0), matching nvim's
-                // "first file ends up in the first tab" behavior.
-                app.switch_tab(0);
-            }
-        }
-    }
-    if args.picker {
-        app.open_picker();
-    }
-    // Reopen the left explorer dock if the user asked for it to start open
-    // (#63 Phase C — `explorer.open` in config, written only by
-    // `:set explorer.open=…`). Runs after `with_config`/`with_config_path` (needs
-    // the loaded config) and after the CLI files are open (so the dock's
-    // initial reveal-cursor lands on the file the user is actually editing,
-    // same as an interactive `<leader>e` would). The bottom quickfix/
-    // location-list dock is never restored — see
-    // `dock::restore_dock_state_from_config`'s doc comment for why.
-    app.restore_dock_state_from_config();
-    // Recover any orphan scratch swaps from a previous crashed session.
-    // This runs after all CLI files are open so recovered unnamed buffers
-    // come last in the slot list; it does NOT run inside App::new so that
-    // tests and headless/embed modes are free of real-XDG scanning.
-    app.recover_orphan_scratch_buffers();
-    // `-q [ERRORFILE]` (nvim "quickfix mode"): read the errorfile through
-    // `&errorformat`, populate the quickfix list, and jump to the first
-    // error. Runs BEFORE `-c`/`+cmd` — nvim populates the quickfix list
-    // during startup, then runs `-c`/`+cmd` afterward, so a `-c cnext` or
-    // similar can act on the list `-q` just built. `:cfile` already
-    // implements exactly this read-parse-populate-jump sequence (see
-    // `App::qf_run_from_file`), so `-q` just dispatches it as an ex command.
-    if let Some(errfile) = &args.quickfix {
-        app.dispatch_ex_from(&format!("cfile {errfile}"), crate::app::Origin::Script);
-    }
+    open_files(&mut app, args.files, args.file_layout, read_stdin);
+    finish_opening(&mut app, args.picker, args.quickfix.as_deref());
     // Run any +cmd / -c CMD tokens before entering raw mode. Errors surface
     // as toasts on the notification bus and become visible on the first frame.
     // Matches vim/nvim: `nvim +vsp file.txt` opens the file then runs `:vsp`.
@@ -513,6 +416,115 @@ fn build_app(
         );
     }
     Ok(app)
+}
+
+/// Load stdin into the first buffer when `-` asked for it, and open the files
+/// after the first as `layout` asks.
+fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_stdin: bool) {
+    // `hjkl -`: read all of stdin into the unnamed active buffer `build_app` made.
+    // Safe to consume fd 0 here even though we're about to go interactive —
+    // ttyr's `Reader` reads keystrokes from `/dev/tty` on Unix, not
+    // fd 0, so draining stdin never steals input the TUI needs. When stdin
+    // is a real TTY (no pipe) this blocks until EOF (Ctrl-D), same as vim.
+    // The 256 MiB cap (security fix H3 — `hjkl - < /dev/zero` must not allocate
+    // until OOM) now comes from the `hjkl-fs` seam. Same limit, cleaner failure:
+    // exceeding it is a `FileTooLarge` error instead of a silent truncation that
+    // could land mid-UTF-8-character and surface as `InvalidData`.
+    if read_stdin {
+        match hjkl_fs::read_to_string_capped_from(
+            std::io::stdin().lock(),
+            hjkl_fs::read::caps::STDIN,
+        ) {
+            Ok(stdin_text) => app.load_stdin_buffer(&stdin_text),
+            Err(e) => eprintln!("hjkl: reading stdin: {e}"),
+        }
+    }
+    // Load any additional files (argv order beyond the first). By default
+    // they become extra buffers (bufferline); `-o`/`-O`/`-p` instead lay
+    // each one out in its own horizontal split / vertical split / tab page,
+    // mirroring nvim's layout flags. Errors are printed to stderr but do not
+    // abort — the editor opens with whatever could be loaded. This only
+    // affects the TUI path — headless/embed/nvim-api already exited in `main`.
+    let extra_files: Vec<PathBuf> = files.into_iter().skip(1).collect();
+    match layout {
+        FileLayout::Buffers => {
+            for path in extra_files {
+                if let Err(e) = app.open_extra(path) {
+                    eprintln!("hjkl: {e}");
+                }
+            }
+        }
+        FileLayout::HSplit => {
+            for path in &extra_files {
+                app.dispatch_ex_from(
+                    &format!("split {}", path.display()),
+                    crate::app::Origin::Script,
+                );
+            }
+            if !extra_files.is_empty() {
+                // Return focus to the first file's window (id 0, allocated
+                // by `App::new` before any splits ran), matching nvim's
+                // "first file ends up top-left" behavior.
+                app.switch_focus(0);
+            }
+        }
+        FileLayout::VSplit => {
+            for path in &extra_files {
+                app.dispatch_ex_from(
+                    &format!("vsplit {}", path.display()),
+                    crate::app::Origin::Script,
+                );
+            }
+            if !extra_files.is_empty() {
+                app.switch_focus(0);
+            }
+        }
+        FileLayout::Tabs => {
+            for path in &extra_files {
+                app.dispatch_ex_from(
+                    &format!("tabnew {}", path.display()),
+                    crate::app::Origin::Script,
+                );
+            }
+            if !extra_files.is_empty() {
+                // Return focus to the first tab (index 0), matching nvim's
+                // "first file ends up in the first tab" behavior.
+                app.switch_tab(0);
+            }
+        }
+    }
+}
+
+/// What startup adds once the files are open: the picker, the explorer dock,
+/// recovered scratch buffers and the quickfix list.
+fn finish_opening(app: &mut app::App, picker: bool, quickfix: Option<&str>) {
+    if picker {
+        app.open_picker();
+    }
+    // Reopen the left explorer dock if the user asked for it to start open
+    // (#63 Phase C — `explorer.open` in config, written only by
+    // `:set explorer.open=…`). Runs after `with_config`/`with_config_path` (needs
+    // the loaded config) and after the CLI files are open (so the dock's
+    // initial reveal-cursor lands on the file the user is actually editing,
+    // same as an interactive `<leader>e` would). The bottom quickfix/
+    // location-list dock is never restored — see
+    // `dock::restore_dock_state_from_config`'s doc comment for why.
+    app.restore_dock_state_from_config();
+    // Recover any orphan scratch swaps from a previous crashed session.
+    // This runs after all CLI files are open so recovered unnamed buffers
+    // come last in the slot list; it does NOT run inside App::new so that
+    // tests and headless/embed modes are free of real-XDG scanning.
+    app.recover_orphan_scratch_buffers();
+    // `-q [ERRORFILE]` (nvim "quickfix mode"): read the errorfile through
+    // `&errorformat`, populate the quickfix list, and jump to the first
+    // error. Runs BEFORE `-c`/`+cmd` — nvim populates the quickfix list
+    // during startup, then runs `-c`/`+cmd` afterward, so a `-c cnext` or
+    // similar can act on the list `-q` just built. `:cfile` already
+    // implements exactly this read-parse-populate-jump sequence (see
+    // `App::qf_run_from_file`), so `-q` just dispatches it as an ex command.
+    if let Some(errfile) = quickfix {
+        app.dispatch_ex_from(&format!("cfile {errfile}"), crate::app::Origin::Script);
+    }
 }
 
 /// Puts the terminal in the state the editor runs in: raw mode, the

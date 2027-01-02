@@ -319,12 +319,12 @@ narrows.
 
 **I11. Smaller items.**
 
-| Slice | Crate            | Change                                                                                                                                                                                                                                           |
-| ----- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| I11a  | `apps/hjkl`      | `prompt` clones the whole history to step through it, where two fields could be borrowed at once                                                                                                                                                 |
-| I11b  | `apps/hjkl`      | **Behaviour change:** `do_edit` takes `&str`, so quickfix jumps pass `to_string_lossy()`, and `main` builds `split`, `vsplit`, `tabnew` and `cfile` commands with `display()`, so a file named with `%` or `#` opens the wrong one. Pass `&Path` |
-| I11c  | `hjkl-anvil`     | `run_subprocess` says it streams stderr, but it waits and then reports once per line; `atomic_symlink` reports an unsupported platform as an `Archive` error                                                                                     |
-| I11d  | `hjkl-clipboard` | **Behaviour change:** its threads print to stderr from a library, which can damage a terminal screen. Return the error to the caller                                                                                                             |
+| Slice | Crate            | Change                                                                                                                                                                                                                                              |
+| ----- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I11a  | `apps/hjkl`      | `prompt` clones the whole history to step through it, where two fields could be borrowed at once                                                                                                                                                    |
+| I11b  | `apps/hjkl`      | **Behaviour change:** `do_edit` takes `&str`, so quickfix jumps pass `to_string_lossy()`, and `main.rs` builds `split`, `vsplit`, `tabnew` and `cfile` commands with `display()`, so a file named with `%` or `#` opens the wrong one. Pass `&Path` |
+| I11c  | `hjkl-anvil`     | `run_subprocess` says it streams stderr, but it waits and then reports once per line; `atomic_symlink` reports an unsupported platform as an `Archive` error                                                                                        |
+| I11d  | `hjkl-clipboard` | **Behaviour change:** its threads print to stderr from a library, which can damage a terminal screen. Return the error to the caller                                                                                                                |
 
 **I12. Newtypes for IDs** (decision 3).
 

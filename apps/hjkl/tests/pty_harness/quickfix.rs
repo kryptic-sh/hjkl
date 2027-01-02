@@ -131,7 +131,7 @@ fn copen_dock_vim_navigate_then_enter_jumps_to_correct_entry() {
 }
 
 /// `-q [ERRORFILE]` (nvim "quickfix mode" alias, mirrored via `-q`
-/// dispatching `:cfile <errfile>` at startup — see `main`): reads the
+/// dispatching `:cfile <errfile>` at startup — see `finish_opening`): reads the
 /// errorfile through the DEFAULT `&errorformat`
 /// (`"%f:%l:%c:%m,%f:%l:%m,%l:%c:%m"` — see `Settings::default`), so no
 /// `:set errorformat=` is needed here (unlike the `:cexpr` tests above,

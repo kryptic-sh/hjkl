@@ -281,7 +281,7 @@ impl App {
     }
 
     /// Public entry point for loading an extra file from the CLI into a new
-    /// slot without switching the active buffer. Used by `main` to handle
+    /// slot without switching the active buffer. Used by `open_files` to handle
     /// `hjkl a.rs b.rs c.rs` — slots 1…N are populated here after `App::new`
     /// opens slot 0.
     pub fn open_extra(&mut self, path: PathBuf) -> Result<(), String> {
