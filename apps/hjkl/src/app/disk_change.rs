@@ -273,38 +273,7 @@ impl App {
                     // An autoread is a load — re-derive `'endofline'` too.
                     self.slots[idx].eol = crate::save::EolState::from_loaded(&content);
                     let trimmed = content.strip_suffix('\n').unwrap_or(&content);
-                    // Preserve cursor row + column, clamped to the new
-                    // content (vim's autoread keeps the cursor where it was).
-                    let (cur_row, cur_col) = {
-                        let c = self.slots[idx].buffer().cursor();
-                        (c.row, c.col)
-                    };
-                    self.slots[idx].set_content(trimmed);
-                    let new_line_count = self.slots[idx].buffer().line_count() as usize;
-                    let clamped_row = cur_row.min(new_line_count.saturating_sub(1));
-                    // Slot's own View cursor (#151 Stage 2b — read by
-                    // `make_view_editor` for any not-yet-windowed case);
-                    // windows showing this slot right now are updated below.
-                    {
-                        let clamped = self.slots[idx]
-                            .buffer()
-                            .clamp_position(hjkl_buffer::Position::new(clamped_row, cur_col));
-                        self.slots[idx].buffer_mut().set_cursor(clamped);
-                    }
-                    // Each window editor (#151 View) keeps its own cursor; the
-                    // shared-content swap can leave it past EOF — clamp per view.
-                    let reload_wins: Vec<usize> = self
-                        .windows
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(id, w)| w.as_ref().filter(|w| w.slot == idx).map(|_| id))
-                        .collect();
-                    for id in reload_wins {
-                        if let Some(e) = self.window_editors.get_mut(&id) {
-                            let c = e.buffer().cursor();
-                            e.jump_cursor(c.row.min(new_line_count.saturating_sub(1)), c.col);
-                        }
-                    }
+                    self.replace_slot_content(idx, trimmed);
                     self.slots[idx].is_new_file = false;
                     // Update disk metadata baseline.
                     self.slots[idx].disk = Some(seen);
@@ -323,6 +292,43 @@ impl App {
                     messages.push(format!("\"{}\" reloaded from disk", path.display()));
                     true
                 }
+            }
+        }
+    }
+
+    /// Swap slot `idx`'s content for `trimmed`, keeping the cursor of the slot
+    /// and of every window that shows it.
+    fn replace_slot_content(&mut self, idx: usize, trimmed: &str) {
+        // Preserve cursor row + column, clamped to the new
+        // content (vim's autoread keeps the cursor where it was).
+        let (cur_row, cur_col) = {
+            let c = self.slots[idx].buffer().cursor();
+            (c.row, c.col)
+        };
+        self.slots[idx].set_content(trimmed);
+        let new_line_count = self.slots[idx].buffer().line_count() as usize;
+        let clamped_row = cur_row.min(new_line_count.saturating_sub(1));
+        // Slot's own View cursor (#151 Stage 2b — read by
+        // `make_view_editor` for any not-yet-windowed case);
+        // windows showing this slot right now are updated below.
+        {
+            let clamped = self.slots[idx]
+                .buffer()
+                .clamp_position(hjkl_buffer::Position::new(clamped_row, cur_col));
+            self.slots[idx].buffer_mut().set_cursor(clamped);
+        }
+        // Each window editor (#151 View) keeps its own cursor; the
+        // shared-content swap can leave it past EOF — clamp per view.
+        let reload_wins: Vec<usize> = self
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(id, w)| w.as_ref().filter(|w| w.slot == idx).map(|_| id))
+            .collect();
+        for id in reload_wins {
+            if let Some(e) = self.window_editors.get_mut(&id) {
+                let c = e.buffer().cursor();
+                e.jump_cursor(c.row.min(new_line_count.saturating_sub(1)), c.col);
             }
         }
     }
