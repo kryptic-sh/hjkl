@@ -15,6 +15,9 @@
   `path_escapes` (`hjkl-engine` `policy`) check the same thing with different
   contracts. Moving them onto `hjkl_fs::resolve_under`, which also catches a
   symlink in the prefix, is a behaviour change.
+- Two files of `apps/hjkl/src/app` still hold a second topic after the moves:
+  `buffer_ops.rs` saves cursors and undofiles (`persist_*`), and `window.rs`
+  hands focus over to tmux and tmxr (`NavStep`, `nav_step`, `handoff_program`).
 - Comments in `apps/hjkl/src/app` that say something untrue (found 2027-01-02):
   `handle_disk_change_key` claims to return `true` only once the prompt is
   dismissed, but an unknown key returns `true` too; the doc links to

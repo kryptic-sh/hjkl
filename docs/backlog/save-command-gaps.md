@@ -28,6 +28,8 @@
 - `:w` to a dangling symlink fails (`Too many levels of symbolic links`); vim
   creates the target (run).
 - `[New File]` stays after an ex command edits a new buffer.
+- `:file name` and `nvim_buf_set_name` change the name alone: the filetype, the
+  language server and the file watch stay those of the old name.
 - A move in the explorer to a file system with coarser times than the source can
   cause a false E13 (not run).
 - `hjkl -c q` and `-s` scripts that quit leave the swap file behind (run): they
