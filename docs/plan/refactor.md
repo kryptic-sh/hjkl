@@ -67,33 +67,33 @@ large `.toml` and `.scm` files are data.
 
 ### Past the limits
 
-| File                                                  | Prod / tests | Verdict (slice)                                                                                                                                                          |
-| ----------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `crates/hjkl-engine/src/editor.rs`                    | 5793 / 1954  | `editor/`: content edits, settings, marks, registers, search, jumps, changes, history, viewport, cursor, folds, content, discipline and others (E1a, E1b)                |
-| `crates/hjkl-ex/src/builtins.rs`                      | 3651 / 1659  | `builtins/`: one module per command family (L1)                                                                                                                          |
-| `apps/hjkl/src/app/ex_dispatch.rs`                    | 3409 / 0     | disk changes, LSP info and theme to `app/` (A1); `ex_dispatch/`: effects, set, put, splits, tabs, write, edit, needs, expand, diagnostics, anvil (A2)                    |
-| `apps/hjkl/src/app/mod.rs`                            | 3188 / 43    | load, focus, window editors, sync, format, menu actions, two animations; state types to their owners; construction to `startup` (A3a to A3c)                             |
-| `apps/hjkl/src/render.rs`                             | 3100 / 1533  | `render/`: status line, window view, gutter, top bar, picker, popups (A4)                                                                                                |
-| `apps/hjkl/src/app/lsp_glue.rs`                       | 2855 / 501   | `lsp_glue/`: position, language, events, notify, goto, completion, hover, edits (A5)                                                                                     |
-| `crates/hjkl-vim/src/editor_ext.rs`                   | 2709 / 0     | `editor_ext/`: the trait, and its `impl` in a second file; long bodies cut out after (E7)                                                                                |
-| `apps/hjkl/src/nvim_api.rs`                           | 2577 / 3496  | `nvim_api/`: wire, server, params, options, input, functions (A6); one module per object family with the `dispatch` cuts (AC1a to AC1g); tests in `nvim_api/tests/` (T1) |
-| `apps/hjkl/src/app/event_loop.rs`                     | 2450 / 69    | `event_loop/`: run loop, keys, insert keys, mouse events (A7)                                                                                                            |
-| `crates/hjkl-app/src/picker_git.rs`                   | 2292 / 0     | `picker_git/`: commit, style, status, log, branches, stash, tags, remotes (L10)                                                                                          |
-| `apps/hjkl/src/app/explorer.rs`                       | 2142 / 2844  | `explorer/`: tree, render, pane, edit, git, actions; `explorer_reconcile` becomes `explorer/reconcile.rs` (A8)                                                           |
-| `crates/hjkl-bonsai/src/highlighter.rs`               | 2064 / 589   | `highlighter/`: parse, compile, spans, query, injections, errors, allocator (L3)                                                                                         |
-| `crates/hjkl-buffer-tui/src/render.rs`                | 1853 / 3554  | `render/`: types, gutter, row, blame, overlays, folds; `BufferView` stays in `mod.rs`; tests in `render/tests/` (T2, L7)                                                 |
-| `crates/hjkl-clipboard/src/backend/wayland_thread.rs` | 1796 / 1755  | `wayland_thread/`: protocol, init, state, events, ops, io (L5)                                                                                                           |
-| `crates/hjkl-buffer/src/undo.rs`                      | 1719 / 1651  | `undo/`: delta, tree, walk, prune, serial (E17)                                                                                                                          |
-| `crates/hjkl-vim/src/vim/text_object.rs`              | 1713 / 155   | `text_object/`: sentence, tag, quote, bracket, paragraph; abbreviation expansion to `vim/abbrev.rs` (E9)                                                                 |
-| `crates/hjkl-vim/src/normal.rs`                       | 1678 / 0     | `normal/`: visual, pending, brackets, sneak, macros (E8)                                                                                                                 |
-| `crates/hjkl-clipboard/src/backend/x11_thread.rs`     | 1676 / 1053  | `x11_thread/`: events, serve, get, set, mime (L6)                                                                                                                        |
-| `apps/hjkl/src/app/ex_host_cmds.rs`                   | 1631 / 0     | moved onto the command table (`app/command_table/host.rs`); I5 superseded                                                                                                |
-| `crates/hjkl-engine/src/types.rs`                     | 1622 / 837   | `types/`: options, host, buffer traits, selection, style, input, snapshot, errors (E2)                                                                                   |
-| `crates/hjkl-engine/src/motions.rs`                   | 1574 / 1306  | `motions/`: horizontal, vertical, word, paragraph, brackets, viewport (E3)                                                                                               |
-| `crates/hjkl-vim-tui/tests/vim_fsm.rs`                | 0 / 6429     | `tests/vim_fsm/` by feature (T3)                                                                                                                                         |
-| `apps/hjkl/src/app/tests/keymap.rs`                   | 0 / 5733     | `tests/keymap/` by feature (T4)                                                                                                                                          |
-| `apps/hjkl/src/app/tests/ex.rs`                       | 0 / 4391     | `tests/ex/` by feature (T5)                                                                                                                                              |
-| `crates/hjkl-engine-tui/tests/editor_behavior.rs`     | 0 / 3499     | `tests/editor_behavior/` by feature (T6)                                                                                                                                 |
+| File                                                  | Prod / tests | Verdict (slice)                                                                                                                                                                  |
+| ----------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/hjkl-engine/src/editor.rs`                    | 5793 / 1954  | `editor/`: content edits, settings, marks, registers, search, jumps, changes, history, viewport, cursor, folds, content, discipline and others (E1a, E1b)                        |
+| `crates/hjkl-ex/src/builtins.rs`                      | 3651 / 1659  | `builtins/`: one module per command family (L1)                                                                                                                                  |
+| `apps/hjkl/src/app/ex_dispatch.rs`                    | 3409 / 0     | disk changes, LSP info and theme to `app/` (A1); `ex_dispatch/`: effects, set, put, splits, tabs, write, edit, needs, expand, diagnostics, anvil (A2)                            |
+| `apps/hjkl/src/app/mod.rs`                            | 3188 / 43    | load, focus, window editors, sync, format, menu actions, two animations; state types to their owners; construction to `startup` (A3a to A3c)                                     |
+| `apps/hjkl/src/render.rs`                             | 3100 / 1533  | `render/`: status line, window view, gutter, top bar, picker, popups (A4)                                                                                                        |
+| `apps/hjkl/src/app/lsp_glue.rs`                       | 2855 / 501   | `lsp_glue/`: position, language, events, notify, goto, completion, hover, edits (A5)                                                                                             |
+| `crates/hjkl-vim/src/editor_ext.rs`                   | 2709 / 0     | `editor_ext/`: the trait, and its `impl` in a second file; long bodies cut out after (E7)                                                                                        |
+| `apps/hjkl/src/nvim_api.rs`                           | 2577 / 3496  | `nvim_api/`: wire, server, params, coords, options, input, functions (A6); one module per object family with the `dispatch` cuts (AC1a to AC1g); tests in `nvim_api/tests/` (T1) |
+| `apps/hjkl/src/app/event_loop.rs`                     | 2450 / 69    | `event_loop/`: run loop, keys, insert keys, mouse events (A7)                                                                                                                    |
+| `crates/hjkl-app/src/picker_git.rs`                   | 2292 / 0     | `picker_git/`: commit, style, status, log, branches, stash, tags, remotes (L10)                                                                                                  |
+| `apps/hjkl/src/app/explorer.rs`                       | 2142 / 2844  | `explorer/`: tree, render, pane, edit, git, actions; `explorer_reconcile` becomes `explorer/reconcile.rs` (A8)                                                                   |
+| `crates/hjkl-bonsai/src/highlighter.rs`               | 2064 / 589   | `highlighter/`: parse, compile, spans, query, injections, errors, allocator (L3)                                                                                                 |
+| `crates/hjkl-buffer-tui/src/render.rs`                | 1853 / 3554  | `render/`: types, gutter, row, blame, overlays, folds; `BufferView` stays in `mod.rs`; tests in `render/tests/` (T2, L7)                                                         |
+| `crates/hjkl-clipboard/src/backend/wayland_thread.rs` | 1796 / 1755  | `wayland_thread/`: protocol, init, state, events, ops, io (L5)                                                                                                                   |
+| `crates/hjkl-buffer/src/undo.rs`                      | 1719 / 1651  | `undo/`: delta, tree, walk, prune, serial (E17)                                                                                                                                  |
+| `crates/hjkl-vim/src/vim/text_object.rs`              | 1713 / 155   | `text_object/`: sentence, tag, quote, bracket, paragraph; abbreviation expansion to `vim/abbrev.rs` (E9)                                                                         |
+| `crates/hjkl-vim/src/normal.rs`                       | 1678 / 0     | `normal/`: visual, pending, brackets, sneak, macros (E8)                                                                                                                         |
+| `crates/hjkl-clipboard/src/backend/x11_thread.rs`     | 1676 / 1053  | `x11_thread/`: events, serve, get, set, mime (L6)                                                                                                                                |
+| `apps/hjkl/src/app/ex_host_cmds.rs`                   | 1631 / 0     | moved onto the command table (`app/command_table/host.rs`); I5 superseded                                                                                                        |
+| `crates/hjkl-engine/src/types.rs`                     | 1622 / 837   | `types/`: options, host, buffer traits, selection, style, input, snapshot, errors (E2)                                                                                           |
+| `crates/hjkl-engine/src/motions.rs`                   | 1574 / 1306  | `motions/`: horizontal, vertical, word, paragraph, brackets, viewport (E3)                                                                                                       |
+| `crates/hjkl-vim-tui/tests/vim_fsm.rs`                | 0 / 6429     | `tests/vim_fsm/` by feature (T3)                                                                                                                                                 |
+| `apps/hjkl/src/app/tests/keymap.rs`                   | 0 / 5733     | `tests/keymap/` by feature (T4)                                                                                                                                                  |
+| `apps/hjkl/src/app/tests/ex.rs`                       | 0 / 4391     | `tests/ex/` by feature (T5)                                                                                                                                                      |
+| `crates/hjkl-engine-tui/tests/editor_behavior.rs`     | 0 / 3499     | `tests/editor_behavior/` by feature (T6)                                                                                                                                         |
 
 ### Between 1,000 and 1,500 production lines
 
@@ -289,8 +289,8 @@ the libraries plan, and `BufferId` by I12.
 **I5. `ex_host_cmds`** is done: the host commands are entries in
 `app/command_table/host.rs`.
 
-**I6. `nvim_api` errors.** 109 arms
-(`grep -c 'Err(e) => return err(stdout, msgid, &e)' apps/hjkl/src/nvim_api.rs`).
+**I6. `nvim_api` errors.** 108 arms
+(`grep -rF 'Err(e) => return err(stdout, msgid, &e)' apps/hjkl/src/nvim_api | wc -l`).
 After AC1a to AC1g have made each method a function, it returns a `Result`, and
 one place writes the reply. Separate commits from the cut.
 
