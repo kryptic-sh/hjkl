@@ -9,7 +9,10 @@ use hjkl_buffer::{
 };
 
 use super::App;
-use super::syntax::DetectOptions;
+use super::syntax::{
+    DetectOptions,
+    RenderOutput,
+};
 
 /// `height` screen rows from `top`, as a count of document rows: closed folds
 /// hide rows that take no screen row.
@@ -179,27 +182,7 @@ impl App {
             .syntax
             .render_viewport(buffer_id, buf, top, effective_height);
 
-        // When a language server owns this buffer's diagnostics, drop the
-        // tree-sitter parse-error gutter signs: one syntax error makes TS
-        // error-recovery flag a cascade of downstream lines, which conflicts
-        // with the server's precise per-line diagnostics. Keep TS signs only
-        // as a fallback for buffers with no LSP attached.
-        let suppress_ts_diag_signs = self.slot_has_lsp(active_idx);
-
-        if let Some(out) = out {
-            let start = out.key.1;
-            let end = start + out.spans.len();
-            self.patch_syntax_spans_for_slot(active_idx, start..end, &out.spans);
-            self.slots[active_idx].diag_signs = if suppress_ts_diag_signs {
-                Vec::new()
-            } else {
-                out.signs
-            };
-        } else {
-            // No spans available (no language or grammar still loading).
-            // Clear stale spans and let the renderer draw plain text.
-            self.install_syntax_spans_for_slot(active_idx, &[]);
-        }
+        self.install_rendered(active_idx, out);
 
         self.refresh_git_signs();
         self.refresh_blame();
@@ -351,6 +334,32 @@ impl App {
         };
         self.syntax.set_colorizer(clz, clz_ft);
         self.syntax.set_rainbow_brackets(rb);
+    }
+
+    /// Put the spans and the tree-sitter gutter signs of a render on slot
+    /// `active_idx`, or clear its spans where there was none.
+    fn install_rendered(&mut self, active_idx: usize, out: Option<RenderOutput>) {
+        // When a language server owns this buffer's diagnostics, drop the
+        // tree-sitter parse-error gutter signs: one syntax error makes TS
+        // error-recovery flag a cascade of downstream lines, which conflicts
+        // with the server's precise per-line diagnostics. Keep TS signs only
+        // as a fallback for buffers with no LSP attached.
+        let suppress_ts_diag_signs = self.slot_has_lsp(active_idx);
+
+        if let Some(out) = out {
+            let start = out.key.1;
+            let end = start + out.spans.len();
+            self.patch_syntax_spans_for_slot(active_idx, start..end, &out.spans);
+            self.slots[active_idx].diag_signs = if suppress_ts_diag_signs {
+                Vec::new()
+            } else {
+                out.signs
+            };
+        } else {
+            // No spans available (no language or grammar still loading).
+            // Clear stale spans and let the renderer draw plain text.
+            self.install_syntax_spans_for_slot(active_idx, &[]);
+        }
     }
 
     /// `:syntax on` / `:syntax off` — toggle bonsai highlighting app-wide.
