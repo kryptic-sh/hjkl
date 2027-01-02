@@ -54,19 +54,20 @@ impl App {
         origin: Origin,
     ) {
         match action {
-            AppAction::DotRepeat {
-                count: action_count,
-            } => {
-                // `.` dot-repeat. vim `[count].` *replaces* the change's stored
-                // count (`:h .`); a plain `.` reuses it. The `.` keybinding
-                // always carries `action_count == 1`, so an explicit count only
-                // arrives via the typed count prefix — pass 0 when there is none
-                // so the engine keeps the original count.
-                let (n, had_count) = self.take_action_count_explicit(action_count);
-                self.active_editor_mut()
-                    .replay_last_change(if had_count { n.max(1) } else { 0 });
-                self.sync_after_engine_mutation();
-            }
+            AppAction::DotRepeat { .. }
+            | AppAction::DeleteCharForward { .. }
+            | AppAction::DeleteCharBackward { .. }
+            | AppAction::SubstituteChar { .. }
+            | AppAction::SubstituteLine { .. }
+            | AppAction::DeleteToEol
+            | AppAction::ChangeToEol
+            | AppAction::YankToEol { .. }
+            | AppAction::JoinLine { .. }
+            | AppAction::ToggleCase { .. }
+            | AppAction::PasteAfter { .. }
+            | AppAction::PasteBefore { .. }
+            | AppAction::Undo
+            | AppAction::Redo => self.dispatch_edit_action(action),
             AppAction::Motion {
                 kind,
                 count: action_count,
@@ -86,97 +87,6 @@ impl App {
             | AppAction::EnterInsertO { .. }
             | AppAction::EnterInsertShiftO { .. }
             | AppAction::EnterReplace { .. } => self.dispatch_insert_entry_action(action),
-
-            // ── Phase 6.4: char / line mutation ops ───────────────────────
-            AppAction::DeleteCharForward {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().delete_char_forward(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::DeleteCharBackward {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().delete_char_backward(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::SubstituteChar {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().substitute_char(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::SubstituteLine {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().substitute_line(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::DeleteToEol => {
-                // These two action variants carry no count of their own (and
-                // drop any pending one), so they are always the bare `D` / `C`.
-                // The counted forms go through the vim normal-mode dispatch.
-                self.pending_count.reset();
-                self.active_editor_mut().delete_to_eol(1);
-                self.sync_after_engine_mutation();
-            }
-            AppAction::ChangeToEol => {
-                self.pending_count.reset();
-                self.active_editor_mut().change_to_eol(1);
-                self.sync_after_engine_mutation();
-            }
-            AppAction::YankToEol {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().yank_to_eol(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::JoinLine {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                // Vim join default is 2 (join current + 1 following line).
-                self.active_editor_mut().join_line(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::ToggleCase {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().toggle_case_at_cursor(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::PasteAfter {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().paste_after(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::PasteBefore {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().paste_before(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-
-            // ── Phase 6.4: undo / redo ────────────────────────────────────
-            AppAction::Undo => {
-                self.pending_count.reset();
-                self.active_editor_mut().undo();
-                self.sync_after_engine_mutation();
-            }
-            AppAction::Redo => {
-                self.pending_count.reset();
-                self.active_editor_mut().redo();
-                self.sync_after_engine_mutation();
-            }
 
             // ── Phase 6.4: jumplist ───────────────────────────────────────
             AppAction::JumpBack {
@@ -291,6 +201,119 @@ impl App {
             }
 
             // Any non-insert-entry action routed here is a logic error — ignore silently.
+            _ => {}
+        }
+    }
+
+    /// Change, yank, paste, repeat and undo.
+    fn dispatch_edit_action(&mut self, action: AppAction) {
+        match action {
+            AppAction::DotRepeat {
+                count: action_count,
+            } => {
+                // `.` dot-repeat. vim `[count].` *replaces* the change's stored
+                // count (`:h .`); a plain `.` reuses it. The `.` keybinding
+                // always carries `action_count == 1`, so an explicit count only
+                // arrives via the typed count prefix — pass 0 when there is none
+                // so the engine keeps the original count.
+                let (n, had_count) = self.take_action_count_explicit(action_count);
+                self.active_editor_mut()
+                    .replay_last_change(if had_count { n.max(1) } else { 0 });
+                self.sync_after_engine_mutation();
+            }
+
+            // ── Phase 6.4: char / line mutation ops ───────────────────────
+            AppAction::DeleteCharForward {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().delete_char_forward(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::DeleteCharBackward {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().delete_char_backward(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::SubstituteChar {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().substitute_char(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::SubstituteLine {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().substitute_line(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::DeleteToEol => {
+                // These two action variants carry no count of their own (and
+                // drop any pending one), so they are always the bare `D` / `C`.
+                // The counted forms go through the vim normal-mode dispatch.
+                self.pending_count.reset();
+                self.active_editor_mut().delete_to_eol(1);
+                self.sync_after_engine_mutation();
+            }
+            AppAction::ChangeToEol => {
+                self.pending_count.reset();
+                self.active_editor_mut().change_to_eol(1);
+                self.sync_after_engine_mutation();
+            }
+            AppAction::YankToEol {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().yank_to_eol(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::JoinLine {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                // Vim join default is 2 (join current + 1 following line).
+                self.active_editor_mut().join_line(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::ToggleCase {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().toggle_case_at_cursor(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::PasteAfter {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().paste_after(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::PasteBefore {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().paste_before(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+
+            // ── Phase 6.4: undo / redo ────────────────────────────────────
+            AppAction::Undo => {
+                self.pending_count.reset();
+                self.active_editor_mut().undo();
+                self.sync_after_engine_mutation();
+            }
+            AppAction::Redo => {
+                self.pending_count.reset();
+                self.active_editor_mut().redo();
+                self.sync_after_engine_mutation();
+            }
+
+            // Any non-edit action routed here is a logic error — ignore silently.
             _ => {}
         }
     }
