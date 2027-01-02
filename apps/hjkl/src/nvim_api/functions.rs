@@ -47,79 +47,9 @@ pub(super) fn call_function(
         "getloclist" => getloclist(app, stdout, msgid),
         "setqflist" => setqflist(app, fn_args, stdout, msgid),
         "setloclist" => setloclist(app, fn_args, stdout, msgid),
-
-        // ── bufnr ─────────────────────────────────────────────────────
-        "bufnr" => {
-            let result = match fn_args.first() {
-                None => app.nvim_current_buffer_id() as i64,
-                Some(Value::String(s)) => {
-                    let s = s.as_str().unwrap_or("");
-                    if s.is_empty() || s == "%" {
-                        app.nvim_current_buffer_id() as i64
-                    } else if s == "$" {
-                        app.nvim_buffer_ids().into_iter().max().unwrap_or(0) as i64
-                    } else {
-                        // substring match on buffer name
-                        match app.nvim_buffer_id_for_name(s) {
-                            Some(id) => id as i64,
-                            None => -1,
-                        }
-                    }
-                }
-                Some(Value::Integer(n)) => {
-                    let id = n.as_u64().unwrap_or(0);
-                    if app.nvim_slot_index_for_buffer(id).is_some() {
-                        id as i64
-                    } else {
-                        -1
-                    }
-                }
-                _ => -1,
-            };
-            ok(stdout, msgid, Value::from(result))
-        }
-
-        // ── bufname ───────────────────────────────────────────────────
-        "bufname" => {
-            let name = match fn_args.first() {
-                None => app
-                    .nvim_buffer_name(app.nvim_current_buffer_id())
-                    .unwrap_or_default(),
-                Some(Value::String(s)) => {
-                    let s = s.as_str().unwrap_or("");
-                    if s.is_empty() || s == "%" {
-                        app.nvim_buffer_name(app.nvim_current_buffer_id())
-                            .unwrap_or_default()
-                    } else {
-                        match app.nvim_buffer_id_for_name(s) {
-                            Some(id) => app.nvim_buffer_name(id).unwrap_or_default(),
-                            None => String::new(),
-                        }
-                    }
-                }
-                Some(Value::Integer(n)) => {
-                    let id = n.as_u64().unwrap_or(0);
-                    let cid = if id == 0 {
-                        app.nvim_current_buffer_id()
-                    } else {
-                        id
-                    };
-                    app.nvim_buffer_name(cid).unwrap_or_default()
-                }
-                _ => String::new(),
-            };
-            ok(stdout, msgid, Value::from(name.as_str()))
-        }
-
-        // ── expand ────────────────────────────────────────────────────
-        "expand" => {
-            let expr = match fn_args.first() {
-                Some(Value::String(s)) => s.as_str().unwrap_or("").to_owned(),
-                _ => String::new(),
-            };
-            let result = expand_expr(app, &expr);
-            ok(stdout, msgid, Value::from(result.as_str()))
-        }
+        "bufnr" => bufnr(app, fn_args, stdout, msgid),
+        "bufname" => bufname(app, fn_args, stdout, msgid),
+        "expand" => expand(app, fn_args, stdout, msgid),
 
         // ── line ──────────────────────────────────────────────────────
         "line" => {
@@ -293,6 +223,91 @@ fn setloclist(
     app.qf_push_history(crate::app::quickfix::QfWhich::Location);
     app.loclist.set(qf_entries);
     ok(stdout, msgid, Value::from(0i64))
+}
+
+fn bufnr(
+    app: &crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    let result = match fn_args.first() {
+        None => app.nvim_current_buffer_id() as i64,
+        Some(Value::String(s)) => {
+            let s = s.as_str().unwrap_or("");
+            if s.is_empty() || s == "%" {
+                app.nvim_current_buffer_id() as i64
+            } else if s == "$" {
+                app.nvim_buffer_ids().into_iter().max().unwrap_or(0) as i64
+            } else {
+                // substring match on buffer name
+                match app.nvim_buffer_id_for_name(s) {
+                    Some(id) => id as i64,
+                    None => -1,
+                }
+            }
+        }
+        Some(Value::Integer(n)) => {
+            let id = n.as_u64().unwrap_or(0);
+            if app.nvim_slot_index_for_buffer(id).is_some() {
+                id as i64
+            } else {
+                -1
+            }
+        }
+        _ => -1,
+    };
+    ok(stdout, msgid, Value::from(result))
+}
+
+fn bufname(
+    app: &crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    let name = match fn_args.first() {
+        None => app
+            .nvim_buffer_name(app.nvim_current_buffer_id())
+            .unwrap_or_default(),
+        Some(Value::String(s)) => {
+            let s = s.as_str().unwrap_or("");
+            if s.is_empty() || s == "%" {
+                app.nvim_buffer_name(app.nvim_current_buffer_id())
+                    .unwrap_or_default()
+            } else {
+                match app.nvim_buffer_id_for_name(s) {
+                    Some(id) => app.nvim_buffer_name(id).unwrap_or_default(),
+                    None => String::new(),
+                }
+            }
+        }
+        Some(Value::Integer(n)) => {
+            let id = n.as_u64().unwrap_or(0);
+            let cid = if id == 0 {
+                app.nvim_current_buffer_id()
+            } else {
+                id
+            };
+            app.nvim_buffer_name(cid).unwrap_or_default()
+        }
+        _ => String::new(),
+    };
+    ok(stdout, msgid, Value::from(name.as_str()))
+}
+
+fn expand(
+    app: &crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    let expr = match fn_args.first() {
+        Some(Value::String(s)) => s.as_str().unwrap_or("").to_owned(),
+        _ => String::new(),
+    };
+    let result = expand_expr(app, &expr);
+    ok(stdout, msgid, Value::from(result.as_str()))
 }
 
 /// Convert a `QfEntry` into the `Value::Map` dict that `getqflist` /
