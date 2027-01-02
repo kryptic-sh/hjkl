@@ -16,6 +16,6 @@ in [the backlog](../backlog/README.md).
   established is in [commands](../commands.md).
 - Refactor: engine and vim — done 2026-12-29: slices E1a–E17 and cuts EC1–EC18.
 - Refactor: libraries — done 2026-12-30: moves L1–L15 and cuts LC1–LC14.
-- [Refactor: the editor](./refactor-app.md) — done 2027-01-02.
+- Refactor: the editor — done 2027-01-02: moves A1–A17 and cuts AC1–AC22.
 - [Startup speed](./startup-speed.md) — planned, after the refactor (asked by
   the owner 2026-12-26).

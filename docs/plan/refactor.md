@@ -12,8 +12,7 @@ and the decisions. The slices for each area are in their own files:
 - test files: slices T1 to T6 — done 2026-12-29.
 - engine and vim: slices E1a–E17 and cuts EC1–EC18 — done 2026-12-29.
 - libraries: moves L1–L15 and cuts LC1–LC14 — done 2026-12-30.
-- [the editor](./refactor-app.md): slices A1 to A17, then cuts AC1 to AC22 —
-  done 2027-01-02.
+- the editor: moves A1–A17 and cuts AC1–AC22 — done 2027-01-02.
 
 The line counts in the survey were measured at `5299c8a1`, with inline
 `#[cfg(test)]` modules counted as tests.
@@ -301,8 +300,8 @@ the libraries plan, and `BufferId` by I12.
 
 **I6. `nvim_api` errors.** 108 arms
 (`grep -rF 'Err(e) => return err(stdout, msgid, &e)' apps/hjkl/src/nvim_api | wc -l`).
-After AC1a to AC1h have made each method a function, it returns a `Result`, and
-one place writes the reply. Separate commits from the cut.
+Each method is a function by now (AC1a to AC1h). It returns a `Result`, and one
+place writes the reply.
 
 **I7. `unreachable!` on a reply of the wrong kind** (16 in the two clipboard
 threads and their backends). Each operation gets its own reply type. The three
