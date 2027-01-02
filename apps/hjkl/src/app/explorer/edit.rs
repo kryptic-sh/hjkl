@@ -123,22 +123,7 @@ impl App {
         let ExplorerDiff { text, ops } = self.diff_explorer_buffer(slot_idx);
 
         if ops.is_empty() {
-            // No fs changes. But the buffer may still hold cosmetic cruft that
-            // parsed to nothing — most commonly a stray blank line left by
-            // `o<Esc>` / `O<Esc>` (open-line with no name typed). If the text no
-            // longer matches the tree's canonical render, rebuild to normalize
-            // it away; otherwise just advance the gen (a pure cursor move on
-            // unchanged content).
-            let canonical = self.tabs[self.active_tab]
-                .explorer
-                .as_ref()
-                .map(|ep| ep.tree.render_text())
-                .unwrap_or_default();
-            if text != canonical {
-                self.explorer_rebuild_buffer(); // also syncs baseline + gen
-            } else if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
-                ep.last_reconcile_gen = cur_gen;
-            }
+            self.normalize_explorer_buffer(&text, cur_gen);
             return;
         }
 
@@ -315,6 +300,27 @@ impl App {
 
         let ops = super::reconcile::reconcile(&baseline, &text, &root);
         ExplorerDiff { text, ops }
+    }
+
+    /// Rebuild a buffer whose text is not the tree's own, or else mark the
+    /// change as seen.
+    fn normalize_explorer_buffer(&mut self, text: &str, cur_gen: u64) {
+        // No fs changes. But the buffer may still hold cosmetic cruft that
+        // parsed to nothing — most commonly a stray blank line left by
+        // `o<Esc>` / `O<Esc>` (open-line with no name typed). If the text no
+        // longer matches the tree's canonical render, rebuild to normalize
+        // it away; otherwise just advance the gen (a pure cursor move on
+        // unchanged content).
+        let canonical = self.tabs[self.active_tab]
+            .explorer
+            .as_ref()
+            .map(|ep| ep.tree.render_text())
+            .unwrap_or_default();
+        if text != canonical {
+            self.explorer_rebuild_buffer(); // also syncs baseline + gen
+        } else if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
+            ep.last_reconcile_gen = cur_gen;
+        }
     }
 
     /// After a reconcile transaction touched disk, keep open buffers
