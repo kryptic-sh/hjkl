@@ -196,43 +196,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    // The one reader of the terminal's input: it reads `/dev/tty` on Unix
-    // (the console on Windows), not fd 0, so a stdin drained above never
-    // steals input the TUI needs.
-    let mut reader = Reader::open()?;
-    // Every mode goes through ttyr's restore guard, so the panic hook and
-    // the exit path below turn off exactly what was turned on, in reverse —
-    // including a `:set mouse` toggled since startup. A setup step that fails
-    // part way restores what the steps before it turned on.
-    terminal::restore_on_panic();
-    let mut terminal = match enter_terminal(app.mouse_enabled, &mut reader) {
-        Ok(terminal) => terminal,
-        Err(e) => {
-            let _ = terminal::restore(&mut io::stdout());
-            return Err(e.into());
-        }
-    };
-
-    // Start event-driven autoreload (#242). Best-effort: on failure the
-    // poll-based `:checktime` / focus-regain path still autoreloads.
-    app.enable_fs_watch();
-
-    let result = app.run_event_loop(&mut terminal, &mut reader);
-
-    // Restore the terminal regardless of outcome: every mode the guard
-    // recorded is turned off in reverse, the cursor shown, and raw mode off.
-    reader.set_kitty_keyboard(false);
-    let _ = terminal::restore(&mut io::stdout());
-
-    // Shut the LSP subsystem down on every normal exit path — including the
-    // error path — so a spawned language server (rust-analyzer, gopls,
-    // tsserver, …) is never orphaned. `App` has no `Drop` impl; without this
-    // call the process would exit while `Drop for LspManager` only
-    // fire-and-forgets a shutdown notification on a background thread that
-    // the process exit races (audit finding B1).
-    app.shutdown();
-
-    result
+    run_terminal(app)
 }
 
 /// Run the mode with no terminal that `args` asks for, and return its exit
@@ -501,6 +465,48 @@ fn run_startup_commands(app: &mut app::App, commands: &[String]) -> ControlFlow<
         }
     }
     ControlFlow::Continue(())
+}
+
+/// Take over the terminal, run the event loop until the user quits, give the
+/// terminal back and shut `app` down.
+fn run_terminal(mut app: app::App) -> Result<()> {
+    // The one reader of the terminal's input: it reads `/dev/tty` on Unix
+    // (the console on Windows), not fd 0, so a stdin drained by
+    // `open_files` never steals input the TUI needs.
+    let mut reader = Reader::open()?;
+    // Every mode goes through ttyr's restore guard, so the panic hook and
+    // the exit path below turn off exactly what was turned on, in reverse —
+    // including a `:set mouse` toggled since startup. A setup step that fails
+    // part way restores what the steps before it turned on.
+    terminal::restore_on_panic();
+    let mut terminal = match enter_terminal(app.mouse_enabled, &mut reader) {
+        Ok(terminal) => terminal,
+        Err(e) => {
+            let _ = terminal::restore(&mut io::stdout());
+            return Err(e.into());
+        }
+    };
+
+    // Start event-driven autoreload (#242). Best-effort: on failure the
+    // poll-based `:checktime` / focus-regain path still autoreloads.
+    app.enable_fs_watch();
+
+    let result = app.run_event_loop(&mut terminal, &mut reader);
+
+    // Restore the terminal regardless of outcome: every mode the guard
+    // recorded is turned off in reverse, the cursor shown, and raw mode off.
+    reader.set_kitty_keyboard(false);
+    let _ = terminal::restore(&mut io::stdout());
+
+    // Shut the LSP subsystem down on every normal exit path — including the
+    // error path — so a spawned language server (rust-analyzer, gopls,
+    // tsserver, …) is never orphaned. `App` has no `Drop` impl; without this
+    // call the process would exit while `Drop for LspManager` only
+    // fire-and-forgets a shutdown notification on a background thread that
+    // the process exit races (audit finding B1).
+    app.shutdown();
+
+    result
 }
 
 /// Puts the terminal in the state the editor runs in: raw mode, the
