@@ -86,6 +86,7 @@ deletes its file and its line.
 - [Search patterns do not support `\zs` and `\ze`](search-zs-ze.md)
 - [Host `:set` options are not in the registry](set-host-options.md)
 - [The explorer and `q:` ignore the config's options](special-window-options.md)
+- [Signs of the syntax tree stay when a render gives nothing](stale-syntax-signs.md)
 - [A stash apply that failed halfway cannot be retried](stash-apply-partial-retry.md)
 - [A stash message that is not UTF-8 empties the stash picker](stash-scan-non-utf8.md)
 - [Status line: diagnostic colours, and names that are not UTF-8](status-line-gaps.md)
