@@ -18,6 +18,11 @@
 /// default `makeprg`).
 const STUB_PROGRAMS: &[&str] = &["sh", "rg", "grep", "findstr", "git", "cargo", "make"];
 
+/// The stubs that leave stdin alone: nothing pipes input to a search tool, and
+/// the grep picker spawns them with the test's own stdin, which on a terminal
+/// never reaches EOF.
+const STDIN_UNREAD: &[&str] = &["rg", "grep", "findstr"];
+
 /// The stub directory on `PATH` and the marker file the stubs write.
 ///
 /// `PATH` is process-global; under `cargo nextest` (the project's runner) each
@@ -75,16 +80,22 @@ impl Drop for StubPath {
     }
 }
 
-/// Write one stub: append its program and argv to `marker`, drain stdin with a
-/// shell builtin (so a piped `git apply` patch never sees EPIPE before the
-/// marker is written), exit 0.
+/// Write one stub: append its program and argv to `marker`, then exit 0. Unless
+/// `name` is in [`STDIN_UNREAD`], it first drains stdin with a shell builtin, so
+/// a writer piping to it (a `git apply` patch, an `sh` filter's input) never
+/// sees EPIPE.
 fn write_stub(dir: &std::path::Path, name: &str, marker: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt as _;
     let marker = marker.to_string_lossy().replace('\'', r"'\''");
+    let drain = if STDIN_UNREAD.contains(&name) {
+        ""
+    } else {
+        "while IFS= read -r _; do :; done\n"
+    };
     let body = format!(
         "#!/bin/sh\n\
          {{ printf '%s' '{name}'; for a in \"$@\"; do printf ' %s' \"$a\"; done; printf '\\n'; }} >> '{marker}'\n\
-         while IFS= read -r _; do :; done\n\
+         {drain}\
          exit 0\n"
     );
     let path = dir.join(name);

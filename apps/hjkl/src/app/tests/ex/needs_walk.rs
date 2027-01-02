@@ -370,19 +370,30 @@ fn open_escaping_app(layout: &Layout) -> App {
 }
 
 /// Advance an open picker past its query debounce so `:rg`'s background scan
-/// runs (the spawn happens on its own thread, so wave until the marker lands).
+/// runs, and wait until that scan has finished. The scan thread spawns more
+/// than once (backend probe, then the search), so the first marker line is not
+/// the last: returning on it lets a late spawn be charged to the next row.
+///
+/// Waits for a marker line and a finished scan, up to a deadline. Returns
+/// `false` only if the scan was still running at the deadline, so it may spawn
+/// later; `true` if no picker is open or the scan finished, with or without a
+/// marker line.
 #[cfg(unix)]
-fn await_picker_spawn(app: &mut App, path: &StubPath) {
+#[must_use]
+fn await_picker_spawn(app: &mut App, path: &StubPath) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         let Some(picker) = app.picker.as_mut() else {
-            return;
+            return true;
         };
         let _ = picker.refresh();
         picker.tick(std::time::Instant::now() + std::time::Duration::from_secs(1));
         let _ = picker.refresh();
-        if !path.lines().is_empty() || std::time::Instant::now() >= deadline {
-            return;
+        // `scan_done` is also true before a scan starts; the `tick` above has
+        // started it by now.
+        let settled = !path.lines().is_empty() && picker.scan_done();
+        if settled || std::time::Instant::now() >= deadline {
+            return picker.scan_done();
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -527,8 +538,12 @@ fn every_command_that_spawns_declares_a_shell_need() {
         path.clear();
         let mut app = open_app(&layout, fixture);
         app.dispatch_ex(cmd);
-        if row.await_picker && path.lines().is_empty() {
-            await_picker_spawn(&mut app, &path);
+        if row.await_picker && !await_picker_spawn(&mut app, &path) {
+            // A scan still running can spawn during any later row, so stop.
+            failures.push(format!(
+                "`:{cmd}` picker scan did not finish in time; later rows not driven"
+            ));
+            break;
         }
         let spawned = path.lines();
         if !spawned.is_empty() && !declares_shell {
@@ -537,9 +552,13 @@ fn every_command_that_spawns_declares_a_shell_need() {
                 row.name, spec.needs
             ));
         }
-        if spawned.is_empty() && declares_shell {
+        // A picker's backend probe alone does not show that its search ran.
+        let ran = spawned
+            .iter()
+            .any(|l| !row.await_picker || !l.ends_with(" --version"));
+        if !ran && declares_shell {
             failures.push(format!(
-                "`:{cmd}` declares {:?} but spawned nothing",
+                "`:{cmd}` declares {:?} but spawned nothing beyond a probe: {spawned:?}",
                 spec.needs.shell
             ));
         }
