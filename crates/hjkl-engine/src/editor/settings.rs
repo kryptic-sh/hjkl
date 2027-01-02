@@ -888,7 +888,7 @@ mod options_conversion_tests {
         }
     }
 
-    /// Regression for the nvim-API seam (`nvim_api/mod.rs` `set_lines`): a
+    /// Regression for the nvim-API seam (`nvim_api/buffer.rs` `set_lines`): a
     /// read-modify-apply cycle that touches ONE option must leave every other
     /// live option alone. Reproduced against the engine directly — the
     /// nvim-API path has no in-process harness.
