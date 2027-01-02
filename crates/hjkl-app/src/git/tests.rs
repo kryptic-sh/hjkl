@@ -12,6 +12,7 @@ use super::hunks::{
     build_patch,
     hunks_from_patch,
 };
+use super::process::git_command;
 use super::*;
 
 #[test]
@@ -892,4 +893,33 @@ fn unified_diff_handles_creation_from_empty() {
     let d = unified_diff(b"", b"new\nfile\n", "a/f.txt", "b/f.txt").expect("diff");
     assert!(d.contains("+new"), "expected added content: {d}");
     assert!(d.contains("+file"), "expected added content: {d}");
+}
+
+// ── git_command ───────────────────────────────────────────────────────────
+
+// Read off the `Command`: setting these in the test process would reach every
+// other test thread.
+#[test]
+fn the_git_command_drops_the_repository_the_environment_names() {
+    let command = git_command();
+    let removed: Vec<_> = command
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name)
+        .collect();
+
+    assert_eq!(command.get_program(), "git");
+    for name in [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
+        assert!(removed.contains(&std::ffi::OsStr::new(name)), "{name}");
+    }
+    for name in ["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"] {
+        assert!(!removed.contains(&std::ffi::OsStr::new(name)), "{name}");
+    }
 }

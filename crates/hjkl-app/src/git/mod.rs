@@ -19,6 +19,7 @@ mod blame;
 mod changes;
 mod commands;
 mod hunks;
+mod process;
 mod status;
 #[cfg(test)]
 mod tests;

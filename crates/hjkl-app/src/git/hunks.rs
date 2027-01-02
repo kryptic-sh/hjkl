@@ -9,6 +9,7 @@ use git2::{
     Repository,
 };
 
+use super::process::git_command;
 use super::{
     head_blob,
     index_blob,
@@ -301,12 +302,9 @@ pub fn unstage_hunk(path: &Path, hunk: &Hunk) -> Result<(), HunkApplyError> {
 /// Run `git <args>` in `cwd`, feeding `patch` on stdin.
 fn run_git_apply(cwd: &Path, args: &[&str], patch: &str) -> Result<(), HunkApplyError> {
     use std::io::Write;
-    use std::process::{
-        Command,
-        Stdio,
-    };
+    use std::process::Stdio;
 
-    let mut child = Command::new("git")
+    let mut child = git_command()
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::piped())

@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- The `git` functions no longer act on the repository `GIT_DIR` or
+  `GIT_INDEX_FILE` names instead of the one of the path.
+
 ## [0.48.0] - 2026-12-23
 
 ### Changed (BREAKING)

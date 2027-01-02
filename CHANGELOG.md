@@ -21,6 +21,10 @@ patch bumps.
 
 ### Fixed
 
+- Git actions no longer act on the repository `GIT_DIR` or `GIT_INDEX_FILE`
+  names instead of the one of the files. So in the editor of `git commit -a` or
+  `git commit -- <path>`, staging reports git's index lock. With a path, it
+  seemed to work and was lost.
 - Restarting the language server, or closing a buffer and opening another right
   away, no longer leaves the new server without its documents: the old server's
   exit removed the new one.
