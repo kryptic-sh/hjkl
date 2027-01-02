@@ -109,54 +109,13 @@ impl App {
     /// `force`.
     /// Does NOT change `self.active`. Returns `true` on success.
     pub(super) fn save_slot(&mut self, idx: usize, path: Option<PathBuf>, force: bool) -> bool {
-        // Vim semantics: `readonly` and a change on disk block writing the
-        // buffer's OWN file; a different path (`:w other` / `:saveas`) is
-        // blocked when it already exists. `!` overrides all three.
-        // `self.slots[idx].settings()` is the single source of truth for
-        // buffer-local options.
-        let readonly = self.slots[idx].is_readonly();
-        let Some(SaveTarget {
-            name: p,
-            dest,
-            typed,
-        }) = self.save_target(idx, path)
-        else {
+        let Some(target) = self.save_target(idx, path) else {
             return false;
         };
-        // Only now is `dest` a path the policy lets us look at.
-        let own = self.slots[idx].filename.as_deref();
-        let writing_own = !typed || own.is_some_and(|own| p == own || is_same_file(&dest, own));
-        if !force {
-            if writing_own && readonly {
-                self.bus.error(format!(
-                    "E45: \"{}\": 'readonly' option is set (add ! to override)",
-                    p.display()
-                ));
-                return false;
-            }
-            // Asks the disk itself: the watcher and `:checktime` may not
-            // have noticed a change. A deleted file is written anew, and
-            // the write itself reports a directory in the way. A device
-            // or a fifo exists too, and needs `!` as in vim.
-            let why = if writing_own {
-                match self.slots[idx].on_disk(&dest) {
-                    Ok(OnDisk::Changed(_)) => Some("file has changed on disk"),
-                    Ok(OnDisk::Appeared(_)) => Some("file exists"),
-                    Ok(OnDisk::Unchanged | OnDisk::Deleted) | Err(_) => None,
-                }
-            } else {
-                dest.exists().then_some("file exists")
-            };
-            if let Some(why) = why
-                && !dest.is_dir()
-            {
-                self.bus.error(format!(
-                    "E13: \"{}\": {why} (add ! to override)",
-                    p.display()
-                ));
-                return false;
-            }
+        if !self.may_write(idx, &target, force) {
+            return false;
         }
+        let SaveTarget { name: p, dest, .. } = &target;
         // ── Pre-save hooks ──────────────────────────────────────────
         //
         // trim_trailing_whitespace runs first so that if format_on_save
@@ -184,7 +143,7 @@ impl App {
             if editable
                 && s.format_on_save
                 && !hjkl_engine::policy::shell_disabled()
-                && let Some(formatter) = hjkl_mangler::formatter_for_path(&p)
+                && let Some(formatter) = hjkl_mangler::formatter_for_path(p)
             {
                 if !hjkl_mangler::is_tool_installed(formatter.tool_name()) {
                     self.bus.warn(format!(
@@ -257,7 +216,7 @@ impl App {
             return false;
         }
         let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-        let write_result = save_file_durable(&dest, body, needs_trailing_nl, &cwd);
+        let write_result = save_file_durable(dest, body, needs_trailing_nl, &cwd);
         match write_result {
             Ok(()) => {
                 self.bus.info(format!(
@@ -267,7 +226,7 @@ impl App {
                     byte_count,
                 ));
                 // Record disk metadata so checktime knows the new baseline.
-                self.slots[idx].disk = DiskBaseline::record(&p, &dest);
+                self.slots[idx].disk = DiskBaseline::record(p, dest);
                 self.slots[idx].disk_state = DiskState::Synced;
                 self.slots[idx].filename = Some(p.clone());
                 self.slots[idx].git_repo_present = None; // re-probe for new path
@@ -289,7 +248,7 @@ impl App {
                 // matches the file just written.
                 self.persist_slot_undofile(idx);
                 // Update swap ownership for the saved file.
-                self.swap_on_save(idx, &p);
+                self.swap_on_save(idx, p);
                 if idx == self.focused_slot_idx() {
                     self.refresh_git_signs_force();
                 }
@@ -327,6 +286,57 @@ impl App {
             dest,
             typed,
         })
+    }
+
+    /// The checks before a write: whether `target` may be written, reporting
+    /// why not. `force` overrides them.
+    fn may_write(&mut self, idx: usize, target: &SaveTarget, force: bool) -> bool {
+        // Vim semantics: `readonly` and a change on disk block writing the
+        // buffer's OWN file; a different path (`:w other` / `:saveas`) is
+        // blocked when it already exists. `!` overrides all three.
+        // `self.slots[idx].settings()` is the single source of truth for
+        // buffer-local options.
+        let readonly = self.slots[idx].is_readonly();
+        let SaveTarget {
+            name: p,
+            dest,
+            typed,
+        } = target;
+        // Only now is `dest` a path the policy lets us look at.
+        let own = self.slots[idx].filename.as_deref();
+        let writing_own = !typed || own.is_some_and(|own| p == own || is_same_file(dest, own));
+        if !force {
+            if writing_own && readonly {
+                self.bus.error(format!(
+                    "E45: \"{}\": 'readonly' option is set (add ! to override)",
+                    p.display()
+                ));
+                return false;
+            }
+            // Asks the disk itself: the watcher and `:checktime` may not
+            // have noticed a change. A deleted file is written anew, and
+            // the write itself reports a directory in the way. A device
+            // or a fifo exists too, and needs `!` as in vim.
+            let why = if writing_own {
+                match self.slots[idx].on_disk(dest) {
+                    Ok(OnDisk::Changed(_)) => Some("file has changed on disk"),
+                    Ok(OnDisk::Appeared(_)) => Some("file exists"),
+                    Ok(OnDisk::Unchanged | OnDisk::Deleted) | Err(_) => None,
+                }
+            } else {
+                dest.exists().then_some("file exists")
+            };
+            if let Some(why) = why
+                && !dest.is_dir()
+            {
+                self.bus.error(format!(
+                    "E13: \"{}\": {why} (add ! to override)",
+                    p.display()
+                ));
+                return false;
+            }
+        }
+        true
     }
 
     /// `:wa[!]` — write every changed buffer; `force` writes past the guards of
