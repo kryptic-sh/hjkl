@@ -228,27 +228,7 @@ impl App {
             self.drain_lsp_for_redraw();
 
             // ── Cursor shape ──────────────────────────────────────
-            let current_shape = if let Some(ref f) = self.command_field {
-                prompt_cursor_shape(f)
-            } else if let Some(ref f) = self.search_field {
-                prompt_cursor_shape(f)
-            } else {
-                self.active_editor().host().cursor_shape()
-            };
-            if current_shape != self.last_cursor_shape {
-                match current_shape {
-                    CursorShape::Block => {
-                        let _ = execute!(terminal.backend_mut(), SetCursorStyle::SteadyBlock);
-                    }
-                    CursorShape::Bar => {
-                        let _ = execute!(terminal.backend_mut(), SetCursorStyle::SteadyBar);
-                    }
-                    CursorShape::Underline => {
-                        let _ = execute!(terminal.backend_mut(), SetCursorStyle::SteadyUnderScore);
-                    }
-                }
-                self.last_cursor_shape = current_shape;
-            }
+            self.update_cursor_shape(terminal);
 
             // Flush any deferred syntax recompute before drawing so the
             // frame sees the latest spans. Insert-mode arms `return
@@ -524,6 +504,31 @@ impl App {
         } else {
             // No LSP manager — the drain is a guaranteed no-op.
             self.drain_lsp_events();
+        }
+    }
+
+    /// Send the terminal the cursor shape of the focused input, if it changed.
+    fn update_cursor_shape(&mut self, terminal: &mut Terminal<TtyrBackend<Stdout>>) {
+        let current_shape = if let Some(ref f) = self.command_field {
+            prompt_cursor_shape(f)
+        } else if let Some(ref f) = self.search_field {
+            prompt_cursor_shape(f)
+        } else {
+            self.active_editor().host().cursor_shape()
+        };
+        if current_shape != self.last_cursor_shape {
+            match current_shape {
+                CursorShape::Block => {
+                    let _ = execute!(terminal.backend_mut(), SetCursorStyle::SteadyBlock);
+                }
+                CursorShape::Bar => {
+                    let _ = execute!(terminal.backend_mut(), SetCursorStyle::SteadyBar);
+                }
+                CursorShape::Underline => {
+                    let _ = execute!(terminal.backend_mut(), SetCursorStyle::SteadyUnderScore);
+                }
+            }
+            self.last_cursor_shape = current_shape;
         }
     }
 
