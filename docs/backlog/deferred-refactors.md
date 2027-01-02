@@ -49,3 +49,5 @@
   there and lists `directory` and `preview_highlighters`, which `qf_dock_spans`
   does not read; the doc of `set_loclist` says it opens the popup, but it fills
   the list and closes the dock; other docs say "popup" for what is the dock now.
+  In `app/prompt/completion.rs`, the doc of `accept_command_completion` sits on
+  `computed_command_accept_text`.
