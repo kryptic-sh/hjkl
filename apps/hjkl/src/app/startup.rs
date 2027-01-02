@@ -496,8 +496,8 @@ impl App {
         self
     }
 
-    /// Replace the user config (typically loaded by `main` from the XDG
-    /// path or `--config <PATH>`) and re-apply config-derived
+    /// Replace the user config (typically loaded by `load_user_config` from
+    /// the XDG path or `--config <PATH>`) and re-apply config-derived
     /// [`Options`] to every already-open slot.
     ///
     /// `App::new` constructs slot 0 with bootstrap defaults before any

@@ -326,7 +326,7 @@ pub struct App {
     /// memo of one explorer buffer's render derivation, so at worst a tab
     /// switch between two open explorers costs one rebuild.
     pub(crate) explorer_render_cache: explorer::ExplorerRenderCache,
-    /// Resolved path of the user's config file, as loaded by `main` (either
+    /// Resolved path of the user's config file, as loaded by `load_user_config` (either
     /// the XDG default or an explicit `--config <PATH>`). `None` when no
     /// config file exists yet (bundled-defaults-only) or in tests that never
     /// call `with_config_path`. Used to write back interactive dock resizes

@@ -138,66 +138,10 @@ fn main() -> Result<()> {
         std::process::exit(run_without_terminal(args)?);
     }
 
-    // `--clean` and `--config` are mutually exclusive intents: clean starts
-    // from the bundled defaults only, so an explicit `--config` path would be
-    // silently ignored. Warn rather than fail so `--clean` stays a drop-in.
-    if args.clean && args.config.is_some() {
-        eprintln!("hjkl: warning: --clean ignores --config");
-    }
-
-    // Load user config. `--clean` uses the bundled defaults and reads NO file.
-    // Otherwise `--config <PATH>` reads an explicit file, and the bare form
-    // uses the XDG path — in both of those the bundled `src/config.toml`
-    // defaults are applied first and the user file is deep-merged on top.
-    let cfg = if args.clean {
-        Ok((
-            hjkl_app::config::Config::default(),
-            hjkl_config::ConfigSource::Defaults,
-        ))
-    } else {
-        match args.config.as_deref() {
-            Some(path) => hjkl_app::config::load_from(path)
-                .map(|c| (c, hjkl_config::ConfigSource::File(path.to_path_buf()))),
-            None => hjkl_app::config::load(),
-        }
-    };
-    let (cfg, cfg_source) = match cfg {
-        Ok(pair) => pair,
-        Err(e) => {
-            eprintln!("hjkl: config error: {e}");
-            std::process::exit(2);
-        }
-    };
-    // Resolved config file path, for dock-resize write-back
-    // (`App::persist_dock_width`). `ConfigSource::Defaults` means no file
-    // exists yet at the default XDG path — resolve that path anyway (rather
-    // than leaving `config_path` unset) so the FIRST interactive resize can
-    // still create a minimal file there, matching `write_key_at`'s
-    // create-if-missing behavior.
-    //
-    // Under `--clean` we deliberately leave the path UNSET: a clean session
-    // must never touch the user's config on disk, so runtime changes (dock
-    // resizes, `:set` write-back) stay in-memory only.
-    let cfg_path = if args.clean {
-        None
-    } else {
-        match cfg_source {
-            hjkl_config::ConfigSource::File(p) => Some(p),
-            hjkl_config::ConfigSource::Defaults => {
-                hjkl_config::config_path::<hjkl_app::config::Config>().ok()
-            }
-        }
-    };
-    // Bounds-check the parsed config (tab_width range, etc.). Schema-level
-    // validation already ran during parse; this catches semantic values that
-    // parsed cleanly but would break the editor.
-    {
-        use hjkl_config::Validate;
-        if let Err(e) = cfg.validate() {
-            eprintln!("hjkl: config validation: {e}");
-            std::process::exit(2);
-        }
-    }
+    let UserConfig {
+        config: cfg,
+        path: cfg_path,
+    } = load_user_config(&args);
     // `hjkl -` (vim/nvim `-`): read the buffer from stdin instead of opening
     // a file. Only recognised here in the TUI path — `--headless -` falls
     // through to headless's own file-loading, which treats `-` as a literal
@@ -471,6 +415,82 @@ fn run_without_terminal(args: Args) -> Result<i32> {
 
     // Headless script mode — no TUI, no terminal, no ratatui.
     headless::run(args.files, args.commands)
+}
+
+/// The user config the TUI starts with.
+struct UserConfig {
+    config: hjkl_app::config::Config,
+    /// Where runtime changes are written back; `None` under `--clean`, or
+    /// when no default path resolves.
+    path: Option<PathBuf>,
+}
+
+/// Load and validate the user config, or exit with status 2.
+fn load_user_config(args: &Args) -> UserConfig {
+    // `--clean` and `--config` are mutually exclusive intents: clean starts
+    // from the bundled defaults only, so an explicit `--config` path would be
+    // silently ignored. Warn rather than fail so `--clean` stays a drop-in.
+    if args.clean && args.config.is_some() {
+        eprintln!("hjkl: warning: --clean ignores --config");
+    }
+
+    // Load user config. `--clean` uses the bundled defaults and reads NO file.
+    // Otherwise `--config <PATH>` reads an explicit file, and the bare form
+    // uses the XDG path — in both of those the bundled `src/config.toml`
+    // defaults are applied first and the user file is deep-merged on top.
+    let cfg = if args.clean {
+        Ok((
+            hjkl_app::config::Config::default(),
+            hjkl_config::ConfigSource::Defaults,
+        ))
+    } else {
+        match args.config.as_deref() {
+            Some(path) => hjkl_app::config::load_from(path)
+                .map(|c| (c, hjkl_config::ConfigSource::File(path.to_path_buf()))),
+            None => hjkl_app::config::load(),
+        }
+    };
+    let (cfg, cfg_source) = match cfg {
+        Ok(pair) => pair,
+        Err(e) => {
+            eprintln!("hjkl: config error: {e}");
+            std::process::exit(2);
+        }
+    };
+    // Resolved config file path, for dock-resize write-back
+    // (`App::persist_dock_width`). `ConfigSource::Defaults` means no file
+    // exists yet at the default XDG path — resolve that path anyway (rather
+    // than leaving `config_path` unset) so the FIRST interactive resize can
+    // still create a minimal file there, matching `write_key_at`'s
+    // create-if-missing behavior.
+    //
+    // Under `--clean` we deliberately leave the path UNSET: a clean session
+    // must never touch the user's config on disk, so runtime changes (dock
+    // resizes, `:set` write-back) stay in-memory only.
+    let cfg_path = if args.clean {
+        None
+    } else {
+        match cfg_source {
+            hjkl_config::ConfigSource::File(p) => Some(p),
+            hjkl_config::ConfigSource::Defaults => {
+                hjkl_config::config_path::<hjkl_app::config::Config>().ok()
+            }
+        }
+    };
+    // Bounds-check the parsed config (tab_width range, etc.). Schema-level
+    // validation already ran during parse; this catches semantic values that
+    // parsed cleanly but would break the editor.
+    {
+        use hjkl_config::Validate;
+        if let Err(e) = cfg.validate() {
+            eprintln!("hjkl: config validation: {e}");
+            std::process::exit(2);
+        }
+    }
+    UserConfig {
+        config: cfg,
+        path: cfg_path,
+    }
 }
 
 /// Puts the terminal in the state the editor runs in: raw mode, the
