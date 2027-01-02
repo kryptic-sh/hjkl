@@ -44,4 +44,8 @@
   counts three call sites of `dismiss_hover_popup_on_click`, but there are two;
   comments in `chord_routing.rs`, `keymap_build.rs`, `hjkl-app`'s
   `keymap_actions.rs` and the tests `lsp.rs`, `splits_windows.rs` and `misc.rs`
-  place code in `event_loop.rs` that is not there.
+  place code in `event_loop.rs` that is not there. In `app/quickfix/`:
+  `qf_rebuild_dock_buffer` points at an argument in the module doc that is not
+  there and lists `directory` and `preview_highlighters`, which `qf_dock_spans`
+  does not read; the doc of `set_loclist` says it opens the popup, but it fills
+  the list and closes the dock; other docs say "popup" for what is the dock now.

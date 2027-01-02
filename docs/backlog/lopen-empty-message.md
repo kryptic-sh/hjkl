@@ -4,8 +4,8 @@
 
 Since `:lopen` routes to the `hjkl-ex` location-list handler, an empty location
 list reports the info `location list is empty` (`app/quickfix/mod.rs`) where vim
-raises `E776: No location list`. The message comes from the published `hjkl-ex`
-handler, so changing it touches that crate's behaviour too.
+raises `E776: No location list`. The app words the message itself, in
+`handle_qf_command` and `qf_after_nav`, for the quickfix list too.
 
-Decide whether hjkl-ex should return `ExEffect::Error("E776: No location list")`
-for an empty list (and check headless/embed/oracle), or the app should map it.
+It would take an E776 there for the location list (check headless, embed and the
+oracle, and what vim says for an empty quickfix list).
