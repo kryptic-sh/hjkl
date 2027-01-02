@@ -83,7 +83,6 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
         ..Default::default()
     };
 
-    // ── Left side ────────────────────────────────────────────────────────────
     // Note: recording @r is handled in build_status_line as a full-line
     // takeover (vim bottom-line behaviour). It never reaches this path.
     push_mode_segments(&mut bar, app, mode, &theme);
@@ -99,43 +98,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
 
     bar.left.push(filename_segment(&filename, &suffix, &theme));
 
-    // ── Left-side extras (dirty, search, diag, loading) go as left segments ─
-    if let Some(seg) = dirty_segment(app.active_is_dirty(), &theme) {
-        bar.left.push(seg);
-    }
-
-    if !extras.search_count_content.is_empty() {
-        bar.left.push(search_count_segment(
-            0, // dummy — we use raw content via loading_segment
-            0, &theme,
-        ));
-        // Replace last segment with the actual pre-formatted content.
-        if let Some(SlSegment::Text { content, .. }) = bar.left.last_mut() {
-            *content = extras.search_count_content.into();
-        }
-    }
-
-    if !extras.diag_count_content.is_empty() {
-        // Color by highest severity — routed through StatusTheme so the host
-        // controls the palette (adapts to terminal-named colors vs RGB).
-        // `diag_fg` was computed in the same pass as `diag_count_content`
-        // above, so the segment builder does not re-scan the diagnostics.
-        bar.left.push(SlSegment::Text {
-            content: extras.diag_count_content.into(),
-            style: SlStyle::default_style()
-                .bg(ratatui_rgb_to_sl(ui.surface_bg))
-                .fg(extras.diag_fg),
-        });
-    }
-
-    if !extras.loading_label.is_empty() {
-        bar.left
-            .push(loading_segment(&extras.loading_label, "", &theme));
-        // Fix content: loading_segment adds " frame label " but we want " frame+label "
-        if let Some(SlSegment::Text { content, .. }) = bar.left.last_mut() {
-            *content = format!(" {} ", extras.loading_label).into();
-        }
-    }
+    push_extra_segments(&mut bar, app, extras, &theme, ui);
 
     // ── Right side ───────────────────────────────────────────────────────────
     bar.right.push(SlSegment::Text {
@@ -404,6 +367,60 @@ fn name_width(
         + loading_chars
         + right_chars;
     w.saturating_sub(reserved)
+}
+
+/// Push the blocks that follow the file name on the left: dirty, search count,
+/// diagnostics and loading.
+fn push_extra_segments(
+    bar: &mut Bar,
+    app: &App,
+    extras: LeftExtras,
+    theme: &StatusTheme,
+    ui: &crate::theme::UiTheme,
+) {
+    let LeftExtras {
+        loading_label,
+        diag_count_content,
+        diag_fg,
+        search_count_content,
+        ..
+    } = extras;
+
+    if let Some(seg) = dirty_segment(app.active_is_dirty(), theme) {
+        bar.left.push(seg);
+    }
+
+    if !search_count_content.is_empty() {
+        bar.left.push(search_count_segment(
+            0, // dummy — we use raw content via loading_segment
+            0, theme,
+        ));
+        // Replace last segment with the actual pre-formatted content.
+        if let Some(SlSegment::Text { content, .. }) = bar.left.last_mut() {
+            *content = search_count_content.into();
+        }
+    }
+
+    if !diag_count_content.is_empty() {
+        // Color by highest severity — routed through StatusTheme so the host
+        // controls the palette (adapts to terminal-named colors vs RGB).
+        // `diag_fg` was computed in the same pass as `diag_count_content`,
+        // in `diag_count`, so this does not re-scan the diagnostics.
+        bar.left.push(SlSegment::Text {
+            content: diag_count_content.into(),
+            style: SlStyle::default_style()
+                .bg(ratatui_rgb_to_sl(ui.surface_bg))
+                .fg(diag_fg),
+        });
+    }
+
+    if !loading_label.is_empty() {
+        bar.left.push(loading_segment(&loading_label, "", theme));
+        // Fix content: loading_segment adds " frame label " but we want " frame+label "
+        if let Some(SlSegment::Text { content, .. }) = bar.left.last_mut() {
+            *content = format!(" {loading_label} ").into();
+        }
+    }
 }
 
 /// Build a [`PromptTheme`] from the app's [`crate::theme::UiTheme`].
