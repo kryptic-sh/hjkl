@@ -26,6 +26,9 @@ patch bumps.
   exit removed the new one.
 - "Restart LSP" restarts the server when other buffers use it too, and reopens
   them all. It only reopened the current buffer.
+- The empty buffer that `:bdelete` leaves in place of the last one no longer
+  keeps the old buffer's state. It was saved by the old file's end-of-line rule,
+  and after a commit message, closing its window later still committed.
 - Language servers are sent the final newline that saving adds, so formatting no
   longer leaves a blank line at the end of the file.
 - The editor no longer crashes on a cursor or selection left outside its buffer.

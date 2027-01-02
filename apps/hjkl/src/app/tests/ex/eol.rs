@@ -255,3 +255,28 @@ fn reload_re_derives_endofline() {
         ":e must re-derive 'endofline' from the reloaded bytes"
     );
 }
+
+/// `:bd` on the only buffer leaves a scratch one, which has no file whose end
+/// of line it could keep.
+#[test]
+fn a_scratch_buffer_is_not_saved_by_the_end_of_line_of_the_file_it_replaced() {
+    for (loaded, typed, want) in [("abc", "x", "x\n"), ("abc\n", "", "")] {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("replaced.txt");
+        std::fs::write(&path, loaded).unwrap();
+        let out = td.path().join("scratch.txt");
+        let mut app = App::new(Some(path), false, None, None).unwrap();
+
+        app.dispatch_ex("bd");
+        app.dispatch_ex("set nofixeol");
+        BufferEdit::replace_all(app.active_editor_mut().buffer_mut(), typed);
+        app.settle();
+        app.dispatch_ex(&format!("w {}", out.display()));
+
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            want,
+            "{typed:?} typed after closing {loaded:?}"
+        );
+    }
+}

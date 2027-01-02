@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use super::disk_baseline::DiskBaseline;
 use super::{
     App,
-    DiskState,
+    BufferSlot,
     STATUS_LINE_HEIGHT,
 };
 
@@ -21,14 +21,13 @@ impl App {
     /// buffer; aborting a stale-swap recovery prompt on a single-file
     /// launch).
     ///
-    /// Only replaces the document handle + settings template and the
-    /// file-identity/disk-state slot fields. Callers remain responsible for
-    /// anything else that should be discarded first, for LSP
-    /// detach/diagnostics, and for post-reset bookkeeping (window slot
-    /// pointers, `reconcile_window_editors` — which rebuilds every window
-    /// editor showing this slot from scratch, since the content `Arc`
-    /// changes, discarding their marks/jumplists/undo too — `fs_watch_sync`,
-    /// the status message).
+    /// The slot is built anew, so nothing recorded about the old document
+    /// stays in it. Callers remain responsible for anything else that should
+    /// be discarded first, for LSP detach, and for post-reset bookkeeping
+    /// (window slot pointers, `reconcile_window_editors` — which rebuilds
+    /// every window editor showing this slot from scratch, since the content
+    /// `Arc` changes, discarding their marks/jumplists/undo too —
+    /// `fs_watch_sync`, the status message).
     pub(crate) fn reset_slot_to_scratch(&mut self, idx: usize) {
         let old_id = self.slots[idx].buffer_id;
         self.syntax.forget(old_id);
@@ -39,26 +38,11 @@ impl App {
         let new_id = self.next_buffer_id;
         self.next_buffer_id += 1;
         let settings = self.settings_from_config();
-        let slot = &mut self.slots[idx];
-        slot.buffer_id = new_id;
-        slot.view = View::new();
-        slot.settings = settings;
-        slot.filename = None;
-        slot.is_new_file = false;
-        slot.is_untracked = false;
-        slot.diag_signs.clear();
-        slot.git_signs.clear();
-        slot.last_git_dirty_gen = None;
-        slot.git_repo_present = None; // re-probe on next edit
-        slot.disk = None;
-        slot.disk_state = DiskState::Synced;
-        slot.lsp_diags.clear();
-        slot.diag_signs_lsp.clear();
-        // Given up, not deleted: a caller that wants the file gone has removed
-        // it, and otherwise it may hold the only copy of unsaved text. The next
-        // write must not land on it.
-        slot.swap = super::types::SwapState::default();
-        slot.snapshot_saved();
+        // The old swap file is given up, not deleted: a caller that wants the
+        // file gone has removed it, and otherwise it may hold the only copy of
+        // unsaved text. The new slot owns none, so the next write does not
+        // land on it.
+        self.slots[idx] = BufferSlot::new(new_id, View::new(), settings);
     }
 
     /// Persist slot `idx`'s last-moved cursor into the cross-session state
@@ -497,7 +481,6 @@ impl App {
     /// Allocate a fresh empty unnamed buffer slot (nvim_create_buf).
     /// The slot is appended but NOT switched to; returns the new buffer id.
     pub(crate) fn nvim_create_buffer(&mut self) -> u64 {
-        use super::BufferSlot;
         use hjkl_buffer::View;
 
         let buffer_id = self.next_buffer_id;

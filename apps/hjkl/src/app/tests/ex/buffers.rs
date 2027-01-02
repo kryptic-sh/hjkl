@@ -249,6 +249,21 @@ fn bdelete_on_last_slot_resets_to_no_name() {
     let _ = std::fs::remove_file(&path);
 }
 
+#[test]
+fn the_slot_replacing_the_last_buffer_keeps_none_of_its_generations() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    BufferEdit::replace_all(app.active_editor_mut().buffer_mut(), "x");
+    app.settle();
+    app.slots[0].last_lsp_dirty_gen = Some(app.slots[0].buffer().dirty_gen());
+
+    app.reset_slot_to_scratch(0);
+
+    let slot = &app.slots[0];
+    assert_eq!(slot.settled_gen, slot.buffer().dirty_gen());
+    assert_eq!(slot.settled_fold_gen, slot.buffer().fold_gen());
+    assert_eq!(slot.last_lsp_dirty_gen, None);
+}
+
 // ── :bwipeout tests (#101) ──────────────────────────────────────────────
 
 #[test]

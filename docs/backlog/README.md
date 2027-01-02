@@ -70,7 +70,6 @@ deletes its file and its line.
 - [Paths in the RPC modes: small gaps](rpc-path-gaps.md)
 - [Save commands: gaps against vim](save-command-gaps.md)
 - [Saving no longer guarantees a settled tree](save-settles-assumption.md)
-- [An emptied last buffer keeps the old file's end-of-line state](scratch-slot-keeps-end-of-line.md)
 - [`s` with no match warns instead of E486](search-no-match-warn-severity.md)
 - [The app search prompt drops search offsets and `wrapscan` sync](search-prompt-offsets.md)
 - [Search patterns do not support `\zs` and `\ze`](search-zs-ze.md)
@@ -94,7 +93,6 @@ deletes its file and its line.
 - [Command outcome diffs a capped bus history](outcome-observes-bus-history.md)
 - [Downloaded grammars are compiled and loaded unverified](remote-grammar-verification.md)
   (#314)
-- [Scratch reset leaves the settle generations behind](reset-slot-gens.md)
 - [Costs nobody has measured](unmeasured-performance.md)
 - [A Wayland paste can get nothing](wayland-paste-fd.md)
 
