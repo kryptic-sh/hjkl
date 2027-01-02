@@ -573,20 +573,9 @@ pub fn search_count(app: &App) -> Option<(usize, usize)> {
     Some((current_idx, starts.len()))
 }
 
-/// Build the status line text as a ratatui [`Line`].
-///
-/// Returns `(line, Some(cursor_col))` when a prompt is active so the
-/// caller can position the terminal cursor at the insertion point.
-///
-/// Priority (highest first):
-/// 1. Command input (user typing `:cmd`) — shows `:{typed_text}`.
-/// 2. Filter prompt (`!`) — shows `!{typed_text}`.
-/// 3. Search prompt (`/` or `?`) — shows `/{typed_text}` or `?{typed_text}`.
-/// 4. A question waiting for a key: swap recovery, a file changed on disk,
-///    a git confirmation, then `:s///c`.
-/// 5. Macro recording indicator.
-/// 6. Normal mode/filename/cursor line.
-fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
+/// The prompt being typed in (`:`, `!`, `/` or `?`), with the column of its
+/// cursor.
+fn typed_prompt_row(app: &App, width: u16) -> Option<(Line<'static>, Option<u16>)> {
     // ── Command prompt (`:`) ─────────────────────────────────────────────────
     if let Some(ref field) = app.command_field {
         let text = field.text();
@@ -595,10 +584,10 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
         let (_, ccol) = field.cursor();
         let cursor_col = 1u16 + ccol as u16;
         let theme = prompt_theme(&app.theme.ui);
-        return (
+        return Some((
             build_prompt_line(&content, field.coarse_mode(), &theme, width),
             Some(cursor_col),
-        );
+        ));
     }
 
     // ── Filter prompt (`!`) ───────────────────────────────────────────────────
@@ -609,10 +598,10 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
         let (_, ccol) = field.cursor();
         let cursor_col = 1u16 + ccol as u16;
         let theme = prompt_theme(&app.theme.ui);
-        return (
+        return Some((
             build_prompt_line(&content, field.coarse_mode(), &theme, width),
             Some(cursor_col),
-        );
+        ));
     }
 
     // ── Host search prompt (`/` or `?`) ──────────────────────────────────────
@@ -627,10 +616,31 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
         let (_, ccol) = field.cursor();
         let cursor_col = 1u16 + ccol as u16;
         let theme = prompt_theme(&app.theme.ui);
-        return (
+        return Some((
             build_prompt_line(&content, field.coarse_mode(), &theme, width),
             Some(cursor_col),
-        );
+        ));
+    }
+
+    None
+}
+
+/// Build the status line text as a ratatui [`Line`].
+///
+/// Returns `(line, Some(cursor_col))` when a prompt is active so the
+/// caller can position the terminal cursor at the insertion point.
+///
+/// Priority (highest first):
+/// 1. Command input (user typing `:cmd`) — shows `:{typed_text}`.
+/// 2. Filter prompt (`!`) — shows `!{typed_text}`.
+/// 3. Search prompt (`/` or `?`) — shows `/{typed_text}` or `?{typed_text}`.
+/// 4. A question waiting for a key: swap recovery, a file changed on disk,
+///    a git confirmation, then `:s///c`.
+/// 5. Macro recording indicator.
+/// 6. Normal mode/filename/cursor line.
+fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
+    if let Some(row) = typed_prompt_row(app, width) {
+        return row;
     }
 
     // ── Crash-recovery prompt (issue #185) ─────────────────────────────────
