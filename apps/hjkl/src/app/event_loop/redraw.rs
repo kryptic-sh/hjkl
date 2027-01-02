@@ -139,13 +139,13 @@ mod tests {
         );
     }
 
-    /// The draw arm clears the flag, so the NEXT idle poll is draw-free
+    /// `draw_if_needed` clears the flag, so the NEXT idle poll is draw-free
     /// again — the flag must not latch.
     #[test]
     fn draw_clears_flag_and_next_idle_poll_stays_draw_free() {
         let mut app = temp_app();
         app.blame_cursor_moved_at = std::time::Instant::now() - std::time::Duration::from_secs(5);
-        // The loop's draw arm clears `needs_draw` right before drawing.
+        // `draw_if_needed` clears `needs_draw` right before drawing.
         app.needs_draw = false;
         assert!(
             !app.frame_needs_redraw(),

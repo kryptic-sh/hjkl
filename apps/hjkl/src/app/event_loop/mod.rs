@@ -234,27 +234,7 @@ impl App {
 
             // ── Draw ──────────────────────────────────────────────
             last_toast_visible = self.tick_draw_clocks(last_toast_visible);
-            // Repaint only when something changed since the last frame, or a
-            // wall-clock-driven element is animating (`frame_is_time_animated`).
-            // Purely idle polls — no input, no async output, nothing animating
-            // — skip the redraw entirely.
-            if self.frame_needs_redraw() {
-                self.needs_draw = false;
-                // `:redraw!` sets force_clear_screen; clear before drawing so
-                // stale terminal content is wiped. Cleared immediately so only
-                // the next frame pays the cost.
-                if self.force_clear_screen {
-                    self.force_clear_screen = false;
-                    terminal.clear()?;
-                }
-                let t_draw = std::time::Instant::now();
-                terminal.draw(|frame| render::frame(frame, self))?;
-                tracing::debug!(
-                    target: "hjkl::profile",
-                    draw_us = t_draw.elapsed().as_micros(),
-                    "draw"
-                );
-            }
+            self.draw_if_needed(terminal)?;
 
             // ── Async polls ───────────────────────────────────────
             // Runs after the draw; when a poll produced output, request a
@@ -543,6 +523,32 @@ impl App {
             self.needs_draw = true;
         }
         toast_visible
+    }
+
+    /// Draw a frame, unless nothing changed and nothing is animating.
+    fn draw_if_needed(&mut self, terminal: &mut Terminal<TtyrBackend<Stdout>>) -> Result<()> {
+        // Repaint only when something changed since the last frame, or a
+        // wall-clock-driven element is animating (`frame_is_time_animated`).
+        // Purely idle polls — no input, no async output, nothing animating
+        // — skip the redraw entirely.
+        if self.frame_needs_redraw() {
+            self.needs_draw = false;
+            // `:redraw!` sets force_clear_screen; clear before drawing so
+            // stale terminal content is wiped. Cleared immediately so only
+            // the next frame pays the cost.
+            if self.force_clear_screen {
+                self.force_clear_screen = false;
+                terminal.clear()?;
+            }
+            let t_draw = std::time::Instant::now();
+            terminal.draw(|frame| render::frame(frame, self))?;
+            tracing::debug!(
+                target: "hjkl::profile",
+                draw_us = t_draw.elapsed().as_micros(),
+                "draw"
+            );
+        }
+        Ok(())
     }
 
     /// Tick the Phase 5 hover timer.
