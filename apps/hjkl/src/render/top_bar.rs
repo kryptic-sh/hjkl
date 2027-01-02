@@ -37,14 +37,6 @@ use crate::app::App;
 /// Show the row whenever EITHER side has content. When neither does, this
 /// function is not called (see `render::frame`).
 pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
-    let ui = &app.theme.ui;
-    let active_style = Style::default()
-        .fg(ui.on_accent)
-        .bg(ui.mode_normal_bg)
-        .add_modifier(Modifier::BOLD);
-    let inactive_style = Style::default().fg(ui.text_dim).bg(ui.surface_bg);
-    let sep_style = Style::default().fg(ui.border);
-
     let show_tabs = app.tabs.len() > 1;
     // Count only real (non-special-pane) slots for the buffer-line visibility check.
     let real_slot_count = (0..app.slots().len())
@@ -74,54 +66,10 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
         0
     };
 
-    // Build buffer spans within the budget.
-    let mut buf_spans: Vec<Span<'static>> = Vec::new();
-    let mut buf_used = 0usize;
-
-    if show_buffers && buf_budget > 0 {
-        let mut first = true;
-        for (i, slot) in app.slots().iter().enumerate() {
-            // Skip special-pane scratch buffers (explorer, bottom qf/loclist
-            // dock) — real windows, but not user-visible named buffers, so
-            // they must not appear in the buffer line.
-            if app.slot_is_special(i) {
-                continue;
-            }
-            let base_name = slot
-                .filename
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("[No Name]");
-            let label = if app.is_dirty(i) {
-                format!(" {}+ {} ", base_name, crate::app::TAB_CLOSE_GLYPH)
-            } else {
-                format!(" {} {} ", base_name, crate::app::TAB_CLOSE_GLYPH)
-            };
-            let sep_len = if first { 0 } else { 1 };
-            let entry_width = sep_len + label.chars().count();
-
-            if buf_used + entry_width > buf_budget {
-                // Truncate with ellipsis if space remains.
-                if buf_used < buf_budget {
-                    buf_spans.push(Span::styled("…".to_string(), sep_style));
-                }
-                break;
-            }
-
-            if !first {
-                buf_spans.push(Span::styled("│".to_string(), sep_style));
-            }
-            let style = if i == app.active_index() {
-                active_style
-            } else {
-                inactive_style
-            };
-            buf_spans.push(Span::styled(label, style));
-            buf_used += entry_width;
-            first = false;
-        }
-    }
+    let BufferEntries {
+        spans: buf_spans,
+        used: buf_used,
+    } = buffer_entries(app, show_buffers, buf_budget);
 
     // ── Assemble the full line ────────────────────────────────────────────────
     // Layout: [buf_spans ... padding ... tab_spans]
@@ -212,5 +160,76 @@ fn tab_bar_line(app: &App, tab_bar: &TabBar<usize>, show_tabs: bool, width: u16)
         build_tab_line(width, tab_bar, &tab_theme)
     } else {
         hjkl_tabs_tui::build_line(0, tab_bar, &tab_theme)
+    }
+}
+
+/// The left side of the top bar, and the columns its entries fill, without the
+/// `…` of a list that is cut off.
+struct BufferEntries {
+    spans: Vec<Span<'static>>,
+    used: usize,
+}
+
+/// Build buffer spans within the budget.
+fn buffer_entries(app: &App, show_buffers: bool, buf_budget: usize) -> BufferEntries {
+    let ui = &app.theme.ui;
+    let active_style = Style::default()
+        .fg(ui.on_accent)
+        .bg(ui.mode_normal_bg)
+        .add_modifier(Modifier::BOLD);
+    let inactive_style = Style::default().fg(ui.text_dim).bg(ui.surface_bg);
+    let sep_style = Style::default().fg(ui.border);
+
+    let mut buf_spans: Vec<Span<'static>> = Vec::new();
+    let mut buf_used = 0usize;
+
+    if show_buffers && buf_budget > 0 {
+        let mut first = true;
+        for (i, slot) in app.slots().iter().enumerate() {
+            // Skip special-pane scratch buffers (explorer, bottom qf/loclist
+            // dock) — real windows, but not user-visible named buffers, so
+            // they must not appear in the buffer line.
+            if app.slot_is_special(i) {
+                continue;
+            }
+            let base_name = slot
+                .filename
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("[No Name]");
+            let label = if app.is_dirty(i) {
+                format!(" {}+ {} ", base_name, crate::app::TAB_CLOSE_GLYPH)
+            } else {
+                format!(" {} {} ", base_name, crate::app::TAB_CLOSE_GLYPH)
+            };
+            let sep_len = if first { 0 } else { 1 };
+            let entry_width = sep_len + label.chars().count();
+
+            if buf_used + entry_width > buf_budget {
+                // Truncate with ellipsis if space remains.
+                if buf_used < buf_budget {
+                    buf_spans.push(Span::styled("…".to_string(), sep_style));
+                }
+                break;
+            }
+
+            if !first {
+                buf_spans.push(Span::styled("│".to_string(), sep_style));
+            }
+            let style = if i == app.active_index() {
+                active_style
+            } else {
+                inactive_style
+            };
+            buf_spans.push(Span::styled(label, style));
+            buf_used += entry_width;
+            first = false;
+        }
+    }
+
+    BufferEntries {
+        spans: buf_spans,
+        used: buf_used,
     }
 }

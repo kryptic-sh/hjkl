@@ -166,8 +166,8 @@ pub fn tab_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
 /// available to buffers (`bar_width - tabs_total_width` when tabs are shown,
 /// `bar_width` otherwise).
 ///
-/// Mirrors `render::top_bar::top_bar` (separator `│` between entries, label formatted
-/// as ` name ` or ` name+ ` when dirty).
+/// Mirrors `render::top_bar::buffer_entries` (separator `│` between entries,
+/// label formatted as ` name ` or ` name+ ` when dirty).
 pub fn buffer_line_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
     let show_tabs = app.tabs.len() > 1;
     let tabs_len = if show_tabs { tabs_total_width(app) } else { 0 };
