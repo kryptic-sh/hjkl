@@ -1331,18 +1331,6 @@ impl App {
         Ok(app)
     }
 
-    /// Replace the user config (typically loaded by `main` from the XDG
-    /// path or `--config <PATH>`) and re-apply config-derived
-    /// [`Options`] to every already-open slot.
-    ///
-    /// `App::new` constructs slot 0 with bootstrap defaults before any
-    /// user config is wired, so without this re-application a user
-    /// override of `editor.tab_width` / `editor.expandtab` would only
-    /// affect *subsequent* slots (`:e`, `open_extra`). The re-applied
-    /// `Options` seed is overlaid by `.editorconfig` per-path so project
-    /// rules still take precedence over user-config fallbacks.
-    ///
-    /// Readonly state on each slot is preserved.
     /// Toggle terminal mouse capture at runtime. Turns ttyr's
     /// [`MOUSE_MODE`] on or off through its restore guard, against stdout,
     /// so the change takes effect on the next event poll and is undone on
@@ -1391,6 +1379,18 @@ impl App {
         self
     }
 
+    /// Replace the user config (typically loaded by `main` from the XDG
+    /// path or `--config <PATH>`) and re-apply config-derived
+    /// [`Options`] to every already-open slot.
+    ///
+    /// `App::new` constructs slot 0 with bootstrap defaults before any
+    /// user config is wired, so without this re-application a user
+    /// override of `editor.tab_width` / `editor.expandtab` would only
+    /// affect *subsequent* slots (`:e`, `open_extra`). The re-applied
+    /// `Options` seed is overlaid by `.editorconfig` per-path so project
+    /// rules still take precedence over user-config fallbacks.
+    ///
+    /// Readonly state on each slot is preserved.
     pub fn with_config(mut self, config: hjkl_app::config::Config) -> Self {
         self.mouse_enabled = config.editor.mouse;
         self.which_key_enabled = config.which_key.enabled;
