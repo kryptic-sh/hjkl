@@ -62,291 +62,14 @@ impl App {
                 return MouseOutcome::Continue;
             }
         }
-        use ttyr::event::KeyModifiers;
         match me.kind {
             MouseEventKind::ScrollDown
             | MouseEventKind::ScrollUp
             | MouseEventKind::ScrollLeft
             | MouseEventKind::ScrollRight => self.wheel_scroll(me),
             MouseEventKind::Down(MouseButton::Left) => {
-                use crate::app::mouse;
-
-                self.dismiss_hover_popup_on_click();
-
-                // ── Explorer mouse handling ───────────────────────
-                // Click a tree row: focus the explorer, move the cursor there,
-                // and activate it (toggle a dir / open-or-focus a file).
-                // The search box is gone — the explorer is now a plain buffer
-                // where `/` opens the normal incremental search.
-                if let Some(win_id) = self.tabs[self.active_tab]
-                    .explorer
-                    .as_ref()
-                    .map(|ep| ep.win_id)
-                {
-                    let rect = self
-                        .windows
-                        .get(win_id)
-                        .and_then(|w| w.as_ref())
-                        .and_then(|w| w.last_rect);
-                    if let Some(rect) = rect {
-                        let in_pane = me.column >= rect.x
-                            && me.column < rect.x + rect.w
-                            && me.row >= rect.y
-                            && me.row < rect.y + rect.h;
-
-                        // Tree-row click → move cursor there + activate. Resolve
-                        // the doc row with the FOLD-AWARE `cell_to_doc` (a naive
-                        // `top_row + screen_offset` ignores collapsed dirs, so a
-                        // click below a closed fold lands on the wrong node). It
-                        // also uses the window's own scroll origin, correct for
-                        // the (usually unfocused) explorer pane.
-                        if in_pane {
-                            if let Some((doc_row, _)) =
-                                mouse::cell_to_doc(self, win_id, me.column, me.row)
-                            {
-                                // Move the explorer window editor cursor to the
-                                // clicked row (#151 Phase D), then activate: toggle
-                                // a dir's fold or open/focus a file. Activation
-                                // lands on the run seam, which settles for it.
-                                self.set_explorer_window_cursor(doc_row, 0, None);
-                                let _ = self.run_action(
-                                    AppAction::ExplorerActivate,
-                                    1,
-                                    Origin::Internal,
-                                );
-                            }
-                            return MouseOutcome::Continue;
-                        }
-                        // else: click outside the explorer pane → fall through.
-                    }
-                }
-
-                // ── Phase 9: border-drag hit-test ─────────────────
-                // Check BEFORE context-menu and window-click logic so
-                // a border click never accidentally focuses a window.
-                if let Some(hit) = mouse::hit_test_border(self, me.column, me.row) {
-                    // Encode border position as a synthetic id for the
-                    // double-click tracker. We use a large offset beyond
-                    // real WindowIds to avoid collisions.
-                    let synthetic_id: usize = usize::MAX
-                        .wrapping_sub(hit.border_cell.0 as usize)
-                        .wrapping_sub((hit.border_cell.1 as usize) << 16);
-                    let count = self.mouse_click_tracker.register(synthetic_id, 0, 0);
-                    if count == 2 && !hit.dock {
-                        // Double-click → equalize all splits. Not meaningful
-                        // for the dock border (no ratio to reset); a dock
-                        // double-click is just a no-op single click below.
-                        let _ = self.run_action(AppAction::EqualizeLayout, 1, Origin::Internal);
-                    } else {
-                        // Single click → begin drag.
-                        let last_pos = match hit.orientation {
-                            mouse::SplitOrientation::Vertical => me.column,
-                            mouse::SplitOrientation::Horizontal => me.row,
-                        };
-                        self.border_drag = Some(crate::app::BorderDrag {
-                            orientation: hit.orientation,
-                            split_origin: hit.split_origin,
-                            split_total: hit.split_total,
-                            last_pos,
-                            dock: hit.dock,
-                        });
-                    }
-                    return MouseOutcome::Continue;
-                }
-
-                // ── Context-menu: click-inside → invoke / click-outside → dismiss
-                if let Some(ref menu) = self.context_menu {
-                    let screen_size = self.screen_rect();
-                    let rect = crate::menu::bounding_rect(menu, screen_size);
-                    let inside = me.column >= rect.x
-                        && me.column < rect.x + rect.width
-                        && me.row >= rect.y
-                        && me.row < rect.y + rect.height;
-
-                    if inside {
-                        // Check whether click landed on a selectable row.
-                        if me.row > rect.y && me.row < rect.y + rect.height - 1 {
-                            let item_idx = (me.row - rect.y - 1) as usize;
-                            let action = menu
-                                .items
-                                .get(item_idx)
-                                .filter(|it| {
-                                    it.enabled && it.action != crate::menu::MenuAction::Separator
-                                })
-                                .map(|it| it.action.clone());
-                            self.context_menu = None;
-                            if let Some(act) = action {
-                                self.invoke_menu_action(act);
-                            }
-                        }
-                        return MouseOutcome::Continue; // Don't fall through to editor click.
-                    } else {
-                        self.context_menu = None;
-                        // Fall through to normal editor click.
-                    }
-                }
-
-                // ── P4.1: Ctrl+Left-click → goto-definition ──────
-                if me.modifiers.contains(KeyModifiers::CONTROL) {
-                    if let mouse::Zone::Code {
-                        win_id,
-                        doc_row,
-                        doc_col,
-                    } = mouse::hit_test_zone(self, me.column, me.row)
-                    {
-                        // Focus window if needed.
-                        let current_focus = self.focused_window();
-                        if win_id != current_focus {
-                            self.switch_focus(win_id);
-                        }
-                        self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
-                        // The action settles the cursor move deferred and sends
-                        // the goto-definition request in one seam envelope.
-                        let _ = self.run_action(AppAction::LspGotoDef, 1, Origin::Internal);
-                    }
-                    // Ctrl+click outside Code zone is a no-op.
-                    return MouseOutcome::Continue;
-                }
-
-                // ── P4.2: Shift+Left-click → extend visual selection
-                if me.modifiers.contains(KeyModifiers::SHIFT) {
-                    if let mouse::Zone::Code {
-                        win_id,
-                        doc_row,
-                        doc_col,
-                    } = mouse::hit_test_zone(self, me.column, me.row)
-                    {
-                        // Focus window if needed.
-                        let current_focus = self.focused_window();
-                        if win_id != current_focus {
-                            self.switch_focus(win_id);
-                        }
-                        // Anchor at current cursor if not already visual.
-                        if self.active_editor().vim_mode() != VimMode::Visual {
-                            self.active_editor_mut().mouse_begin_drag();
-                        }
-                        self.active_editor_mut()
-                            .mouse_extend_drag_doc(doc_row, doc_col);
-                        self.sync_after_engine_mutation_deferred();
-                    }
-                    // Shift+click outside Code zone is a no-op.
-                    return MouseOutcome::Continue;
-                }
-
-                // Left-click on the tab bar / buffer line switches
-                // to that tab or buffer. Clicking the close glyph closes it.
-                match mouse::hit_test_zone(self, me.column, me.row) {
-                    mouse::Zone::TabBarClose { tab_idx } => {
-                        if tab_idx != self.active_tab {
-                            self.switch_tab(tab_idx);
-                        }
-                        // Internal origin: the close enters no history, and the
-                        // seam settles the tab teardown.
-                        let _ = self.run(Command::Ex("tabclose"), Origin::Internal);
-                        return MouseOutcome::Continue;
-                    }
-                    mouse::Zone::TabBar { tab_idx } => {
-                        if tab_idx != self.active_tab {
-                            self.switch_tab(tab_idx);
-                        }
-                        return MouseOutcome::Continue;
-                    }
-                    mouse::Zone::BufferLineClose { slot_idx } => {
-                        self.close_buffer_slot(slot_idx);
-                        return MouseOutcome::Continue;
-                    }
-                    mouse::Zone::BufferLine { slot_idx } => {
-                        if slot_idx != self.focused_slot_idx() {
-                            self.switch_to(slot_idx);
-                        }
-                        return MouseOutcome::Continue;
-                    }
-                    // ── P10: left-click a fold marker in the gutter → toggle fold.
-                    mouse::Zone::Gutter { win_id, doc_row } => {
-                        // Focus the clicked window first (matches inactive-window
-                        // click-to-focus behaviour); only toggle when a fold
-                        // actually starts/contains this row so plain line-number
-                        // clicks stay no-ops (see `gutter_click_no_cursor_move`).
-                        let current_focus = self.focused_window();
-                        if win_id != current_focus {
-                            self.switch_focus(win_id);
-                        }
-                        if self.active_editor().buffer().fold_at_row(doc_row).is_some() {
-                            self.active_editor_mut()
-                                .apply_fold_op(hjkl_engine::FoldOp::ToggleAt(doc_row));
-                            self.sync_after_engine_mutation_deferred();
-                        } else if self.active().git_signs.iter().any(|s| s.row == doc_row) {
-                            // P10: no fold here, but a git sign is — preview the
-                            // hunk covering this row in a read-only popup.
-                            self.git_show_hunk_diff_at_row(doc_row);
-                        }
-                        return MouseOutcome::Continue;
-                    }
-                    _ => {}
-                }
-
-                if let Some(win_id) = mouse::hit_test_window(self, me.column, me.row) {
-                    // Resolve the clicked doc position AGAINST THE RENDERED FRAME,
-                    // i.e. BEFORE focusing. `switch_focus` installs the window's
-                    // saved cursor and applies scrolloff, which can scroll the
-                    // editor viewport; mapping the click after that would read the
-                    // post-scroll `top_row` and land on the wrong line (every
-                    // click into a not-yet-focused pane came out offset).
-                    let hit = mouse::cell_to_doc(self, win_id, me.column, me.row);
-                    // Focus the clicked window if it differs.
-                    let current_focus = self.focused_window();
-                    if win_id != current_focus {
-                        self.switch_focus(win_id);
-                    }
-                    if let Some((doc_row, doc_col)) = hit {
-                        let count = self.mouse_click_tracker.register(win_id, doc_row, doc_col);
-                        // ── #63 Phase C: quickfix/location-list dock double-click ──
-                        // Double-click jumps to the entry under the cursor, mirroring
-                        // vim's real quickfix window (`:h quickfix-window`:
-                        // "double-clicking on an entry has the same effect as typing
-                        // <CR>") and this app's own `<CR>` binding
-                        // (`qf_dock_jump_at_cursor`). This intentionally overrides the
-                        // double-click-selects-word convention used for ordinary text
-                        // windows below — the dock is a read-only entry list, not
-                        // prose, so word-select has no use there and vim's own
-                        // quickfix window makes the identical trade-off.
-                        if count == 2 && self.is_bottom_dock(win_id) {
-                            self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
-                            self.qf_dock_jump_at_cursor();
-                            return MouseOutcome::Continue;
-                        }
-                        match count {
-                            1 => {
-                                self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
-                            }
-                            2 => {
-                                // Double-click: select word.
-                                self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
-                                let line = {
-                                    let rope = self.active_editor().buffer().rope();
-                                    if doc_row < rope.len_lines() {
-                                        hjkl_buffer::rope_line_str(&rope, doc_row)
-                                    } else {
-                                        String::new()
-                                    }
-                                };
-                                let (ws, we) = mouse::word_bounds(&line, doc_col);
-                                // Anchor at word start, cursor at word end - 1.
-                                self.active_editor_mut().enter_visual_char();
-                                self.active_editor_mut().set_cursor_doc(doc_row, ws);
-                                self.active_editor_mut().mouse_begin_drag();
-                                self.active_editor_mut()
-                                    .set_cursor_doc(doc_row, we.saturating_sub(1).max(ws));
-                            }
-                            _ => {
-                                // Triple-click (and count≥4 wraps to 1 in tracker,
-                                // so this branch only fires at count==3).
-                                self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
-                                self.active_editor_mut().enter_visual_line();
-                            }
-                        }
-                        self.sync_after_engine_mutation_deferred();
-                    }
+                if let Some(outcome) = self.left_press(me) {
+                    return outcome;
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) => {
@@ -728,5 +451,342 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// A left press: the explorer, a border, the context menu, a modified
+    /// click, the bars and the gutter, and then a window's text.
+    fn left_press(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        use ttyr::event::KeyModifiers;
+
+        self.dismiss_hover_popup_on_click();
+
+        if let Some(outcome) = self.explorer_click(me) {
+            return Some(outcome);
+        }
+
+        // ── Phase 9: border-drag hit-test ─────────────────
+        // Check BEFORE context-menu and window-click logic so
+        // a border click never accidentally focuses a window.
+        if let Some(outcome) = self.border_press(me) {
+            return Some(outcome);
+        }
+
+        if let Some(outcome) = self.context_menu_click(me) {
+            return Some(outcome);
+        }
+
+        // ── P4.1: Ctrl+Left-click → goto-definition ──────
+        if me.modifiers.contains(KeyModifiers::CONTROL) {
+            self.goto_def_click(me);
+            // Ctrl+click outside Code zone is a no-op.
+            return Some(MouseOutcome::Continue);
+        }
+
+        // ── P4.2: Shift+Left-click → extend visual selection
+        if me.modifiers.contains(KeyModifiers::SHIFT) {
+            self.extend_selection_click(me);
+            // Shift+click outside Code zone is a no-op.
+            return Some(MouseOutcome::Continue);
+        }
+
+        if let Some(outcome) = self.bar_or_gutter_click(me) {
+            return Some(outcome);
+        }
+
+        self.text_click(me)
+    }
+
+    /// Explorer mouse handling.
+    /// Click a tree row: focus the explorer, move the cursor there,
+    /// and activate it (toggle a dir / open-or-focus a file).
+    /// The search box is gone — the explorer is now a plain buffer
+    /// where `/` opens the normal incremental search.
+    fn explorer_click(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        use crate::app::mouse;
+
+        if let Some(win_id) = self.tabs[self.active_tab]
+            .explorer
+            .as_ref()
+            .map(|ep| ep.win_id)
+        {
+            let rect = self
+                .windows
+                .get(win_id)
+                .and_then(|w| w.as_ref())
+                .and_then(|w| w.last_rect);
+            if let Some(rect) = rect {
+                let in_pane = me.column >= rect.x
+                    && me.column < rect.x + rect.w
+                    && me.row >= rect.y
+                    && me.row < rect.y + rect.h;
+
+                // Tree-row click → move cursor there + activate. Resolve
+                // the doc row with the FOLD-AWARE `cell_to_doc` (a naive
+                // `top_row + screen_offset` ignores collapsed dirs, so a
+                // click below a closed fold lands on the wrong node). It
+                // also uses the window's own scroll origin, correct for
+                // the (usually unfocused) explorer pane.
+                if in_pane {
+                    if let Some((doc_row, _)) = mouse::cell_to_doc(self, win_id, me.column, me.row)
+                    {
+                        // Move the explorer window editor cursor to the
+                        // clicked row (#151 Phase D), then activate: toggle
+                        // a dir's fold or open/focus a file. Activation
+                        // lands on the run seam, which settles for it.
+                        self.set_explorer_window_cursor(doc_row, 0, None);
+                        let _ = self.run_action(AppAction::ExplorerActivate, 1, Origin::Internal);
+                    }
+                    return Some(MouseOutcome::Continue);
+                }
+                // else: click outside the explorer pane → fall through.
+            }
+        }
+        None
+    }
+
+    /// A press on a split or dock border: begin a drag, or equalize.
+    fn border_press(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        use crate::app::mouse;
+
+        if let Some(hit) = mouse::hit_test_border(self, me.column, me.row) {
+            // Encode border position as a synthetic id for the
+            // double-click tracker. We use a large offset beyond
+            // real WindowIds to avoid collisions.
+            let synthetic_id: usize = usize::MAX
+                .wrapping_sub(hit.border_cell.0 as usize)
+                .wrapping_sub((hit.border_cell.1 as usize) << 16);
+            let count = self.mouse_click_tracker.register(synthetic_id, 0, 0);
+            if count == 2 && !hit.dock {
+                // Double-click → equalize all splits. Not meaningful
+                // for the dock border (no ratio to reset); a dock
+                // double-click is just a no-op single click below.
+                let _ = self.run_action(AppAction::EqualizeLayout, 1, Origin::Internal);
+            } else {
+                // Single click → begin drag.
+                let last_pos = match hit.orientation {
+                    mouse::SplitOrientation::Vertical => me.column,
+                    mouse::SplitOrientation::Horizontal => me.row,
+                };
+                self.border_drag = Some(crate::app::BorderDrag {
+                    orientation: hit.orientation,
+                    split_origin: hit.split_origin,
+                    split_total: hit.split_total,
+                    last_pos,
+                    dock: hit.dock,
+                });
+            }
+            return Some(MouseOutcome::Continue);
+        }
+        None
+    }
+
+    /// Context menu: click inside invokes, click outside dismisses.
+    fn context_menu_click(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        if let Some(ref menu) = self.context_menu {
+            let screen_size = self.screen_rect();
+            let rect = crate::menu::bounding_rect(menu, screen_size);
+            let inside = me.column >= rect.x
+                && me.column < rect.x + rect.width
+                && me.row >= rect.y
+                && me.row < rect.y + rect.height;
+
+            if inside {
+                // Check whether click landed on a selectable row.
+                if me.row > rect.y && me.row < rect.y + rect.height - 1 {
+                    let item_idx = (me.row - rect.y - 1) as usize;
+                    let action = menu
+                        .items
+                        .get(item_idx)
+                        .filter(|it| it.enabled && it.action != crate::menu::MenuAction::Separator)
+                        .map(|it| it.action.clone());
+                    self.context_menu = None;
+                    if let Some(act) = action {
+                        self.invoke_menu_action(act);
+                    }
+                }
+                return Some(MouseOutcome::Continue); // Don't fall through to editor click.
+            } else {
+                self.context_menu = None;
+                // Fall through to normal editor click.
+            }
+        }
+        None
+    }
+
+    /// Go to the definition of what is under a Ctrl+click.
+    fn goto_def_click(&mut self, me: ttyr::event::MouseEvent) {
+        use crate::app::mouse;
+
+        if let mouse::Zone::Code {
+            win_id,
+            doc_row,
+            doc_col,
+        } = mouse::hit_test_zone(self, me.column, me.row)
+        {
+            // Focus window if needed.
+            let current_focus = self.focused_window();
+            if win_id != current_focus {
+                self.switch_focus(win_id);
+            }
+            self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
+            // The action settles the cursor move deferred and sends
+            // the goto-definition request in one seam envelope.
+            let _ = self.run_action(AppAction::LspGotoDef, 1, Origin::Internal);
+        }
+    }
+
+    /// Extend the visual selection to a Shift+click.
+    fn extend_selection_click(&mut self, me: ttyr::event::MouseEvent) {
+        use crate::app::mouse;
+
+        if let mouse::Zone::Code {
+            win_id,
+            doc_row,
+            doc_col,
+        } = mouse::hit_test_zone(self, me.column, me.row)
+        {
+            // Focus window if needed.
+            let current_focus = self.focused_window();
+            if win_id != current_focus {
+                self.switch_focus(win_id);
+            }
+            // Anchor at current cursor if not already visual.
+            if self.active_editor().vim_mode() != VimMode::Visual {
+                self.active_editor_mut().mouse_begin_drag();
+            }
+            self.active_editor_mut()
+                .mouse_extend_drag_doc(doc_row, doc_col);
+            self.sync_after_engine_mutation_deferred();
+        }
+    }
+
+    /// Left-click on the tab bar / buffer line switches
+    /// to that tab or buffer. Clicking the close glyph closes it.
+    /// A gutter click focuses its window, then toggles the fold on that row or,
+    /// without one, previews the git hunk there.
+    fn bar_or_gutter_click(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        use crate::app::mouse;
+
+        match mouse::hit_test_zone(self, me.column, me.row) {
+            mouse::Zone::TabBarClose { tab_idx } => {
+                if tab_idx != self.active_tab {
+                    self.switch_tab(tab_idx);
+                }
+                // Internal origin: the close enters no history, and the
+                // seam settles the tab teardown.
+                let _ = self.run(Command::Ex("tabclose"), Origin::Internal);
+                return Some(MouseOutcome::Continue);
+            }
+            mouse::Zone::TabBar { tab_idx } => {
+                if tab_idx != self.active_tab {
+                    self.switch_tab(tab_idx);
+                }
+                return Some(MouseOutcome::Continue);
+            }
+            mouse::Zone::BufferLineClose { slot_idx } => {
+                self.close_buffer_slot(slot_idx);
+                return Some(MouseOutcome::Continue);
+            }
+            mouse::Zone::BufferLine { slot_idx } => {
+                if slot_idx != self.focused_slot_idx() {
+                    self.switch_to(slot_idx);
+                }
+                return Some(MouseOutcome::Continue);
+            }
+            // ── P10: left-click a fold marker in the gutter → toggle fold.
+            mouse::Zone::Gutter { win_id, doc_row } => {
+                // Focus the clicked window first (matches inactive-window
+                // click-to-focus behaviour); only toggle when a fold
+                // actually starts/contains this row so plain line-number
+                // clicks stay no-ops (see `gutter_click_no_cursor_move`).
+                let current_focus = self.focused_window();
+                if win_id != current_focus {
+                    self.switch_focus(win_id);
+                }
+                if self.active_editor().buffer().fold_at_row(doc_row).is_some() {
+                    self.active_editor_mut()
+                        .apply_fold_op(hjkl_engine::FoldOp::ToggleAt(doc_row));
+                    self.sync_after_engine_mutation_deferred();
+                } else if self.active().git_signs.iter().any(|s| s.row == doc_row) {
+                    // P10: no fold here, but a git sign is — preview the
+                    // hunk covering this row in a read-only popup.
+                    self.git_show_hunk_diff_at_row(doc_row);
+                }
+                return Some(MouseOutcome::Continue);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// A click in a window's text: place the cursor, or select by click count.
+    /// A double click in the quickfix dock jumps to its entry.
+    fn text_click(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        use crate::app::mouse;
+
+        if let Some(win_id) = mouse::hit_test_window(self, me.column, me.row) {
+            // Resolve the clicked doc position AGAINST THE RENDERED FRAME,
+            // i.e. BEFORE focusing. `switch_focus` installs the window's
+            // saved cursor and applies scrolloff, which can scroll the
+            // editor viewport; mapping the click after that would read the
+            // post-scroll `top_row` and land on the wrong line (every
+            // click into a not-yet-focused pane came out offset).
+            let hit = mouse::cell_to_doc(self, win_id, me.column, me.row);
+            // Focus the clicked window if it differs.
+            let current_focus = self.focused_window();
+            if win_id != current_focus {
+                self.switch_focus(win_id);
+            }
+            if let Some((doc_row, doc_col)) = hit {
+                let count = self.mouse_click_tracker.register(win_id, doc_row, doc_col);
+                // ── #63 Phase C: quickfix/location-list dock double-click ──
+                // Double-click jumps to the entry under the cursor, mirroring
+                // vim's real quickfix window (`:h quickfix-window`:
+                // "double-clicking on an entry has the same effect as typing
+                // <CR>") and this app's own `<CR>` binding
+                // (`qf_dock_jump_at_cursor`). This intentionally overrides the
+                // double-click-selects-word convention used for ordinary text
+                // windows below — the dock is a read-only entry list, not
+                // prose, so word-select has no use there and vim's own
+                // quickfix window makes the identical trade-off.
+                if count == 2 && self.is_bottom_dock(win_id) {
+                    self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
+                    self.qf_dock_jump_at_cursor();
+                    return Some(MouseOutcome::Continue);
+                }
+                match count {
+                    1 => {
+                        self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
+                    }
+                    2 => {
+                        // Double-click: select word.
+                        self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
+                        let line = {
+                            let rope = self.active_editor().buffer().rope();
+                            if doc_row < rope.len_lines() {
+                                hjkl_buffer::rope_line_str(&rope, doc_row)
+                            } else {
+                                String::new()
+                            }
+                        };
+                        let (ws, we) = mouse::word_bounds(&line, doc_col);
+                        // Anchor at word start, cursor at word end - 1.
+                        self.active_editor_mut().enter_visual_char();
+                        self.active_editor_mut().set_cursor_doc(doc_row, ws);
+                        self.active_editor_mut().mouse_begin_drag();
+                        self.active_editor_mut()
+                            .set_cursor_doc(doc_row, we.saturating_sub(1).max(ws));
+                    }
+                    _ => {
+                        // Triple-click (and count≥4 wraps to 1 in tracker,
+                        // so this branch only fires at count==3).
+                        self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
+                        self.active_editor_mut().enter_visual_line();
+                    }
+                }
+                self.sync_after_engine_mutation_deferred();
+            }
+        }
+        None
     }
 }
