@@ -18,7 +18,7 @@ use hjkl_syntax_tui::render_output_ref_to_tui;
 
 use hjkl_lang::LanguageDirectory;
 
-// Re-export agnostic types used by app/mod.rs and syntax_glue.rs.
+// Re-export agnostic types used by app/mod.rs, app/load.rs and syntax_glue.rs.
 pub use hjkl_lang::detect::DetectOptions;
 pub use hjkl_syntax::{
     BufferId,

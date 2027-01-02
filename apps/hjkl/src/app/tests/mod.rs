@@ -1,6 +1,9 @@
 use super::*;
-use hjkl_engine::VimMode;
 use hjkl_engine::rope_util::rope_to_lines_vec;
+use hjkl_engine::{
+    BufferEdit,
+    VimMode,
+};
 use std::time::Duration;
 use ttyr::event::{
     KeyCode,
