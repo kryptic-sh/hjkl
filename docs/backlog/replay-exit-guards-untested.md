@@ -2,7 +2,7 @@
 
 2026-12-30
 
-Mapping replay (`app/engine_actions.rs` `AppAction::Replay`) and the `@:` repeat
+Mapping replay (`replay_mapping` in `app/mapping_replay.rs`) and the `@:` repeat
 loop (`pending_state.rs`) stop feeding keys once a key asks the app to exit, but
 neither stop has a test. Macro replay's stop is tested
 (`macro_replay_stops_when_a_key_requests_exit` in

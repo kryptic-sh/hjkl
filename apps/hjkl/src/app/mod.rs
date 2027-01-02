@@ -71,6 +71,7 @@ mod load;
 pub mod lsp_glue;
 mod lsp_info;
 mod macro_replay;
+mod mapping_replay;
 pub mod mappings_dispatch;
 mod menu_actions;
 pub mod mouse;
