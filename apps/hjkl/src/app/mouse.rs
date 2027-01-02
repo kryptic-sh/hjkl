@@ -105,7 +105,7 @@ pub struct BorderDrag {
 ///
 /// The divider geometry is not recomputed here: it comes from
 /// [`hjkl_layout::split_geometry`] applied to the split's `last_rect` (written
-/// by the renderer each frame), which is the same call `render::render_layout`
+/// by the renderer each frame), which is the same call `render::window_view::render_layout`
 /// makes to place the separator — so ratio splits and `fixed` splits alike are
 /// grabbable exactly where they are drawn.
 ///
@@ -173,7 +173,7 @@ fn hit_test_bottom_dock_border(app: &App, col: u16, row: u16) -> Option<BorderHi
 /// Recursive worker for [`hit_test_border`], outermost split first.
 ///
 /// The separator rect comes from [`hjkl_layout::split_geometry`] — the very
-/// function `render::render_layout` draws from — so a border is grabbable
+/// function `render::window_view::render_layout` draws from — so a border is grabbable
 /// exactly when (and where) it is drawn, `fixed` splits included. Deriving it
 /// from `ratio` here instead is what would let a fixed split's visible divider
 /// and its draggable divider drift apart.

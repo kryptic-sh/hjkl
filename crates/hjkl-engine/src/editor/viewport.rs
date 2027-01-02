@@ -229,7 +229,7 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
     /// viewport. Always available (engine-native; no ratatui dependency).
     ///
     /// `extra_gutter_width` is added to the number-column width before
-    /// computing the cursor x position. Callers (e.g. `apps/hjkl/src/render.rs`)
+    /// computing the cursor x position. Callers (e.g. `apps/hjkl/src/render/window_view.rs`)
     /// pass `sign_w + fold_w` here so the cursor lands on the correct cell
     /// when a dedicated sign or fold column is present.
     ///

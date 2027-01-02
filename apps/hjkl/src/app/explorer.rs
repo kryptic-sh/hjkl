@@ -383,7 +383,7 @@ impl ExplorerTree {
     ///
     /// The buffer contains indentation spaces + the bare name + a hidden id
     /// tail (`<US><idx>`) for all non-root lines.  The root line (index 0) has
-    /// no id tail.  All glyphs are painted as a render overlay in `render.rs`.
+    /// no id tail.  All glyphs are painted as a render overlay in `render/window_view.rs`.
     ///
     /// Column layout (identical to what was emitted before; the overlay paints
     /// the leading cells):
@@ -520,7 +520,7 @@ impl ExplorerRenderData {
 /// previous pane's text.
 ///
 /// Deliberately NOT cached here (they change without a text edit, so they stay
-/// per-frame in `render.rs`): git status colors, the `expanded` set that drives
+/// per-frame in `render/window_view.rs`): git status colors, the `expanded` set that drives
 /// the dir icon, folds, cursor/selection.
 #[derive(Debug, Default)]
 pub struct ExplorerRenderCache {
@@ -603,7 +603,7 @@ impl ExplorerRenderCache {
 /// `explorer_reconcile::parse_buffer` (which `reconcile()` calls internally),
 /// then fills in `is_last` and `branches` by scanning forward in the depth
 /// sequence, mirroring the logic used by `ExplorerTree::push_children` so the
-/// guide overlay produced by `render.rs` stays aligned.
+/// guide overlay produced by `render/window_view.rs` stays aligned.
 ///
 /// The root line (line 0) becomes a depth-0 node for `path = root`.
 /// Subsequent lines: `depth = ((indent - 2) / 2).max(1)`.
@@ -627,7 +627,7 @@ pub fn nodes_from_buffer(text: &str, root: &Path) -> Vec<ExplorerNode> {
 /// Like [`nodes_from_buffer`], but returns ONE entry per buffer line — `None`
 /// for blank / nameless lines — so the result indexes **1:1 with buffer rows**.
 ///
-/// This is what the `render.rs` glyph/color overlay walks: deriving the tree
+/// This is what the `render/window_view.rs` glyph/color overlay walks: deriving the tree
 /// layout from the LIVE buffer text (rather than the last-reconciled
 /// `ExplorerTree::nodes`) keeps icons, guides, and git colors aligned **while
 /// the buffer is being edited** — before the Normal-mode reconcile rebuilds the
@@ -637,7 +637,7 @@ pub fn nodes_from_buffer(text: &str, root: &Path) -> Vec<ExplorerNode> {
 ///
 /// `git` is left `None` on every node — the overlay resolves git status by
 /// path against the reconciled tree's status map (so a row's color follows its
-/// path, not its row index). See `render.rs`.
+/// path, not its row index). See `render/window_view.rs`.
 pub fn overlay_nodes_from_buffer(text: &str, root: &Path) -> Vec<Option<ExplorerNode>> {
     // ── Pass 1: parse path / depth / is_dir, one slot per buffer line ────────
     struct RawNode {
@@ -4794,7 +4794,7 @@ mod tests {
     /// MID-ANIMATION regression (#1.12): the explorer's animated scroll frame
     /// must render exactly like a static frame at the same viewport top.
     ///
-    /// The smooth-scroll design (render.rs `target_top_row`/`vp_top`, dbc142c3)
+    /// The smooth-scroll design (render/window_view.rs `target_top_row`/`vp_top`, dbc142c3)
     /// makes the animated top the single source of truth for text, overlays and
     /// cursor during a scroll anim. A mid-flight frame at animated top A must
     /// therefore be byte-identical (symbols AND styles) to a frame drawn with

@@ -368,7 +368,7 @@ pub struct App {
     pub theme: crate::theme::AppTheme,
     /// When `true`, the editor text-area + gutter are left unpainted so the
     /// terminal's own background shows through (`[theme] transparent = true`).
-    /// Threaded into `BufferView::background` by `render.rs`. Set from config in
+    /// Threaded into `BufferView::background` by `render/window_view.rs`. Set from config in
     /// [`Self::with_config`]; default `false`.
     pub theme_transparent: bool,
     /// Per-language `Highlighter` cache used by the picker preview pane
@@ -783,7 +783,7 @@ impl App {
     ///
     /// That fallback derivation is WRONG once any split exists: the
     /// renderer sets each window's viewport to its PANE dims, not the
-    /// terminal (render.rs `render_window`), so it silently returns the
+    /// terminal (render/window_view.rs `render_window`), so it silently returns the
     /// focused pane's size instead of the screen's. `last_frame_rect` is
     /// always correct because it's the actual `frame.area()` the renderer
     /// drew into, regardless of how many splits are open.

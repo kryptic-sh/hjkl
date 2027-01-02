@@ -1,6 +1,15 @@
 //! Tests of the renderer.
 
+use super::window_view::{
+    build_diag_overlays,
+    row_in_viewport,
+};
 use super::*;
+use crate::app::{
+    DiagSeverity,
+    window,
+};
+use hjkl_vim::VimEditorExt;
 
 /// An `App` with an unnamed, empty, non-splash buffer for the status-line
 /// tests.
