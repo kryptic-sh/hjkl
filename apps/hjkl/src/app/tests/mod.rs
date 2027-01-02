@@ -577,11 +577,11 @@ fn macro_key_seq(app: &mut App, keys: &[KeyEvent]) {
     use crate::app::event_loop::KeyOutcome;
     for k in keys {
         // Mirror the live event loop exactly: handle_keypress first (which
-        // itself calls route_chord_key + the Insert-mode completion-aware
-        // inline dispatcher), and only fall through to dispatch_insert_key /
+        // itself calls route_chord_key + the Insert-mode completion step),
+        // and only fall through to dispatch_insert_key /
         // hjkl_vim_tui::handle_key when handle_keypress returns FallThrough.
         // Anything less leaves the test exercising a different code path than
-        // production and masks bugs in the handle_keypress inline dispatcher.
+        // production and masks bugs in the steps handle_keypress asks.
         match app.handle_keypress(k.clone()) {
             KeyOutcome::Break | KeyOutcome::Continue => {}
             KeyOutcome::FallThrough => {

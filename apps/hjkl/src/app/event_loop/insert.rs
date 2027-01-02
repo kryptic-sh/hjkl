@@ -2,8 +2,13 @@
 
 use hjkl_engine::VimMode;
 use hjkl_vim::VimEditorExt;
-use ttyr::event::KeyEvent;
+use ttyr::event::{
+    KeyCode,
+    KeyEvent,
+    KeyModifiers,
+};
 
+use super::KeyOutcome;
 use crate::app::App;
 
 impl App {
@@ -29,13 +34,9 @@ impl App {
     /// flips back to Insert.
     pub(crate) fn dispatch_insert_key(&mut self, key: KeyEvent) {
         use hjkl_engine::InsertDir;
-        use ttyr::event::{
-            KeyCode,
-            KeyModifiers,
-        };
 
         // Macro recording for keys that reach this dispatcher happens upstream
-        // in `handle_keypress`'s Insert-mode block (the single hook there
+        // in `insert_completion_key` (the single hook there
         // covers consume-and-return Continue paths AND fall-through paths so
         // we don't double-record). Don't add a hook here.
 
@@ -145,10 +146,10 @@ impl App {
         }
         // Record the paste into an active macro recording the same way
         // typed keys are recorded (see the Insert-mode recorder hook in
-        // `handle_keypress`), so `@q` replay reproduces the paste instead of
-        // silently dropping it. `Input` has no dedicated paste variant, so
-        // record the equivalent sequence of per-char keystrokes a real
-        // keyboard paste would have produced (`\n` as `Enter`).
+        // `insert_completion_key`), so `@q` replay reproduces the paste
+        // instead of silently dropping it. `Input` has no dedicated paste
+        // variant, so record the equivalent sequence of per-char keystrokes a
+        // real keyboard paste would have produced (`\n` as `Enter`).
         if self.active_editor().is_recording_macro() && !self.active_editor().is_replaying_macro() {
             for ch in normalised.chars() {
                 let key = if ch == '\n' {
@@ -167,5 +168,236 @@ impl App {
         self.active_editor_mut().insert_str(&normalised);
         self.sync_after_engine_mutation();
         self.pending_recompute = true;
+    }
+
+    /// Insert mode's completion keys, ahead of the engine: `<C-x><C-o>`, the
+    /// popup's keys and its triggers. It records every Insert-mode key for a
+    /// macro, and inserts unmodified characters itself, popup or not. Outside
+    /// Insert mode a popup left open is dismissed. `None` leaves the key to the
+    /// engine.
+    pub(in crate::app) fn insert_completion_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
+        // ── Insert-mode completion key handling ──────────────────
+        // This block intercepts specific keys in insert mode to
+        // manage the completion popup, before forwarding to the engine.
+        if self.active_editor().vim_mode() == VimMode::Insert {
+            // Recorder hook for Insert-mode keys that this block consumes
+            // (printable chars routed to insert_char, popup-open Backspace
+            // routed to insert_backspace, etc). Those paths return
+            // KeyOutcome::Continue without ever reaching dispatch_insert_key
+            // or the engine FSM step wrapper, so the engine end_step
+            // recorder doesn't fire. Skipped during replay so played-back
+            // inputs don't append to the active recording. Keys that
+            // fall through this block to dispatch_insert_key get their
+            // recording from dispatch_insert_key's own hook.
+            self.record_prompt_key(key.clone());
+
+            // <C-x><C-o> manual omni-completion trigger.
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.key == KeyCode::Char('x') {
+                self.pending_ctrl_x = true;
+                return Some(KeyOutcome::Continue);
+            }
+            if self.pending_ctrl_x {
+                self.pending_ctrl_x = false;
+                if key.modifiers.contains(KeyModifiers::CONTROL) && key.key == KeyCode::Char('o') {
+                    self.lsp_request_completion();
+                    return Some(KeyOutcome::Continue);
+                }
+                // Any other key: fall through normally (consume pending_ctrl_x).
+            }
+
+            // Keys that navigate/accept/dismiss the popup (popup must be open).
+            if self.completion.is_some() {
+                return self.completion_popup_key(key);
+            } else {
+                // Popup is closed. Handle <C-n>/<C-p> as manual trigger.
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(key.key, KeyCode::Char('n') | KeyCode::Char('p'))
+                {
+                    self.lsp_request_completion();
+                    return Some(KeyOutcome::Continue);
+                }
+                // Auto-trigger on trigger chars.
+                if key.modifiers == KeyModifiers::NONE
+                    && let KeyCode::Char(c) = key.key
+                {
+                    // Phase 6.5: call insert primitive directly.
+                    self.active_editor_mut().insert_char(c);
+                    self.settle_deferred();
+                    self.maybe_auto_trigger_completion(c);
+                    return Some(KeyOutcome::Continue);
+                }
+            }
+        } else {
+            // Left insert mode — dismiss popup.
+            if self.completion.is_some() {
+                self.dismiss_completion();
+            }
+        }
+
+        None
+    }
+
+    /// A key while the completion popup is open: navigate, accept, dismiss or
+    /// narrow it. `None` leaves the key to the engine, the popup dismissed.
+    fn completion_popup_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
+        match key.key {
+            // <C-n> / <C-p> navigate selection.
+            KeyCode::Char('n') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                if let Some(ref mut p) = self.completion {
+                    p.cycle_down();
+                }
+                return Some(KeyOutcome::Continue);
+            }
+            KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                if let Some(ref mut p) = self.completion {
+                    p.cycle_up();
+                }
+                return Some(KeyOutcome::Continue);
+            }
+            // <Down> / <Up> navigate selection (mirrors <C-n>/<C-p>).
+            KeyCode::Down => {
+                if let Some(ref mut p) = self.completion {
+                    p.cycle_down();
+                }
+                return Some(KeyOutcome::Continue);
+            }
+            KeyCode::Up => {
+                if let Some(ref mut p) = self.completion {
+                    p.cycle_up();
+                }
+                return Some(KeyOutcome::Continue);
+            }
+            // <Enter> accepts the selected item (only when popup is open).
+            KeyCode::Enter => {
+                self.accept_completion();
+                self.sync_after_engine_mutation();
+                return Some(KeyOutcome::Continue);
+            }
+            // <Tab> or <C-y> accept selected item.
+            KeyCode::Tab => {
+                self.accept_completion();
+                self.sync_after_engine_mutation();
+                return Some(KeyOutcome::Continue);
+            }
+            KeyCode::Char('y') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.accept_completion();
+                self.sync_after_engine_mutation();
+                return Some(KeyOutcome::Continue);
+            }
+            // <C-e> dismiss without accepting.
+            KeyCode::Char('e') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.dismiss_completion();
+                return Some(KeyOutcome::Continue);
+            }
+            // <Esc> dismisses popup and falls through to engine
+            // which exits insert mode.
+            KeyCode::Esc => {
+                self.dismiss_completion();
+                // fall through to engine
+            }
+            // Printable char or backspace: update prefix, maybe dismiss.
+            KeyCode::Char(c) if key.modifiers == KeyModifiers::NONE => {
+                self.type_into_completion(c);
+                return Some(KeyOutcome::Continue);
+            }
+            KeyCode::Backspace if key.modifiers == KeyModifiers::NONE => {
+                self.backspace_in_completion();
+                return Some(KeyOutcome::Continue);
+            }
+            _ => {
+                // Any other key dismisses the popup.
+                self.dismiss_completion();
+            }
+        }
+        None
+    }
+
+    /// Insert `c` with the popup open and narrow the popup to the new prefix.
+    fn type_into_completion(&mut self, c: char) {
+        // Phase 6.5: call insert primitive directly.
+        self.active_editor_mut().insert_char(c);
+        self.settle_deferred();
+
+        // Update popup prefix.
+        let anchor_col = self.completion.as_ref().map_or(0, |p| p.anchor_col);
+        let cur_col = self.active_editor().buffer().cursor().col;
+        let cur_row = self.active_editor().buffer().cursor().row;
+        let anchor_row = self.completion.as_ref().map_or(cur_row, |p| p.anchor_row);
+        if cur_row != anchor_row || cur_col < anchor_col {
+            // Cursor moved out of anchor range — dismiss.
+            self.dismiss_completion();
+        } else {
+            let new_prefix = {
+                // `.line(cur_row)` is O(log N) on rope storage
+                // and clones a single row, not the whole doc.
+                let rope = self.active_editor().buffer().rope();
+                let line = if cur_row < rope.len_lines() {
+                    hjkl_buffer::rope_line_str(&rope, cur_row)
+                } else {
+                    String::new()
+                };
+                // `anchor_col`/`cur_col` are CHAR indices; map to
+                // byte offsets so the slice never lands inside a
+                // multibyte char (crash on pasted Unicode).
+                let byte_of = |char_col: usize| -> usize {
+                    line.char_indices()
+                        .nth(char_col)
+                        .map_or(line.len(), |(b, _)| b)
+                };
+                let a = byte_of(anchor_col);
+                let c = byte_of(cur_col);
+                line[a.min(c)..a.max(c)].to_string()
+            };
+            if let Some(ref mut popup) = self.completion {
+                popup.set_prefix(&new_prefix);
+                if popup.is_empty() {
+                    self.completion = None;
+                }
+            }
+        }
+        // Auto-trigger on trigger chars when popup just closed.
+        if self.completion.is_none() {
+            self.maybe_auto_trigger_completion(c);
+        }
+    }
+
+    /// Delete backwards with the popup open and refilter it by the shorter
+    /// prefix.
+    fn backspace_in_completion(&mut self) {
+        // Phase 6.5: call insert primitive directly.
+        self.active_editor_mut().insert_backspace();
+        self.settle_deferred();
+
+        let anchor_col = self.completion.as_ref().map_or(0, |p| p.anchor_col);
+        let cur_col = self.active_editor().buffer().cursor().col;
+        let cur_row = self.active_editor().buffer().cursor().row;
+        let anchor_row = self.completion.as_ref().map_or(cur_row, |p| p.anchor_row);
+        if cur_row != anchor_row || cur_col < anchor_col {
+            self.dismiss_completion();
+        } else {
+            let new_prefix = {
+                let rope = self.active_editor().buffer().rope();
+                let line = if cur_row < rope.len_lines() {
+                    hjkl_buffer::rope_line_str(&rope, cur_row)
+                } else {
+                    String::new()
+                };
+                // CHAR indices → byte offsets (multibyte-safe).
+                let byte_of = |char_col: usize| -> usize {
+                    line.char_indices()
+                        .nth(char_col)
+                        .map_or(line.len(), |(b, _)| b)
+                };
+                let a = byte_of(anchor_col);
+                let c = byte_of(cur_col);
+                line[a.min(c)..a.max(c)].to_string()
+            };
+            if let Some(ref mut popup) = self.completion {
+                popup.set_prefix(&new_prefix);
+                if popup.is_empty() {
+                    self.completion = None;
+                }
+            }
+        }
     }
 }
