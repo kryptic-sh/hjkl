@@ -19,4 +19,6 @@
   `handle_disk_change_key` claims to return `true` only once the prompt is
   dismissed, but an unknown key returns `true` too; a comment in `window.rs`
   cites `ExEffect::Quit` by a stale line of `ex_dispatch.rs`; the doc links to
-  `checktime_all` and `AppTheme` look unresolvable (rustdoc not run).
+  `checktime_all` and `AppTheme` look unresolvable (rustdoc not run); a comment
+  in `mod.rs` puts the readonly dual write in `check_recovery_on_open`, but it
+  is in `check_recovery_locked`.
