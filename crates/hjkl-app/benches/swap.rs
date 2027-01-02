@@ -6,7 +6,7 @@
 //! [`SwapUndo`] section (which embeds `SerTree.base` — a complete copy of the
 //! root document text — plus one `SerNode` per history node), streams the
 //! entire rope body, `fsync`s, and renames. `tick_idle_swap_write`
-//! (`apps/hjkl/src/app/event_loop.rs`) fires that once per dirty slot after
+//! (`apps/hjkl/src/app/event_loop/mod.rs`) fires that once per dirty slot after
 //! every `updatetime` idle gap, so a normal editing session with natural
 //! pauses re-serializes the entire undo tree over and over. The proposal is an
 //! append-only per-group delta log instead of a full body rewrite; these

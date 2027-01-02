@@ -824,7 +824,7 @@ mod border_drag_tests {
     /// `App::dismiss_hover_popup_on_click()` at the top.
     ///
     /// This unit-tests the helper itself. The "arms call it" wiring is
-    /// enforced by code review — three call sites in `event_loop.rs`.
+    /// enforced by code review — three call sites in `event_loop/mod.rs`.
     #[test]
     fn dismiss_hover_popup_on_click_clears_state() {
         use std::time::Instant;

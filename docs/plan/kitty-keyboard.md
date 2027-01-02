@@ -30,8 +30,8 @@ Read in the tree on 2026-11-11, after phase 3:
   `:!cmd` runs without the terminal (`hjkl-ex` `shell.rs` documents this). Once
   either is added it goes through `ttyr::terminal::suspend_with`, which pops and
   re-pushes every mode.
-- **One read boundary.** `typed_key` (`app/event_loop.rs`) turns each key the
-  reader delivers into what the app matches on: ttyr's `normalize_legacy`
+- **One read boundary.** `typed_key` (`app/event_loop/mod.rs`) turns each key
+  the reader delivers into what the app matches on: ttyr's `normalize_legacy`
   (Ctrl+[ / Ctrl+I / Ctrl+M back to Esc / Tab / Enter), then a character key
   becomes `logical_char()` with `logical_modifiers()`. `ttyr_to_input`
   (`hjkl-engine-tui`) and `from_ttyr` (`hjkl-keymap-tui`) apply the same view,
