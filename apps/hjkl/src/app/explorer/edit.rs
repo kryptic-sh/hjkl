@@ -142,16 +142,10 @@ impl App {
 
         self.reveal_explorer_paths(&result_paths);
 
-        // Rebuild the tree from disk + git so that tracked-but-deleted files
-        // appear as red nodes (WT_DELETED injection in push_children).
-        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
-            ep.tree.rebuild();
-        }
-        // Reset the buffer content from the freshly-rebuilt tree and sync
-        // baseline + last_reconcile_gen so the next tick is a no-op.
-        self.explorer_rebuild_buffer();
-        // Refresh git colors after rebuild.
-        self.recompute_explorer_git_base();
+        // Rebuild from disk + git, so that tracked-but-deleted files appear as
+        // red nodes (WT_DELETED injection in push_children) and the next tick
+        // is a no-op.
+        self.rebuild_explorer_after_transaction();
 
         self.move_explorer_cursor_to_result(&result_paths);
 
