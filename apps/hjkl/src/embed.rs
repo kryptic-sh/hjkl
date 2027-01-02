@@ -107,41 +107,7 @@ fn dispatch(
         "hjkl_get_cursor" => get_cursor(app, id),
         "hjkl_set_cursor" => set_cursor(app, params, id),
         "hjkl_get_mode" => get_mode(app, id),
-
-        "hjkl_get_register" => {
-            let reg_str = match params_positional_str(params, 0) {
-                Ok(s) => s,
-                Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
-            };
-            let mut chars = reg_str.chars();
-            let Some(c) = chars.next() else {
-                return error_resp(
-                    id,
-                    ERR_INVALID_PARAMS,
-                    "hjkl_get_register: reg must be a single character",
-                );
-            };
-            if chars.next().is_some() {
-                return error_resp(
-                    id,
-                    ERR_INVALID_PARAMS,
-                    "hjkl_get_register: reg must be a single character",
-                );
-            }
-            match app
-                .active_editor()
-                .with_registers(|r| r.read(c).map(|slot| (slot.text.clone(), slot.linewise)))
-            {
-                None => success(id, Value::Null),
-                Some((text, linewise)) => success(
-                    id,
-                    json!({
-                        "text": text,
-                        "linewise": linewise,
-                    }),
-                ),
-            }
-        }
+        "hjkl_get_register" => get_register(app, params, id),
 
         _ => error_resp(
             id,
@@ -249,6 +215,41 @@ fn get_mode(app: &App, id: &Value) -> Value {
         VimMode::VisualBlock => "visual_block",
     };
     success(id, Value::String(mode_str.to_string()))
+}
+
+fn get_register(app: &App, params: &Value, id: &Value) -> Value {
+    let reg_str = match params_positional_str(params, 0) {
+        Ok(s) => s,
+        Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
+    };
+    let mut chars = reg_str.chars();
+    let Some(c) = chars.next() else {
+        return error_resp(
+            id,
+            ERR_INVALID_PARAMS,
+            "hjkl_get_register: reg must be a single character",
+        );
+    };
+    if chars.next().is_some() {
+        return error_resp(
+            id,
+            ERR_INVALID_PARAMS,
+            "hjkl_get_register: reg must be a single character",
+        );
+    }
+    match app
+        .active_editor()
+        .with_registers(|r| r.read(c).map(|slot| (slot.text.clone(), slot.linewise)))
+    {
+        None => success(id, Value::Null),
+        Some((text, linewise)) => success(
+            id,
+            json!({
+                "text": text,
+                "linewise": linewise,
+            }),
+        ),
+    }
 }
 
 // ---------------------------------------------------------------------------
