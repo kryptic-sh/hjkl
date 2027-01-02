@@ -117,7 +117,7 @@ impl App {
         // Similarly, if we were not recording before and are now, skip this key.
         //
         // The @{reg} register-name key (PlayMacro arm) also must not be recorded;
-        // that arm returns early in route_chord_key_inner so is_recording_macro()
+        // that arm, in commit_pending_cmd, ends the route, so is_recording_macro()
         // state doesn't change between before/after — BUT recording may be active
         // before the @{reg} key (recording a macro that includes a @a call). In
         // that case we ALSO skip the register name (pending_was_macro_chord logic).
@@ -170,12 +170,6 @@ impl App {
     /// Inner implementation of `route_chord_key`. Returns `true` if the key
     /// was consumed. The public wrapper adds the recorder hook on top.
     fn route_chord_key_inner(&mut self, key: ttyr::event::KeyEvent, origin: Origin) -> bool {
-        use hjkl_vim::{
-            Key as VimKey,
-            Outcome,
-        };
-        use ttyr::event::KeyCode;
-
         // (1) pending_state reducer — fires in all modes when state is Some.
         // Must precede the Non-Normal trie dispatch so the second key of a
         // chord (e.g. second `g` of `gg` in VisualLine) reaches the commit
@@ -184,185 +178,20 @@ impl App {
         // Issue #37: q: / q/ / q? — intercept before hjkl_vim::step sees the
         // register-name key, so `:`, `/`, `?` open the cmdline window instead
         // of starting a macro.  Must precede the generic pending_state block.
-        if matches!(
-            self.pending_state,
-            Some(hjkl_vim::PendingState::RecordMacroTarget)
-        ) && key.modifiers == ttyr::event::KeyModifiers::NONE
-        {
-            let kind = match key.key {
-                KeyCode::Char(':') => Some(crate::app::CmdLineKind::Ex),
-                KeyCode::Char('/') => Some(crate::app::CmdLineKind::SearchForward),
-                KeyCode::Char('?') => Some(crate::app::CmdLineKind::SearchBackward),
-                _ => None,
-            };
-            if let Some(ck) = kind {
-                self.finish_pending_state();
-                self.open_cmdline_window(ck, None, self.key_prompt_origin(origin));
-                return true;
-            }
+        if self.take_macro_target_key(&key, origin) {
+            return true;
         }
 
-        if let Some(state) = self.pending_state {
-            let vim_key = match key.key {
-                KeyCode::Char(c) => Some(VimKey::Char(c)),
-                KeyCode::Esc => Some(VimKey::Esc),
-                KeyCode::Enter => Some(VimKey::Enter),
-                KeyCode::Backspace => Some(VimKey::Backspace),
-                KeyCode::Tab => Some(VimKey::Tab),
-                _ => None,
-            };
-            if let Some(vk) = vim_key {
-                match hjkl_vim::step(state, vk) {
-                    Outcome::Wait(new_state) => {
-                        self.pending_state = Some(new_state);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::ReplaceChar { ch, count }) => {
-                        self.finish_pending_state();
-                        self.active_editor_mut().replace_char_at(ch, count);
-                        self.sync_after_engine_mutation();
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::FindChar {
-                        ch,
-                        forward,
-                        till,
-                        count,
-                    }) => {
-                        self.finish_pending_state();
-                        self.active_editor_mut().find_char(ch, forward, till, count);
-                        self.sync_after_engine_mutation();
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::AfterGChord { ch, count }) => {
-                        self.commit_g_chord(ch, count, origin);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::AfterZChord { ch, count }) => {
-                        self.finish_pending_state();
-                        // All z-chords delegate directly to the engine.
-                        self.active_editor_mut().after_z(ch, count);
-                        self.sync_after_engine_mutation();
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpMotion {
-                        op,
-                        motion_key,
-                        total_count,
-                    }) => {
-                        self.commit_op_motion(op, motion_key, total_count, origin);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpDouble { op, total_count }) => {
-                        self.commit_op_double(op, total_count, origin);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpTextObj {
-                        op,
-                        ch,
-                        inner,
-                        total_count,
-                    }) => {
-                        self.commit_op_text_obj(op, ch, inner, total_count);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpG {
-                        op,
-                        ch,
-                        total_count,
-                    }) => {
-                        self.commit_op_g(op, ch, total_count);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpFind {
-                        op,
-                        ch,
-                        forward,
-                        till,
-                        total_count,
-                    }) => {
-                        self.commit_op_find(op, ch, forward, till, total_count);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpMark { op, ch, linewise }) => {
-                        self.commit_op_mark(op, ch, linewise);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::SetPendingRegister { reg }) => {
-                        self.finish_pending_state();
-                        self.active_editor_mut().set_pending_register(reg);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::SetMark { ch }) => {
-                        self.finish_pending_state();
-                        self.active_editor_mut().set_mark_at_cursor(ch);
-                        // No sync needed — set_mark_at_cursor does not move cursor.
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkLine { ch }) => {
-                        self.finish_pending_state();
-                        let jump = self.active_editor_mut().try_goto_mark_line(ch);
-                        self.apply_mark_jump(jump, true);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkChar { ch }) => {
-                        self.finish_pending_state();
-                        let jump = self.active_editor_mut().try_goto_mark_char(ch);
-                        self.apply_mark_jump(jump, false);
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::StartMacroRecord { reg }) => {
-                        // `q{reg}` chord completed — begin recording. The
-                        // bookkeeping key (`q` itself) was already excluded from
-                        // the recording by QChord's pending-count reset path;
-                        // this register-char is also a bookkeeping key (it names
-                        // the register, not a replay action), so the recorder hook
-                        // below must skip it. We clear pending_state before
-                        // returning so the hook sees None and skips naturally.
-                        self.finish_pending_state();
-                        self.active_editor_mut().start_macro_record(reg);
-                        // Do NOT call the recorder hook here — the register char is
-                        // bookkeeping, not a recorded keystroke. Return immediately.
-                        return true;
-                    }
-                    Outcome::Commit(hjkl_vim::EngineCmd::PlayMacro { reg, count }) => {
-                        self.finish_pending_state();
-                        if reg == ':' {
-                            // `@:` — repeat last ex command. App-side storage,
-                            // NOT routed through engine.play_macro (which would
-                            // look in a register). count > 1 → repeat N times
-                            // (vim semantics). Phase 5d of kryptic-sh/hjkl#71.
-                            for _ in 0..count.max(1) {
-                                if self.replay_last_ex().exit {
-                                    break;
-                                }
-                            }
-                            return true;
-                        }
-                        // `@{reg}` chord completed — run (or splice into) the
-                        // iterative replay work queue. NEVER recurses: a
-                        // nested `@{reg}` inside a playing macro splices its
-                        // keys into the front of the active queue instead of
-                        // re-entering this arm's drain loop (audit R2).
-                        self.play_macro_chord(reg, count);
-                        return true;
-                    }
-                    Outcome::Cancel => {
-                        self.finish_pending_state();
-                        return true;
-                    }
-                    Outcome::Forward => {
-                        // State stays alive; fall through to step (2) below.
-                    }
-                }
-            }
+        if self.take_pending_state_key(&key, origin) {
+            return true;
         }
 
         // (2) Non-Normal trie dispatch — gated on pending_state.is_none().
         // Step (1) above already returns early when pending_state.is_some(),
         // so this gate is logically redundant but documents intent: the second
         // key of a chord (e.g. second `g` of `gg` in VisualLine) must reach
-        // the reducer's commit arm above, not re-fire the trie.
+        // the reducer's commit arm through `take_pending_state_key`
+        // (pending_state.rs), not re-fire the trie.
         if self.pending_state.is_none()
             && self.active_editor().vim_mode() != hjkl_engine::VimMode::Normal
             && let Some(km_ev) = crate::keymap_translate::from_ttyr(&key)

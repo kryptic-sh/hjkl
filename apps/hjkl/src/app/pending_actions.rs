@@ -23,7 +23,7 @@ impl App {
     ///
     /// Each arm stores a `PendingState` variant into `self.pending_state`.
     /// The next key is then routed through `hjkl_vim::step` in
-    /// `route_chord_key_inner` instead of the trie or engine FSM.
+    /// `take_pending_state_key` instead of the trie or engine FSM.
     pub(crate) fn dispatch_pending_state_action(&mut self, action: AppAction) {
         match action {
             AppAction::BeginPendingReplace {

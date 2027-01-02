@@ -80,6 +80,7 @@ mod operator_commit;
 mod origin;
 mod outcome;
 mod pending_actions;
+mod pending_state;
 mod picker_glue;
 mod picker_preview;
 mod pre_route;

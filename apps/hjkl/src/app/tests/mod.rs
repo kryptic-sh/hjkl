@@ -467,7 +467,7 @@ fn drive_key(app: &mut App, ct_key: KeyEvent) {
                 Outcome::Commit(hjkl_vim::EngineCmd::PlayMacro { reg, count }) => {
                     app.pending_state = None;
                     // Same iterative work-queue replay as production
-                    // (chord_routing's PlayMacro arm) — never recurses.
+                    // (pending_state's PlayMacro arm) — never recurses.
                     app.play_macro_chord(reg, count);
                     app.sync_viewport_from_editor();
                     return;

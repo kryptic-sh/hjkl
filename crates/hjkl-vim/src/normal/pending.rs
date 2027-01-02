@@ -49,7 +49,7 @@ pub(super) fn handle_goto_mark<H: Host>(
     };
     // CrossBuffer results are silently ignored here — the FSM has no
     // mechanism to switch buffers. The app layer handles uppercase marks
-    // through chord_routing + apply_mark_jump. Lowercase/special marks
+    // through pending_state + apply_mark_jump. Lowercase/special marks
     // always resolve in the same buffer. Uppercase marks that are in the
     // same buffer (current_buffer_id matches) execute the jump normally.
     if linewise {
