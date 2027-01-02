@@ -73,36 +73,7 @@ impl App {
         }
 
         // ── Up / Down / C-p / C-n ───────────────────────────────────────────
-        let is_ctrl_p = key.key == KeyCode::Up
-            || (key.key == KeyCode::Char('p') && key.modifiers.contains(KeyModifiers::CONTROL));
-        let is_ctrl_n = key.key == KeyCode::Down
-            || (key.key == KeyCode::Char('n') && key.modifiers.contains(KeyModifiers::CONTROL));
-
-        if is_ctrl_p || is_ctrl_n {
-            // If popup is open, navigate it.
-            if let Some(ref mut popup) = self.completion {
-                if is_ctrl_p {
-                    popup.cycle_up();
-                } else {
-                    popup.cycle_down();
-                }
-                // Moving through `:colorscheme` candidates applies the theme
-                // so it can be judged on the real buffer, not by its name.
-                self.preview_selected_colorscheme();
-                return;
-            }
-            // Otherwise, history navigation.
-            let history = self.ex_history.clone();
-            let Some(field) = self.command_field.as_mut() else {
-                return;
-            };
-            step_history(
-                &history,
-                is_ctrl_p,
-                &mut self.prompt_history_index,
-                &mut self.prompt_user_input,
-                field,
-            );
+        if self.command_up_down_key(&key) {
             return;
         }
 
@@ -316,6 +287,44 @@ impl App {
                     return true;
                 }
             }
+        }
+        false
+    }
+
+    /// Up, Down, `<C-p>` and `<C-n>`: move through the popup, or without one
+    /// through the history. `false` leaves the key to the caller.
+    fn command_up_down_key(&mut self, key: &ttyr::event::KeyEvent) -> bool {
+        let is_ctrl_p = key.key == KeyCode::Up
+            || (key.key == KeyCode::Char('p') && key.modifiers.contains(KeyModifiers::CONTROL));
+        let is_ctrl_n = key.key == KeyCode::Down
+            || (key.key == KeyCode::Char('n') && key.modifiers.contains(KeyModifiers::CONTROL));
+
+        if is_ctrl_p || is_ctrl_n {
+            // If popup is open, navigate it.
+            if let Some(ref mut popup) = self.completion {
+                if is_ctrl_p {
+                    popup.cycle_up();
+                } else {
+                    popup.cycle_down();
+                }
+                // Moving through `:colorscheme` candidates applies the theme
+                // so it can be judged on the real buffer, not by its name.
+                self.preview_selected_colorscheme();
+                return true;
+            }
+            // Otherwise, history navigation.
+            let history = self.ex_history.clone();
+            let Some(field) = self.command_field.as_mut() else {
+                return true;
+            };
+            step_history(
+                &history,
+                is_ctrl_p,
+                &mut self.prompt_history_index,
+                &mut self.prompt_user_input,
+                field,
+            );
+            return true;
         }
         false
     }
