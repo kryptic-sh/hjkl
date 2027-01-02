@@ -55,6 +55,7 @@ pub mod count_prefix;
 mod diff;
 pub mod diff_mode;
 mod disk_baseline;
+mod disk_change;
 mod dispatch;
 pub mod dock;
 mod engine_actions;
