@@ -27,6 +27,7 @@ use ratatui::{
         Constraint,
         Direction,
         Layout,
+        Rect,
     },
     style::{
         Color,
@@ -130,6 +131,46 @@ fn finish_frame(buf: &mut Buffer, glyphs: capr::Glyphs) {
     capr::sanitize_glyphs(buf, glyphs, &[]);
 }
 
+/// The screen cut into the rows of a frame.
+struct FrameRows {
+    /// `None` while the top bar is hidden.
+    top_bar_area: Option<Rect>,
+    buf_area: Rect,
+    status_area: Rect,
+}
+
+fn frame_rows(area: Rect, show_top_bar: bool) -> FrameRows {
+    // Build constraint list dynamically based on what rows are visible.
+    let mut constraints = Vec::new();
+    if show_top_bar {
+        constraints.push(Constraint::Length(TOP_BAR_HEIGHT));
+    }
+    constraints.push(Constraint::Min(1));
+    constraints.push(Constraint::Length(STATUS_LINE_HEIGHT));
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .split(area);
+
+    let mut idx = 0usize;
+    let tb_area = if show_top_bar {
+        let a = Some(chunks[idx]);
+        idx += 1;
+        a
+    } else {
+        None
+    };
+    let buf = chunks[idx];
+    idx += 1;
+    let stat = chunks[idx];
+    FrameRows {
+        top_bar_area: tb_area,
+        buf_area: buf,
+        status_area: stat,
+    }
+}
+
 fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     // Record the real terminal rect for `App::screen_rect` (fix: screen_rect
@@ -156,33 +197,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
     // same verdict from the same counter, or the geometry they derive from it
     // disagrees with what is drawn here.
     let show_top_bar = app.tabs.len() > 1 || app.real_slot_count() > 1;
-    let (buf_area, status_area, top_bar_area) = {
-        // Build constraint list dynamically based on what rows are visible.
-        let mut constraints = Vec::new();
-        if show_top_bar {
-            constraints.push(Constraint::Length(TOP_BAR_HEIGHT));
-        }
-        constraints.push(Constraint::Min(1));
-        constraints.push(Constraint::Length(STATUS_LINE_HEIGHT));
-
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints(constraints)
-            .split(area);
-
-        let mut idx = 0usize;
-        let tb_area = if show_top_bar {
-            let a = Some(chunks[idx]);
-            idx += 1;
-            a
-        } else {
-            None
-        };
-        let buf = chunks[idx];
-        idx += 1;
-        let stat = chunks[idx];
-        (buf, stat, tb_area)
-    };
+    let FrameRows {
+        top_bar_area,
+        buf_area,
+        status_area,
+    } = frame_rows(area, show_top_bar);
 
     // Splash screen path — skip all buffer rendering while active, and take
     // the WHOLE terminal: the start screen is a title card, so a tabline or
