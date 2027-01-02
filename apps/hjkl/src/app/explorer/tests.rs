@@ -5,6 +5,7 @@ use super::render::{
     overlay_nodes_from_buffer,
 };
 use super::*;
+use hjkl_engine::Host;
 use std::fs;
 
 /// Build a unique temp dir tree:
