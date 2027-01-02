@@ -130,19 +130,7 @@ impl App {
         let (top, height) = self.shown_rows();
 
         let active_idx = self.focused_slot_idx();
-        // Push colorizer option state from the active editor's settings before
-        // rendering — Options own the source of truth, SyntaxLayer mirrors so
-        // walk_rows can gate without a re-borrow into the editor.
-        let (clz, clz_ft, rb) = {
-            let s = self.active_editor().settings();
-            (
-                s.colorizer,
-                s.colorizer_filetypes.clone(),
-                s.rainbow_brackets,
-            )
-        };
-        self.syntax.set_colorizer(clz, clz_ft);
-        self.syntax.set_rainbow_brackets(rb);
+        self.sync_highlight_options();
         let buf = self.slots[active_idx].buffer();
 
         // BUG 1 fix: `height` is measured in SCREEN rows, but closed folds
@@ -338,6 +326,22 @@ impl App {
             union_bot = union_bot.max(top + rect.h as usize);
         }
         (union_top, union_bot - union_top)
+    }
+
+    fn sync_highlight_options(&mut self) {
+        // Push colorizer option state from the active editor's settings before
+        // rendering — Options own the source of truth, SyntaxLayer mirrors so
+        // walk_rows can gate without a re-borrow into the editor.
+        let (clz, clz_ft, rb) = {
+            let s = self.active_editor().settings();
+            (
+                s.colorizer,
+                s.colorizer_filetypes.clone(),
+                s.rainbow_brackets,
+            )
+        };
+        self.syntax.set_colorizer(clz, clz_ft);
+        self.syntax.set_rainbow_brackets(rb);
     }
 
     /// `:syntax on` / `:syntax off` — toggle bonsai highlighting app-wide.
