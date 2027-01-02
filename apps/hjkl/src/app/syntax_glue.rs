@@ -127,37 +127,7 @@ impl App {
             return;
         }
         let buffer_id = self.active().buffer_id;
-        let (top, height) = {
-            // Compute union viewport across all windows showing the same slot.
-            let focused_slot = self.focused_slot_idx();
-            let (focused_top, focused_height) = {
-                let vp = self.active_editor().host().viewport();
-                (vp.top_row, vp.height as usize)
-            };
-            let mut union_top = focused_top;
-            let mut union_bot = focused_top + focused_height;
-            // Each window's scroll comes from its own editor (#151 Phase D);
-            // collect (win_id, rect) first to avoid borrowing self twice.
-            let wins: Vec<(crate::app::window::WindowId, crate::app::window::LayoutRect)> = self
-                .windows
-                .iter()
-                .enumerate()
-                .filter_map(|(i, w)| {
-                    let w = w.as_ref()?;
-                    if w.slot == focused_slot {
-                        w.last_rect.map(|r| (i, r))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            for (wid, rect) in wins {
-                let top = self.window_scroll(wid).0;
-                union_top = union_top.min(top);
-                union_bot = union_bot.max(top + rect.h as usize);
-            }
-            (union_top, union_bot - union_top)
-        };
+        let (top, height) = self.shown_rows();
 
         let active_idx = self.focused_slot_idx();
         // Push colorizer option state from the active editor's settings before
@@ -334,6 +304,40 @@ impl App {
                 }
             }
         }
+    }
+
+    /// `(top, height)` of the rows that the windows showing the focused slot
+    /// cover between them.
+    fn shown_rows(&self) -> (usize, usize) {
+        // Compute union viewport across all windows showing the same slot.
+        let focused_slot = self.focused_slot_idx();
+        let (focused_top, focused_height) = {
+            let vp = self.active_editor().host().viewport();
+            (vp.top_row, vp.height as usize)
+        };
+        let mut union_top = focused_top;
+        let mut union_bot = focused_top + focused_height;
+        // Each window's scroll comes from its own editor (#151 Phase D);
+        // collect (win_id, rect) first to avoid borrowing self twice.
+        let wins: Vec<(crate::app::window::WindowId, crate::app::window::LayoutRect)> = self
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, w)| {
+                let w = w.as_ref()?;
+                if w.slot == focused_slot {
+                    w.last_rect.map(|r| (i, r))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (wid, rect) in wins {
+            let top = self.window_scroll(wid).0;
+            union_top = union_top.min(top);
+            union_bot = union_bot.max(top + rect.h as usize);
+        }
+        (union_top, union_bot - union_top)
     }
 
     /// `:syntax on` / `:syntax off` — toggle bonsai highlighting app-wide.
