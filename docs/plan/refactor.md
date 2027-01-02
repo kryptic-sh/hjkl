@@ -128,7 +128,7 @@ large `.toml` and `.scm` files are data.
 | `crates/hjkl-vim/src/vim/comment.rs`    | 854 / 383    | insert session start and finish to `insert_session.rs` (E14)        |
 | `apps/hjkl/src/app/window.rs`           | 830 / 0      | the `nvim_*` accessors to `app/nvim_access.rs` (A17)                |
 | `apps/hjkl/src/app/picker_glue.rs`      | 760 / 0      | git actions out (A16)                                               |
-| `apps/hjkl/src/app/types.rs`            | 736 / 73     | `buffer_slot.rs`; LSP types to `lsp_glue`; mouse flags (A13)        |
+| `apps/hjkl/src/app/types.rs`            | 736 / 73     | `buffer_slot.rs`, `mouse_flags.rs`; the rest to its owners (A13)    |
 | `apps/hjkl/src/app/buffer_ops.rs`       | 721 / 0      | the `nvim_*` accessors to `app/nvim_access.rs` (A17)                |
 | `crates/hjkl-picker/src/source/rg.rs`   | 706 / 106    | grep backend detection and parsing out (L15)                        |
 | `crates/hjkl-engine/src/search.rs`      | 691 / 715    | vim pattern translation out (E5)                                    |
