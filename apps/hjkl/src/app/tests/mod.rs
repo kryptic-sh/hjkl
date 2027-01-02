@@ -4,6 +4,7 @@ use hjkl_engine::{
     BufferEdit,
     VimMode,
 };
+use hjkl_engine_tui::EditorRatatuiExt;
 use std::time::Duration;
 use ttyr::event::{
     KeyCode,
