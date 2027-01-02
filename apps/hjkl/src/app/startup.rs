@@ -484,7 +484,7 @@ impl App {
             change_banks,
             completion: None,
             pending_code_actions: Vec::new(),
-            pending_code_actions_encoding: hjkl_lsp::PositionEncoding::default(),
+            pending_code_actions_basis: Default::default(),
             pending_ctrl_x: false,
             pending_prefix_at: None,
             which_key_active: false,

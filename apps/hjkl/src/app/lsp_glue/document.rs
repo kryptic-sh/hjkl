@@ -1,6 +1,7 @@
 //! A buffer's text as a language server holds it: with the final newline a
 //! save adds.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::app::App;
@@ -22,8 +23,13 @@ pub struct ServerDocument {
     /// The server the buffer was attached to. Its file's name and filetype may
     /// no longer lead there.
     pub(super) key: hjkl_lsp::ServerKey,
+    /// The name the document was opened under.
+    pub(super) path: PathBuf,
     /// How the text last sent for that server to hold ends.
     pub(super) end: ServerTextEnd,
+    /// The server was sent the whole text while changes were still queued for
+    /// the next settle, which must then not be sent as changes on top of it.
+    pub(super) ahead: bool,
 }
 
 impl App {

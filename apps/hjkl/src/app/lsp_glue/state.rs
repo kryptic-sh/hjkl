@@ -1,5 +1,7 @@
 //! What the app records about its language servers.
 
+use super::EditBasis;
+
 /// LSP diagnostic severity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DiagSeverity {
@@ -100,7 +102,8 @@ pub enum LspPendingRequest {
         buffer_id: hjkl_lsp::BufferId,
         anchor_row: usize,
         anchor_col: usize,
-        encoding: hjkl_lsp::PositionEncoding,
+        /// What an edit in the answer is read against.
+        basis: EditBasis,
     },
     /// `textDocument/rename` — Phase 5.
     Rename {
@@ -108,13 +111,34 @@ pub enum LspPendingRequest {
         anchor_row: usize,
         anchor_col: usize,
         new_name: String,
-        encoding: hjkl_lsp::PositionEncoding,
+        /// What an edit in the answer is read against.
+        basis: EditBasis,
     },
     /// `textDocument/formatting` — Phase 5.
     Format {
         buffer_id: hjkl_lsp::BufferId,
         /// `None` = full document; `Some((sr, sc, er, ec))` = range (Phase 5 always None).
         range: Option<(usize, usize, usize, usize)>,
-        encoding: hjkl_lsp::PositionEncoding,
+        /// What an edit in the answer is read against.
+        basis: EditBasis,
     },
+}
+
+impl LspPendingRequest {
+    /// The basis of a request whose answer may hold an edit.
+    pub(super) fn edit_basis_mut(&mut self) -> Option<&mut EditBasis> {
+        match self {
+            Self::CodeAction { basis, .. }
+            | Self::Rename { basis, .. }
+            | Self::Format { basis, .. } => Some(basis),
+            Self::GotoDefinition { .. }
+            | Self::GotoDeclaration { .. }
+            | Self::GotoTypeDefinition { .. }
+            | Self::GotoImplementation { .. }
+            | Self::GotoReferences { .. }
+            | Self::Hover { .. }
+            | Self::HoverAtMouse { .. }
+            | Self::Completion { .. } => None,
+        }
+    }
 }

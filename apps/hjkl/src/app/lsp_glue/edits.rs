@@ -8,6 +8,7 @@ use crate::app::{
     LspPendingRequest,
 };
 
+use super::EditBasis;
 use super::absolutize;
 use super::position::row_col_to_wire;
 use super::workspace_edit::apply_text_edits;
@@ -97,6 +98,7 @@ impl App {
             },
         });
 
+        let basis = self.lsp_edit_basis(encoding);
         let request_id = self.lsp_alloc_request_id();
         self.lsp_pending.insert(
             request_id,
@@ -104,12 +106,10 @@ impl App {
                 buffer_id,
                 anchor_row: cursor.row,
                 anchor_col: cursor.col,
-                encoding,
+                basis,
             },
         );
-        if let Some(mgr) = self.lsp.as_ref() {
-            mgr.send_request(request_id, buffer_id, "textDocument/codeAction", params);
-        }
+        self.lsp_send_request(request_id, buffer_id, "textDocument/codeAction", params);
     }
 
     /// Handle a `textDocument/codeAction` response.
@@ -119,7 +119,7 @@ impl App {
         _anchor_row: usize,
         _anchor_col: usize,
         result: Result<serde_json::Value, hjkl_lsp::RpcError>,
-        encoding: hjkl_lsp::PositionEncoding,
+        basis: EditBasis,
     ) {
         let val = match result {
             Ok(v) => v,
@@ -149,13 +149,13 @@ impl App {
 
         if actions.len() == 1 {
             let action = actions.into_iter().next().unwrap();
-            self.apply_code_action_or_command(action, encoding);
+            self.apply_code_action_or_command(action, &basis);
             return;
         }
 
         // Multiple actions — open picker. Store actions in pending_code_actions
         // so the picker can index into them via ApplyCodeAction(i). The
-        // encoding is stashed alongside since the picker selection (and thus
+        // basis is stashed alongside since the picker selection (and thus
         // the eventual `apply_code_action_or_command` call) happens frames
         // later, well after this response handler returns.
         use crate::picker_action::AppAction;
@@ -172,7 +172,7 @@ impl App {
             .collect();
 
         self.pending_code_actions = actions;
-        self.pending_code_actions_encoding = encoding;
+        self.pending_code_actions_basis = basis;
         let source = Box::new(crate::picker_sources::StaticListSource::new(
             "code actions".to_string(),
             entries,
@@ -184,13 +184,13 @@ impl App {
     pub(crate) fn apply_code_action_or_command(
         &mut self,
         item: lsp_types::CodeActionOrCommand,
-        encoding: hjkl_lsp::PositionEncoding,
+        basis: &EditBasis,
     ) {
         match item {
             lsp_types::CodeActionOrCommand::CodeAction(ca) => {
                 // Apply workspace edit first, then execute command if present.
                 if let Some(edit) = ca.edit {
-                    match self.apply_workspace_edit(edit, encoding) {
+                    match self.apply_workspace_edit(edit, basis) {
                         Ok(count) => {
                             self.bus.info(format!("{count} files changed"));
                         }
@@ -219,9 +219,7 @@ impl App {
             "arguments": args,
         });
         // Fire and forget — don't register a pending entry.
-        if let Some(mgr) = self.lsp.as_ref() {
-            mgr.send_request(request_id, buffer_id, "workspace/executeCommand", params);
-        }
+        self.lsp_send_request(request_id, buffer_id, "workspace/executeCommand", params);
     }
 
     // ── Rename ────────────────────────────────────────────────────────────
@@ -263,6 +261,7 @@ impl App {
             "newName": new_name,
         });
 
+        let basis = self.lsp_edit_basis(encoding);
         let request_id = self.lsp_alloc_request_id();
         self.lsp_pending.insert(
             request_id,
@@ -271,12 +270,10 @@ impl App {
                 anchor_row: cursor.row,
                 anchor_col: cursor.col,
                 new_name,
-                encoding,
+                basis,
             },
         );
-        if let Some(mgr) = self.lsp.as_ref() {
-            mgr.send_request(request_id, buffer_id, "textDocument/rename", params);
-        }
+        self.lsp_send_request(request_id, buffer_id, "textDocument/rename", params);
     }
 
     /// Handle a `textDocument/rename` response.
@@ -287,7 +284,7 @@ impl App {
         _anchor_col: usize,
         _new_name: String,
         result: Result<serde_json::Value, hjkl_lsp::RpcError>,
-        encoding: hjkl_lsp::PositionEncoding,
+        basis: EditBasis,
     ) {
         let val = match result {
             Ok(v) => v,
@@ -310,7 +307,7 @@ impl App {
             }
         };
 
-        match self.apply_workspace_edit(workspace_edit, encoding) {
+        match self.apply_workspace_edit(workspace_edit, &basis) {
             Ok(count) => {
                 self.bus.info(format!("renamed: {count} files changed"));
             }
@@ -360,18 +357,17 @@ impl App {
         });
 
         let encoding = self.active_position_encoding();
+        let basis = self.lsp_edit_basis(encoding);
         let request_id = self.lsp_alloc_request_id();
         self.lsp_pending.insert(
             request_id,
             LspPendingRequest::Format {
                 buffer_id,
                 range: None,
-                encoding,
+                basis,
             },
         );
-        if let Some(mgr) = self.lsp.as_ref() {
-            mgr.send_request(request_id, buffer_id, "textDocument/formatting", params);
-        }
+        self.lsp_send_request(request_id, buffer_id, "textDocument/formatting", params);
     }
 
     /// Handle a `textDocument/formatting` response.
@@ -380,7 +376,7 @@ impl App {
         buffer_id: hjkl_lsp::BufferId,
         _range: Option<(usize, usize, usize, usize)>,
         result: Result<serde_json::Value, hjkl_lsp::RpcError>,
-        encoding: hjkl_lsp::PositionEncoding,
+        basis: EditBasis,
     ) {
         let val = match result {
             Ok(v) => v,
@@ -424,6 +420,10 @@ impl App {
             self.bus.error(reason);
             return;
         }
+        if let Err(reason) = self.check_edit_target(slot_idx, false, &[], &edits, &basis) {
+            self.bus.error(format!("LSP format: {reason}"));
+            return;
+        }
         let final_newline = self.lsp_server_has_final_newline(slot_idx);
         // One undo step for the whole format.
         self.push_undo_for_slot(slot_idx);
@@ -431,7 +431,7 @@ impl App {
         apply_text_edits(
             self.slots[slot_idx].buffer_mut(),
             edits,
-            encoding,
+            basis.encoding,
             final_newline,
         );
         // The edits bump `dirty_gen` only; record the format as a

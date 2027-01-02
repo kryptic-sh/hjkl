@@ -104,6 +104,20 @@ impl App {
     pub(crate) fn close_picker(&mut self) {
         self.picker = None;
         self.clear_preview_cache();
+        // The code actions a closed picker listed, and the texts kept for them.
+        self.pending_code_actions.clear();
+        self.pending_code_actions_basis = Default::default();
+    }
+
+    /// Close the picker on the item chosen in it, then run its action, which
+    /// may be one of the code actions held for it.
+    fn run_picked(&mut self, action: crate::picker::PickerAction) {
+        let actions = std::mem::take(&mut self.pending_code_actions);
+        let basis = std::mem::take(&mut self.pending_code_actions_basis);
+        self.close_picker();
+        self.pending_code_actions = actions;
+        self.pending_code_actions_basis = basis;
+        let _ = self.run(Command::Picker(action), Origin::Internal);
     }
 
     /// Accept the currently highlighted picker item — same as pressing Enter.
@@ -114,9 +128,9 @@ impl App {
             Some(p) => p.accept(),
             None => return,
         };
-        self.close_picker();
-        if let crate::picker::PickerEvent::Select(action) = event {
-            let _ = self.run(Command::Picker(action), Origin::Internal);
+        match event {
+            crate::picker::PickerEvent::Select(action) => self.run_picked(action),
+            _ => self.close_picker(),
         }
     }
 
@@ -200,10 +214,7 @@ impl App {
             crate::picker::PickerEvent::Cancel => {
                 self.close_picker();
             }
-            crate::picker::PickerEvent::Select(action) => {
-                self.close_picker();
-                let _ = self.run(Command::Picker(action), Origin::Internal);
-            }
+            crate::picker::PickerEvent::Select(action) => self.run_picked(action),
         }
     }
 
@@ -258,8 +269,8 @@ impl App {
                 if idx < self.pending_code_actions.len() {
                     let action = self.pending_code_actions.remove(idx);
                     self.pending_code_actions.clear();
-                    let encoding = self.pending_code_actions_encoding;
-                    self.apply_code_action_or_command(action, encoding);
+                    let basis = std::mem::take(&mut self.pending_code_actions_basis);
+                    self.apply_code_action_or_command(action, &basis);
                 } else {
                     self.bus.error("E: code action index out of range");
                 }

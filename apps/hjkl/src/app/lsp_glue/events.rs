@@ -132,9 +132,7 @@ impl App {
                 }
                 hjkl_lsp::LspEvent::Response { request_id, result } => {
                     tracing::debug!(request_id, "lsp response");
-                    if let Some(pending) = self.lsp_pending.remove(&request_id) {
-                        self.handle_lsp_response(pending, result);
-                    }
+                    self.handle_lsp_answer(request_id, result);
                 }
             }
         }
@@ -143,6 +141,29 @@ impl App {
         // "LSP:…" status spinner can't hang forever (e.g. a misconfigured TOML
         // server that exits without responding).
         self.sweep_stale_lsp_pending_at(std::time::Instant::now());
+    }
+
+    /// Handle the response to request `request_id`, if it is still pending.
+    pub(crate) fn handle_lsp_answer(
+        &mut self,
+        request_id: i64,
+        result: Result<serde_json::Value, hjkl_lsp::RpcError>,
+    ) {
+        let documents = self.lsp.as_ref().and_then(|mgr| {
+            let sent = mgr.take_sent_documents(request_id)?;
+            Some(
+                sent.into_iter()
+                    .map(|(uri, document)| (uri, (document.version, document.buffer_id)))
+                    .collect(),
+            )
+        });
+        let Some(mut pending) = self.lsp_pending.remove(&request_id) else {
+            return;
+        };
+        if let Some(basis) = pending.edit_basis_mut() {
+            basis.server_documents = documents;
+        }
+        self.handle_lsp_response(pending, result);
     }
 
     /// Stamp newly-seen pending requests with `now`, then drop any that have
@@ -210,19 +231,7 @@ impl App {
             return;
         };
 
-        // Find the slot whose filename matches the URI path.
-        let slot_idx = self.slots.iter().position(|s| {
-            s.filename.as_ref().is_some_and(|p| {
-                let abs = if p.is_absolute() {
-                    p.clone()
-                } else {
-                    std::env::current_dir().unwrap_or_default().join(p)
-                };
-                abs == uri_path
-            })
-        });
-
-        let Some(slot_idx) = slot_idx else {
+        let Some(slot_idx) = self.slot_for_path(&uri_path, None) else {
             tracing::debug!("publishDiagnostics: no matching slot for {:?}", uri_path);
             return;
         };
@@ -377,29 +386,27 @@ impl App {
                 buffer_id,
                 anchor_row,
                 anchor_col,
-                encoding,
+                basis,
             } => {
-                self.handle_code_action_response(
-                    buffer_id, anchor_row, anchor_col, result, encoding,
-                );
+                self.handle_code_action_response(buffer_id, anchor_row, anchor_col, result, basis);
             }
             LspPendingRequest::Rename {
                 buffer_id,
                 anchor_row,
                 anchor_col,
                 new_name,
-                encoding,
+                basis,
             } => {
                 self.handle_rename_response(
-                    buffer_id, anchor_row, anchor_col, new_name, result, encoding,
+                    buffer_id, anchor_row, anchor_col, new_name, result, basis,
                 );
             }
             LspPendingRequest::Format {
                 buffer_id,
                 range,
-                encoding,
+                basis,
             } => {
-                self.handle_format_response(buffer_id, range, result, encoding);
+                self.handle_format_response(buffer_id, range, result, basis);
             }
         }
     }

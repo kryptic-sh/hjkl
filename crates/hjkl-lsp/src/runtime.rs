@@ -2,7 +2,15 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{
+    AtomicU64,
+    Ordering,
+};
+use std::sync::{
+    Arc,
+    Mutex,
+    PoisonError,
+};
 
 use crossbeam_channel::Sender;
 use serde_json::json;
@@ -18,6 +26,10 @@ use crate::event::{
     TextChange,
 };
 use crate::params;
+use crate::sent::{
+    RequestDocuments,
+    SentDocument,
+};
 use crate::server::Server;
 
 /// Per-buffer attachment record.
@@ -25,6 +37,42 @@ struct AttachedBuffer {
     uri: Url,
     server_key: ServerKey,
     version: i32,
+    /// When the document was last sent, counted across all documents, so that
+    /// of two buffers on one file the later is known. `None` once another
+    /// buffer's detach has closed the document on the server.
+    sent: Option<u64>,
+}
+
+/// The next number for [`AttachedBuffer::sent`].
+fn next_send() -> u64 {
+    static SENDS: AtomicU64 = AtomicU64::new(0);
+    SENDS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Each document the server of `id` holds, as last sent.
+fn sent_documents(
+    id: BufferId,
+    buffers: &HashMap<BufferId, AttachedBuffer>,
+) -> HashMap<Url, SentDocument> {
+    let Some(key) = buffers.get(&id).map(|buf| &buf.server_key) else {
+        return HashMap::new();
+    };
+    let mut open: Vec<_> = buffers
+        .iter()
+        .filter(|(_, buf)| buf.server_key == *key)
+        .filter_map(|(&buffer_id, buf)| {
+            let document = SentDocument {
+                version: buf.version,
+                buffer_id,
+            };
+            buf.sent.map(|sent| (sent, &buf.uri, document))
+        })
+        .collect();
+    // The later of two sends of one document overwrites the earlier.
+    open.sort_unstable_by_key(|&(sent, ..)| sent);
+    open.into_iter()
+        .map(|(_, uri, document)| (uri.clone(), document))
+        .collect()
 }
 
 /// Main async dispatch loop. Runs inside `runtime.block_on(...)` on the
@@ -33,6 +81,7 @@ pub async fn dispatch(
     mut cmd_rx: UnboundedReceiver<LspCommand>,
     evt_tx: Sender<LspEvent>,
     config: LspConfig,
+    request_documents: Arc<Mutex<RequestDocuments>>,
 ) {
     let mut servers: HashMap<ServerKey, Server> = HashMap::new();
     let mut buffers: HashMap<BufferId, AttachedBuffer> = HashMap::new();
@@ -82,6 +131,14 @@ pub async fn dispatch(
                 method,
                 params,
             } => {
+                // Recorded before the request goes out, so it is there when
+                // the answer arrives.
+                if RequestDocuments::wanted_for(&method) {
+                    request_documents
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .record(request_id, sent_documents(buffer_id, &buffers));
+                }
                 handle_request(
                     request_id,
                     buffer_id,
@@ -168,6 +225,7 @@ async fn handle_attach(
             uri,
             server_key: key,
             version: 1,
+            sent: Some(next_send()),
         },
     );
 }
@@ -181,6 +239,12 @@ async fn handle_detach(
         tracing::debug!(id, "DetachBuffer: buffer not attached");
         return;
     };
+
+    for other in buffers.values_mut() {
+        if other.server_key == buf.server_key && other.uri == buf.uri {
+            other.sent = None;
+        }
+    }
 
     if let Some(server) = servers.get_mut(&buf.server_key) {
         server.send_notification(
@@ -259,6 +323,7 @@ fn handle_notify_change(
     };
     buf.version += 1;
     let version = buf.version;
+    buf.sent = buf.sent.map(|_| next_send());
 
     if let Some(server) = servers.get_mut(&buf.server_key) {
         server.send_notification_borrowed(
@@ -301,6 +366,7 @@ fn handle_notify_change_incremental(
     };
     buf.version += 1;
     let version = buf.version;
+    buf.sent = buf.sent.map(|_| next_send());
 
     if let Some(server) = servers.get_mut(&buf.server_key) {
         server.send_notification(
@@ -312,8 +378,8 @@ fn handle_notify_change_incremental(
 
 #[cfg(test)]
 mod tests {
-    //! `handle_detach` reference-counting tests. These drive `Server`
-    //! instances backed by an in-memory `duplex` pair (no real child
+    //! `handle_detach` reference-counting and sent-document tests. These drive
+    //! `Server` instances backed by an in-memory `duplex` pair (no real child
     //! process — see `crate::server::spawn_from_io`), so they exercise the
     //! exact production code path (including the graceful `Server::shutdown`
     //! sequence `ShutdownAll` also uses) without spawning anything.
@@ -331,6 +397,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::config::ServerConfig;
     use crate::server;
 
     async fn read_json<R: tokio::io::AsyncRead + Unpin>(r: &mut BufReader<R>) -> serde_json::Value {
@@ -411,6 +478,7 @@ mod tests {
             uri: crate::uri::from_path(&root.join(leaf)).unwrap(),
             server_key: key,
             version: 1,
+            sent: Some(next_send()),
         }
     }
 
@@ -564,5 +632,99 @@ mod tests {
         })
         .await
         .expect("detach_does_not_affect_other_server timed out");
+    }
+
+    /// The version and the buffer of the document at `uri`, as a server of
+    /// `id` holds it.
+    fn held(
+        id: BufferId,
+        buffers: &HashMap<BufferId, AttachedBuffer>,
+        uri: &Url,
+    ) -> Option<(i32, BufferId)> {
+        sent_documents(id, buffers)
+            .get(uri)
+            .map(|document| (document.version, document.buffer_id))
+    }
+
+    /// A buffer attached again, after its server exited, a failed start or a
+    /// detach, is counted from its new `didOpen`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_attach_counts_the_versions_from_one_again() {
+        tokio::time::timeout(Duration::from_millis(500), async {
+            let root = workspace_root("versions-reattach");
+            let path = root.join("a.rs");
+            let key = ServerKey::for_file("rust", &path, &[]);
+            let (server, _driver_reader, _driver_write) = mock_server(key.clone()).await;
+            let mut servers = HashMap::from([(key, server)]);
+            let mut buffers = HashMap::new();
+            let config = LspConfig {
+                enabled: true,
+                servers: HashMap::from([(
+                    "rust".to_string(),
+                    ServerConfig {
+                        command: "unused".to_string(),
+                        args: Vec::new(),
+                        root_markers: Vec::new(),
+                        shutdown_idle_after_secs: 0,
+                        initialization_options: None,
+                    },
+                )]),
+            };
+            let (evt_tx, _evt_rx) = crossbeam_channel::unbounded();
+            let text = Arc::new(String::new());
+            let uri = crate::uri::from_path(&path).unwrap();
+
+            for _ in 0..2 {
+                handle_attach(
+                    1,
+                    path.clone(),
+                    "rust".to_string(),
+                    text.clone(),
+                    &config,
+                    &mut servers,
+                    &mut buffers,
+                    &evt_tx,
+                )
+                .await;
+                assert_eq!(held(1, &buffers, &uri), Some((1, 1)));
+                handle_notify_change(1, text.clone(), &mut servers, &mut buffers);
+                assert_eq!(held(1, &buffers, &uri), Some((2, 1)));
+                // As `handle_server_exited` forgets it.
+                buffers.remove(&1);
+            }
+        })
+        .await
+        .expect("an_attach_counts_the_versions_from_one_again timed out");
+    }
+
+    /// Two buffers on one file share its document, whose version is that of
+    /// the buffer sent last.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_file_in_two_buffers_has_the_version_sent_last() {
+        tokio::time::timeout(Duration::from_millis(500), async {
+            let root = workspace_root("versions-two-buffers");
+            let key = ServerKey {
+                language: "rust".to_string(),
+                root: root.clone(),
+            };
+            let (server, _driver_reader, _driver_write) = mock_server(key.clone()).await;
+            let mut servers = HashMap::from([(key.clone(), server)]);
+            let mut buffers = HashMap::new();
+            buffers.insert(1, attached_buffer(&root, "a.rs", key.clone()));
+            let uri = buffers[&1].uri.clone();
+            let text = Arc::new(String::new());
+            for _ in 0..4 {
+                handle_notify_change(1, text.clone(), &mut servers, &mut buffers);
+            }
+            buffers.insert(2, attached_buffer(&root, "a.rs", key));
+
+            assert_eq!(held(1, &buffers, &uri), Some((1, 2)));
+            handle_notify_change(1, text.clone(), &mut servers, &mut buffers);
+            assert_eq!(held(2, &buffers, &uri), Some((6, 1)));
+            handle_detach(2, &mut servers, &mut buffers).await;
+            assert_eq!(held(1, &buffers, &uri), None);
+        })
+        .await
+        .expect("a_file_in_two_buffers_has_the_version_sent_last timed out");
     }
 }

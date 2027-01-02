@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `ServerKey::for_file`, the key of the server a file attaches to.
+- `LspManager::take_sent_documents` and `SentDocument`, the documents a server
+  held when it was given a request that an edit may answer: each one's version
+  and the buffer whose text was sent last.
 
 ### Changed
 

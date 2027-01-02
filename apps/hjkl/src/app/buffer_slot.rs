@@ -189,6 +189,9 @@ pub struct BufferSlot {
     /// The document a language server was given for this buffer. Set on attach
     /// and cleared on detach only.
     pub(crate) lsp_doc: Option<super::lsp_glue::ServerDocument>,
+    /// The cache of [`BufferSlot::resolved_file`]: the absolute name and what
+    /// it resolved to.
+    resolved_name: std::cell::RefCell<Option<(PathBuf, PathBuf)>>,
     /// Buffer `dirty_gen` at the last [`App::settle`](super::App::settle).
     /// Settle asks each slot what changed since this generation, so it needs
     /// no flag from the handler that made the edit.
@@ -286,6 +289,7 @@ impl BufferSlot {
             lsp_diags: Vec::new(),
             last_lsp_dirty_gen: None,
             lsp_doc: None,
+            resolved_name: Default::default(),
             settled_gen,
             settled_fold_gen,
             git_signs: Vec::new(),
@@ -358,6 +362,23 @@ impl BufferSlot {
             endofline: self.eol.endofline,
         });
         self.differs_cache.set(None);
+        *self.resolved_name.get_mut() = None;
+    }
+
+    /// The buffer's file as [`canon_for_match`](super::canon_for_match) names
+    /// it, looked up again only when the name has changed or the file has
+    /// since been loaded or written.
+    pub(super) fn resolved_file(&self) -> Option<PathBuf> {
+        let name = self.filename.as_deref()?;
+        let name = std::path::absolute(name).unwrap_or_else(|_| name.to_path_buf());
+        if let Some((of, resolved)) = &*self.resolved_name.borrow()
+            && *of == name
+        {
+            return Some(resolved.clone());
+        }
+        let resolved = super::canon_for_match(&name);
+        *self.resolved_name.borrow_mut() = Some((name, resolved.clone()));
+        Some(resolved)
     }
 
     /// Count the buffer as modified whatever it holds, until it is next saved:

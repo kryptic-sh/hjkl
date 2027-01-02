@@ -141,7 +141,7 @@ impl Wire {
         let pending = LspPendingRequest::Format {
             buffer_id: self.app.active().buffer_id as hjkl_lsp::BufferId,
             range: None,
-            encoding: hjkl_lsp::PositionEncoding::Utf8,
+            basis: self.app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
         };
         self.app
             .handle_lsp_response(pending, Ok(serde_json::to_value(edits).unwrap()));
@@ -404,7 +404,7 @@ fn a_file_a_workspace_edit_opens_takes_the_edit_as_the_disk_holds_it() {
     };
 
     wire.app
-        .apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8)
+        .apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into())
         .unwrap();
 
     let slot = wire

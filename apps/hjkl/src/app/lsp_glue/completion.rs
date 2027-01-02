@@ -305,9 +305,7 @@ impl App {
                 auto,
             },
         );
-        if let Some(mgr) = self.lsp.as_ref() {
-            mgr.send_request(request_id, buffer_id, "textDocument/completion", params);
-        }
+        self.lsp_send_request(request_id, buffer_id, "textDocument/completion", params);
     }
 
     /// Scan left from CHAR column `col` on `row` over identifier characters

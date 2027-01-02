@@ -123,6 +123,7 @@ pub use indent_flash::IndentFlash;
 pub use load::build_slot;
 pub use lsp_glue::{
     DiagSeverity,
+    EditBasis,
     HoverTimer,
     LspDiag,
     LspPendingRequest,
@@ -506,13 +507,10 @@ pub struct App {
     /// Code actions from the most recent `textDocument/codeAction` response.
     /// The picker uses `ApplyCodeAction(i)` to index into this list.
     pub pending_code_actions: Vec<lsp_types::CodeActionOrCommand>,
-    /// The `positionEncoding` negotiated with the server that produced
-    /// `pending_code_actions`, snapshotted alongside it — by the time the
-    /// user picks an entry from the code-action picker, the response's
-    /// positions have long since been received, so `apply_code_action_or_command`
-    /// can't re-derive "which server answered this" from current state
-    /// (audit R2, UTF-16 fix).
-    pub pending_code_actions_encoding: hjkl_lsp::PositionEncoding,
+    /// The basis of the request that produced `pending_code_actions`,
+    /// snapshotted alongside them: by the time the picker selection fires, the
+    /// response handler that knew it has returned.
+    pub pending_code_actions_basis: EditBasis,
     /// Tracks the first key of the `<C-x><C-o>` omni-completion chord.
     /// Set to `true` after `Ctrl-x`; cleared after the next key.
     pub pending_ctrl_x: bool,

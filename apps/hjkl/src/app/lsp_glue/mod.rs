@@ -1,5 +1,6 @@
 //! LSP glue — bridges `App` state with `hjkl_lsp::LspManager`.
 
+mod checks;
 mod completion;
 mod document;
 mod edits;
@@ -16,8 +17,13 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use super::App;
+use super::{
+    App,
+    BufferSlot,
+    canon_for_match,
+};
 
+pub use checks::EditBasis;
 pub use completion::BufferWordsCache;
 pub(super) use document::ServerDocument;
 pub use hover::HoverTimer;
@@ -65,6 +71,51 @@ fn capability_pointer_for_method(method: &str) -> Option<&'static str> {
 }
 
 impl App {
+    /// The slot holding the file at `path`. One under that very name wins
+    /// over one that only leads to the same file, and of several that
+    /// `requester` names. Names are compared first, without a look at the file
+    /// system.
+    fn slot_for_path(
+        &self,
+        path: &std::path::Path,
+        requester: Option<hjkl_lsp::BufferId>,
+    ) -> Option<usize> {
+        let find = |matches: &dyn Fn(&BufferSlot) -> bool| {
+            requester
+                .and_then(|id| {
+                    self.slots.iter().position(|slot| {
+                        slot.buffer_id as hjkl_lsp::BufferId == id && matches(slot)
+                    })
+                })
+                .or_else(|| self.slots.iter().position(matches))
+        };
+        let name = absolutize(path);
+        find(&|slot: &BufferSlot| {
+            slot.filename
+                .as_deref()
+                .is_some_and(|other| absolutize(other) == name)
+        })
+        .or_else(|| {
+            let target = canon_for_match(&name);
+            find(&|slot: &BufferSlot| slot.resolved_file().as_ref() == Some(&target))
+        })
+    }
+
+    /// Send `method` to the server of `buffer_id`, after the text it needs to
+    /// answer: an ex line settles only after its last command.
+    fn lsp_send_request(
+        &mut self,
+        request_id: i64,
+        buffer_id: hjkl_lsp::BufferId,
+        method: &str,
+        params: serde_json::Value,
+    ) {
+        self.lsp_flush_changes();
+        if let Some(mgr) = self.lsp.as_ref() {
+            mgr.send_request(request_id, buffer_id, method, params);
+        }
+    }
+
     /// The initialized [`LspServerInfo`] for the server attached to
     /// `slot_idx`'s language, if any. Shared lookup used by both the
     /// incremental-sync capability gate and [`Self::position_encoding_for_slot`].
@@ -258,10 +309,7 @@ impl App {
         let request_id = self.lsp_alloc_request_id();
         let pending = make_pending(buffer_id, origin, encoding);
         self.lsp_pending.insert(request_id, pending);
-        // Reborrow after mutable ops are done.
-        if let Some(mgr) = self.lsp.as_ref() {
-            mgr.send_request(request_id, buffer_id, method, params);
-        }
+        self.lsp_send_request(request_id, buffer_id, method, params);
     }
 
     /// `true` when an LSP server is attached for the buffer in `slot_idx`

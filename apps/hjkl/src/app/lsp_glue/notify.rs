@@ -137,6 +137,7 @@ impl App {
         };
         let dg = slot.buffer().dirty_gen();
         let sent = slot.lsp_doc.as_ref().map(|doc| doc.end);
+        let ahead = slot.lsp_doc.as_ref().is_some_and(|doc| doc.ahead);
         let len_bytes = slot.buffer().rope().len_bytes();
         let now = self.lsp_text_end(slot_idx);
 
@@ -147,11 +148,25 @@ impl App {
             return;
         }
 
+        // The server holds whichever of two buffers on a document sent last, so
+        // changes to this one may not apply to what it holds.
+        let shared = slot.lsp_doc.as_ref().is_some_and(|doc| {
+            self.slots.iter().enumerate().any(|(idx, other)| {
+                idx != slot_idx
+                    && other
+                        .lsp_doc
+                        .as_ref()
+                        .is_some_and(|other| other.key == doc.key && other.path == doc.path)
+            })
+        });
+
         // `edits_ascending_disjoint` also gates incremental sync: a batch
         // recorded in end-descending order (e.g. `apply_workspace_edit`) can't
         // be safely sliced from the final rope — see `build_text_changes`'s
         // doc comment (audit R2, fix 2).
-        let use_incremental = !edits.is_empty()
+        let use_incremental = !ahead
+            && !shared
+            && !edits.is_empty()
             && self.lsp_supports_incremental_utf8_for_slot(slot_idx)
             && edits_ascending_disjoint(edits)
             && sent.is_none_or(|sent| edits_keep_final_newline(sent, now, edits, len_bytes));
@@ -160,6 +175,7 @@ impl App {
         slot.last_lsp_dirty_gen = Some(dg);
         if let Some(doc) = slot.lsp_doc.as_mut() {
             doc.end = now;
+            doc.ahead = false;
         }
 
         let Some(mgr) = self.lsp.as_ref() else {
@@ -200,6 +216,33 @@ impl App {
         }
     }
 
+    /// The settle has drained slot `idx`'s queued changes, so none that the
+    /// server already has can be sent on top of it.
+    pub(in crate::app) fn lsp_changes_drained(&mut self, idx: usize) {
+        if let Some(doc) = self.slots[idx].lsp_doc.as_mut() {
+            doc.ahead = false;
+        }
+    }
+
+    /// Send the servers the changes made since the last settle, and do
+    /// nothing else: settling would also scroll the view to the cursor. The
+    /// changes stay queued for the settle, so the whole text is sent.
+    pub(super) fn lsp_flush_changes(&mut self) {
+        for idx in 0..self.slots.len() {
+            let slot = &self.slots[idx];
+            let dg = slot.buffer().dirty_gen();
+            let unsent = dg != slot.settled_gen && slot.last_lsp_dirty_gen != Some(dg);
+            if unsent || self.lsp_final_newline_is_stale(idx) {
+                self.lsp_notify_change_for_slot(idx, &[]);
+                let slot = &mut self.slots[idx];
+                let queued = dg != slot.settled_gen;
+                if let Some(doc) = slot.lsp_doc.as_mut() {
+                    doc.ahead = queued;
+                }
+            }
+        }
+    }
+
     /// Notify the LSP server that the buffer in `slot_idx` was saved. Flushes
     /// the current (post-format-on-save) text with a full `didChange` first so
     /// the server flychecks exactly what was written, then sends `didSave` —
@@ -226,6 +269,7 @@ impl App {
         slot.last_lsp_dirty_gen = Some(dg);
         if let Some(doc) = slot.lsp_doc.as_mut() {
             doc.end = end;
+            doc.ahead = dg != slot.settled_gen;
         }
     }
 
@@ -293,9 +337,14 @@ impl App {
         mgr.attach_buffer(buffer_id, &path, &language_id, text);
         // The runtime ignores a second attach, so the server and what it holds
         // then stay as recorded.
-        self.slots[slot_idx]
-            .lsp_doc
-            .get_or_insert(ServerDocument { key, end });
+        let slot = &mut self.slots[slot_idx];
+        let ahead = slot.buffer().dirty_gen() != slot.settled_gen;
+        slot.lsp_doc.get_or_insert(ServerDocument {
+            key,
+            path,
+            end,
+            ahead,
+        });
     }
 
     /// Close the LSP document for `slot_idx`.

@@ -51,7 +51,7 @@ fn through_workspace_edit(entries: &[&[Edit]]) -> String {
         document_changes: Some(lsp_types::DocumentChanges::Edits(documents)),
         ..Default::default()
     };
-    app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8)
+    app.apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into())
         .expect("apply failed");
     first_line(&app)
 }
@@ -63,7 +63,7 @@ fn through_format(edits: &[Edit]) -> String {
     let pending = LspPendingRequest::Format {
         buffer_id: app.active().buffer_id as hjkl_lsp::BufferId,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(serde_json::to_value(&edits).unwrap()));
     first_line(&app)
@@ -153,7 +153,7 @@ fn app_after_format(content: &str, edits: &[Span]) -> App {
     let pending = LspPendingRequest::Format {
         buffer_id: app.active().buffer_id as hjkl_lsp::BufferId,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(serde_json::to_value(&edits).unwrap()));
     app
@@ -257,7 +257,7 @@ fn a_saved_file_counts_the_newline_its_save_added() {
     let pending = LspPendingRequest::Format {
         buffer_id: app.active().buffer_id as hjkl_lsp::BufferId,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
 
     app.handle_lsp_response(pending, Ok(serde_json::to_value(&edits).unwrap()));

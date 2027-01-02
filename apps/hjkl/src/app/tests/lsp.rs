@@ -1755,7 +1755,7 @@ fn apply_workspace_edit_single_file() {
     let uri = file_url(&path);
     let edit = make_workspace_edit(&uri, 0, 6, 0, 11, "rust");
     let count = app
-        .apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8)
+        .apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into())
         .expect("apply_workspace_edit failed");
     assert_eq!(count, 1);
 
@@ -1768,7 +1768,7 @@ fn apply_workspace_edit_single_file() {
 }
 
 #[test]
-fn workspace_edit_early_error_still_settles_earlier_slots() {
+fn an_edit_naming_something_that_is_no_file_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial.txt");
     std::fs::write(&path, "old\n").unwrap();
@@ -1805,23 +1805,15 @@ fn workspace_edit_early_error_still_settles_earlier_slots() {
         change_annotations: None,
     };
 
-    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+    let result = app.apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into());
 
     assert!(result.is_err(), "the non-file URI must fail the edit");
     assert_eq!(
         rope_to_lines_vec(&app.active_editor().buffer().rope()),
-        vec!["new".to_string()],
-        "the first file's edit must still be applied"
+        vec!["old".to_string()],
+        "a refused edit must change no file"
     );
-    let dg = app.active_editor().buffer().dirty_gen();
-    assert_eq!(
-        app.slots[0].settled_gen, dg,
-        "a workspace edit that errors later must still settle slots it edited"
-    );
-    assert!(
-        !app.slots[0].take_content_reset(),
-        "the first slot's content reset must be drained on the error path"
-    );
+    assert_eq!(app.active_editor().undo_stack_len(), 0);
 }
 
 #[test]
@@ -1875,7 +1867,7 @@ fn apply_workspace_edit_sorts_edits_descending() {
         document_changes: None,
         change_annotations: None,
     };
-    app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8)
+    app.apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into())
         .expect("apply failed");
     let lines = rope_to_lines_vec(&app.active_editor().buffer().rope());
     assert_eq!(lines[0], "hi earth foo", "both edits must apply correctly");
@@ -1937,7 +1929,7 @@ fn apply_workspace_edit_multi_file() {
         change_annotations: None,
     };
     let count = app
-        .apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8)
+        .apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into())
         .expect("multi-file apply failed");
     assert_eq!(count, 2, "should affect 2 files");
     let _ = std::fs::remove_file(&path_a);
@@ -2007,7 +1999,7 @@ fn apply_workspace_edit_multi_file_notifies_both_buffers() {
         change_annotations: None,
     };
     let count = app
-        .apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8)
+        .apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into())
         .expect("multi-file apply failed");
     assert_eq!(count, 2, "should affect 2 files");
 
@@ -2093,7 +2085,7 @@ fn apply_workspace_edit_merges_duplicate_document_changes_entries() {
     };
 
     let count = app
-        .apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8)
+        .apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into())
         .expect("apply failed");
     let lines = rope_to_lines_vec(&app.active_editor().buffer().rope());
     assert_eq!(
@@ -2115,7 +2107,7 @@ fn rename_response_null_sets_status() {
         anchor_row: 0,
         anchor_col: 0,
         new_name: "newName".to_string(),
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(serde_json::Value::Null));
     let msg = app.bus.last_body_or_empty().to_string();
@@ -2140,7 +2132,7 @@ fn rename_response_applies_workspace_edit() {
         anchor_row: 0,
         anchor_col: 0,
         new_name: "new_name".to_string(),
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(val));
     let msg = app.bus.last_body_or_empty().to_string();
@@ -2213,7 +2205,7 @@ fn workspace_edit_utf16_wire_columns_convert_to_correct_chars() {
     let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
     let uri = file_url(&path);
     let edit = make_workspace_edit(&uri, 0, 2, 0, 7, "HELLO");
-    match app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf16) {
+    match app.apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf16.into()) {
         Ok(count) => assert_eq!(count, 1),
         Err(e) => panic!("apply_workspace_edit failed: {e}"),
     }
@@ -2233,7 +2225,7 @@ fn format_response_empty_sets_status() {
     let pending = LspPendingRequest::Format {
         buffer_id: 0,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     // Empty array = no changes.
     app.handle_lsp_response(pending, Ok(serde_json::json!([])));
@@ -2270,7 +2262,7 @@ fn format_response_applies_text_edits() {
     let pending = LspPendingRequest::Format {
         buffer_id: buf_id,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(val));
     let msg = app.bus.last_body_or_empty().to_string();
@@ -2308,7 +2300,7 @@ fn format_response_notifies_lsp_and_is_one_undo_step() {
     let pending = LspPendingRequest::Format {
         buffer_id: buf_id,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(val));
 
@@ -2373,7 +2365,7 @@ fn format_response_is_refused_on_a_nomodifiable_buffer() {
     let pending = LspPendingRequest::Format {
         buffer_id: buf_id,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(val));
 
@@ -2420,7 +2412,7 @@ fn format_response_is_refused_in_the_blame_view() {
     let pending = LspPendingRequest::Format {
         buffer_id: buf_id,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(val));
 
@@ -2453,7 +2445,7 @@ fn workspace_edit_is_refused_on_a_nomodifiable_buffer() {
 
     let uri = file_url(&path);
     let edit = make_workspace_edit(&uri, 0, 6, 0, 11, "rust");
-    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+    let result = app.apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into());
 
     assert_eq!(
         result,
@@ -2483,7 +2475,7 @@ fn workspace_edit_is_refused_in_the_blame_view() {
 
     let uri = file_url(&path);
     let edit = make_workspace_edit(&uri, 0, 6, 0, 11, "rust");
-    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+    let result = app.apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into());
 
     assert_eq!(
         result,
@@ -2529,7 +2521,7 @@ fn workspace_edit_is_refused_when_another_split_is_in_blame() {
 
     let uri = file_url(&path);
     let edit = make_workspace_edit(&uri, 0, 6, 0, 11, "rust");
-    let result = app.apply_workspace_edit(edit, hjkl_lsp::PositionEncoding::Utf8);
+    let result = app.apply_workspace_edit(edit, &hjkl_lsp::PositionEncoding::Utf8.into());
 
     assert_eq!(
         result,
@@ -2550,7 +2542,7 @@ fn code_action_response_empty_sets_status() {
         buffer_id: 0,
         anchor_row: 0,
         anchor_col: 0,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(serde_json::json!([])));
     let msg = app.bus.last_body_or_empty().to_string();
@@ -2567,7 +2559,7 @@ fn code_action_response_multi_opens_picker() {
         buffer_id: 0,
         anchor_row: 0,
         anchor_col: 0,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     let actions = serde_json::json!([
         {
@@ -2611,7 +2603,7 @@ fn code_action_response_single_applies_action() {
         buffer_id: 0,
         anchor_row: 0,
         anchor_col: 0,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(val));
     // Single action: applied directly, no picker.

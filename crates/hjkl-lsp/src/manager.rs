@@ -1,7 +1,12 @@
 //! `LspManager` — the sync-side handle to the async LSP runtime thread.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    Mutex,
+    PoisonError,
+};
 
 use crossbeam_channel::Receiver;
 use tokio::sync::mpsc::UnboundedSender;
@@ -14,6 +19,10 @@ use crate::event::{
     TextChange,
 };
 use crate::runtime;
+use crate::sent::{
+    RequestDocuments,
+    SentDocument,
+};
 
 /// Owned handle to the background LSP thread and its channels.
 ///
@@ -23,6 +32,7 @@ pub struct LspManager {
     cmd_tx: UnboundedSender<LspCommand>,
     evt_rx: Receiver<LspEvent>,
     thread: Option<std::thread::JoinHandle<()>>,
+    request_documents: Arc<Mutex<RequestDocuments>>,
 }
 
 impl LspManager {
@@ -32,6 +42,9 @@ impl LspManager {
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<LspCommand>();
         let (evt_tx, evt_rx) = crossbeam_channel::unbounded::<LspEvent>();
 
+        let request_documents = Arc::new(Mutex::new(RequestDocuments::default()));
+        let recorded = Arc::clone(&request_documents);
+
         let thread = std::thread::Builder::new()
             .name("hjkl-lsp".to_string())
             .spawn(move || {
@@ -39,7 +52,7 @@ impl LspManager {
                     .enable_all()
                     .build()
                     .expect("failed to build LSP tokio runtime");
-                rt.block_on(runtime::dispatch(cmd_rx, evt_tx, config));
+                rt.block_on(runtime::dispatch(cmd_rx, evt_tx, config, recorded));
             })
             .expect("failed to spawn hjkl-lsp thread");
 
@@ -47,6 +60,7 @@ impl LspManager {
             cmd_tx,
             evt_rx,
             thread: Some(thread),
+            request_documents,
         }
     }
 
@@ -170,6 +184,25 @@ impl LspManager {
                 params,
             },
         );
+    }
+
+    /// Each document the answering server held when it was given request
+    /// `request_id`, as it had last been sent: what an edit in the answer can
+    /// have been made for. A document missing here was not open on that
+    /// server, and an empty map says the server held none.
+    ///
+    /// Kept for `textDocument/rename`, `codeAction`, `formatting` and
+    /// `rangeFormatting`, for the latest requests only. It is there by the
+    /// time the [`LspEvent::Response`] is.
+    ///
+    /// `None` when nothing is kept for `request_id`: its method is not one of
+    /// those, it was taken already, later requests have pushed it out, or it
+    /// has not reached the runtime.
+    pub fn take_sent_documents(&self, request_id: i64) -> Option<HashMap<url::Url, SentDocument>> {
+        self.request_documents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(request_id)
     }
 
     /// Non-blocking poll: returns the next pending event, or `None` if empty.

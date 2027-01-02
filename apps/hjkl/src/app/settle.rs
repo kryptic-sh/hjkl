@@ -128,6 +128,7 @@ impl App {
                 let changes: &[_] = if content_reset { &[] } else { &edits };
                 self.lsp_notify_change_for_slot(idx, changes);
             }
+            self.lsp_changes_drained(idx);
             self.shift_sibling_folds(idx, excluded, &edits);
             self.rebase_sibling_cursors(idx, excluded, &edits);
             // After the rebase, which works from each window's position before

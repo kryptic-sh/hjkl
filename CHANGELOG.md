@@ -11,6 +11,8 @@ patch bumps.
 ### Added
 
 - `hjkl-lsp`: `ServerKey::for_file`, the key of the server a file attaches to.
+- `hjkl-lsp`: `LspManager::take_sent_documents` and `SentDocument`, the
+  documents a server held when it was given a request that an edit may answer.
 - `hjkl-app`: `git::stash_apply` and `git::stash_drop`.
 - `hjkl-ex`: `expand_command_args`, expansion of a command's argument.
 - `hjkl-ex`: `fits_command_line`, whether a name can be put on an ex line.
@@ -35,6 +37,20 @@ patch bumps.
 - A language server no longer misses changes when a substitution or an undo
   shares an ex line with another change, or when `:earlier` and `:later` go more
   than one step.
+- A language server's edit is applied whole or not at all: it is refused when
+  text changed since the request, ranges overlap, or it needs confirmation or
+  creates, renames or deletes files.
+- A server's edits, jumps and diagnostics find an open buffer whatever path the
+  server names its file by.
+- The warning about edits outside the workspace follows symlinks.
+- A file that a server's edit leaves unchanged is neither opened nor counted.
+- A request to a language server follows the text it is asked about, also in the
+  middle of an ex line.
+- Closing the code action picker drops the actions it listed.
+- A language server is sent the whole text of a file open in two buffers, so
+  that a change to one is not applied to the other's text.
+- A change made after `:w` on the same ex line no longer leaves the language
+  server with the earlier changes twice.
 - `:r` reads the file when `%`, `#`, `<cWORD>` or completion gives a name that
   starts with `!`, and a glued `%` keeps the command as typed.
 - On the `:` line, completion is for the command the caret is in, and Tab

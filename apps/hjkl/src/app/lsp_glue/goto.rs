@@ -120,18 +120,14 @@ impl App {
     /// treat that as "cannot convert" and fall back to the raw wire column
     /// rather than panic — a defensible degrade since a target file that
     /// vanished between the response and this call is already an edge case.
-    fn line_text_for_path(&self, path: &std::path::Path, row: usize) -> Option<String> {
-        if let Some(slot) = self.slots.iter().find(|s| {
-            s.filename.as_ref().is_some_and(|p| {
-                let abs = if p.is_absolute() {
-                    p.clone()
-                } else {
-                    std::env::current_dir().unwrap_or_default().join(p)
-                };
-                abs == path
-            })
-        }) {
-            let rope = slot.buffer().rope();
+    fn line_text_for_path(
+        &self,
+        path: &std::path::Path,
+        row: usize,
+        requester: Option<hjkl_lsp::BufferId>,
+    ) -> Option<String> {
+        if let Some(idx) = self.slot_for_path(path, requester) {
+            let rope = self.slots[idx].buffer().rope();
             return if row < rope.len_lines() {
                 Some(hjkl_buffer::rope_line_str(&rope, row))
             } else {
@@ -153,10 +149,11 @@ impl App {
         path: &std::path::Path,
         loc: &lsp_types::Location,
         encoding: hjkl_lsp::PositionEncoding,
+        requester: Option<hjkl_lsp::BufferId>,
     ) -> (usize, usize) {
         let row = loc.range.start.line as usize;
         let wire_col = loc.range.start.character;
-        let col = match self.line_text_for_path(path, row) {
+        let col = match self.line_text_for_path(path, row, requester) {
             Some(line) => wire_to_col(&line, wire_col, encoding),
             None => wire_col as usize,
         };
@@ -168,6 +165,7 @@ impl App {
         &mut self,
         loc: &lsp_types::Location,
         encoding: hjkl_lsp::PositionEncoding,
+        requester: hjkl_lsp::BufferId,
     ) {
         let target_path: Option<PathBuf> = {
             let url: url::Url = match url::Url::parse(loc.uri.as_str()) {
@@ -177,7 +175,7 @@ impl App {
             hjkl_lsp::uri::to_path(&url)
         };
         let (row, col) = match target_path.as_ref() {
-            Some(tp) => self.convert_location_start(tp, loc, encoding),
+            Some(tp) => self.convert_location_start(tp, loc, encoding, Some(requester)),
             None => (
                 loc.range.start.line as usize,
                 loc.range.start.character as usize,
@@ -185,20 +183,9 @@ impl App {
         };
 
         // Determine if target matches an already-open slot.
-        let slot_idx = if let Some(ref tp) = target_path {
-            self.slots.iter().position(|s| {
-                s.filename.as_ref().is_some_and(|p| {
-                    let abs_p = if p.is_absolute() {
-                        p.clone()
-                    } else {
-                        std::env::current_dir().unwrap_or_default().join(p)
-                    };
-                    &abs_p == tp
-                })
-            })
-        } else {
-            None
-        };
+        let slot_idx = target_path
+            .as_deref()
+            .and_then(|tp| self.slot_for_path(tp, Some(requester)));
 
         if let Some(idx) = slot_idx {
             // Already open — switch if needed, then move cursor.
@@ -233,7 +220,7 @@ impl App {
     /// Handle a goto-flavour response (definition/declaration/type/implementation).
     pub(crate) fn handle_goto_response(
         &mut self,
-        _buffer_id: hjkl_lsp::BufferId,
+        buffer_id: hjkl_lsp::BufferId,
         _origin: (usize, usize),
         result: Result<serde_json::Value, hjkl_lsp::RpcError>,
         kind_label: &str,
@@ -252,7 +239,7 @@ impl App {
             return;
         }
         if locs.len() == 1 {
-            self.jump_to_location(&locs[0], encoding);
+            self.jump_to_location(&locs[0], encoding, buffer_id);
         } else {
             self.open_lsp_locations_picker(&locs, kind_label, encoding);
         }
@@ -295,7 +282,7 @@ impl App {
             .filter_map(|loc| {
                 let url: url::Url = url::Url::parse(loc.uri.as_str()).ok()?;
                 let path = hjkl_lsp::uri::to_path(&url)?;
-                let (row, col) = self.convert_location_start(&path, loc, encoding);
+                let (row, col) = self.convert_location_start(&path, loc, encoding, None);
                 Some(hjkl_quickfix::QfEntry {
                     path,
                     row,
@@ -328,7 +315,7 @@ impl App {
             .filter_map(|loc| {
                 let url: url::Url = url::Url::parse(loc.uri.as_str()).ok()?;
                 let path = hjkl_lsp::uri::to_path(&url)?;
-                let (row, col) = self.convert_location_start(&path, loc, encoding);
+                let (row, col) = self.convert_location_start(&path, loc, encoding, None);
                 let display_path = cwd
                     .as_ref()
                     .and_then(|c| path.strip_prefix(c).ok())

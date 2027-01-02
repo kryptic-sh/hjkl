@@ -85,9 +85,7 @@ impl App {
             origin: (doc_row, doc_col),
         };
         self.lsp_pending.insert(request_id, pending);
-        if let Some(mgr) = self.lsp.as_ref() {
-            mgr.send_request(request_id, buffer_id, "textDocument/hover", params);
-        }
+        self.lsp_send_request(request_id, buffer_id, "textDocument/hover", params);
     }
 
     /// Handle a hover response (K-key) — show the compact cursor-anchored hover

@@ -108,6 +108,7 @@ deletes its file and its line.
 - [Injected folds and query edge cases](injected-folds-and-query-edges.md)
 - [File, watcher and install I/O: fragile spots](io-hardening.md)
 - [Buffers are not reattached after a server crash](lsp-crash-buffers.md)
+- [A file can have several buffers and stale documents](lsp-document-identity.md)
 - [`:set ft=` keeps a buffer on its old language server](lsp-filetype-change.md)
 - [Language servers can outlive the editor](lsp-server-orphans.md)
 - [A slow language server stalls all the others](lsp-slow-server-stalls.md)

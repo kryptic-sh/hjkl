@@ -7,6 +7,7 @@ pub mod event;
 mod manager;
 pub mod params;
 mod runtime;
+mod sent;
 mod server;
 pub mod uri;
 pub mod workspace;
@@ -24,6 +25,7 @@ pub use event::{
     TextChange,
 };
 pub use manager::LspManager;
+pub use sent::SentDocument;
 pub use server::Server;
 
 pub type BufferId = u64;

@@ -145,7 +145,7 @@ fn format_delete(app: &mut App, start: (u32, u32), end: (u32, u32)) {
     let pending = LspPendingRequest::Format {
         buffer_id: app.active().buffer_id as hjkl_lsp::BufferId,
         range: None,
-        encoding: hjkl_lsp::PositionEncoding::Utf8,
+        basis: app.lsp_edit_basis(hjkl_lsp::PositionEncoding::Utf8),
     };
     app.handle_lsp_response(pending, Ok(serde_json::to_value(&edits).unwrap()));
 }
