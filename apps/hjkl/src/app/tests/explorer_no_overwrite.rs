@@ -19,7 +19,7 @@ use ttyr::event::{
 
 use crate::app::App;
 use crate::app::event_loop::KeyOutcome;
-use crate::app::explorer_reconcile::{
+use crate::app::explorer::reconcile::{
     AppliedOp,
     FsOp,
     apply_applied,

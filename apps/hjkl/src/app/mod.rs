@@ -54,7 +54,6 @@ pub mod event_loop;
 mod ex_dispatch;
 pub mod explorer;
 mod explorer_fs;
-pub mod explorer_reconcile;
 mod focus;
 mod format;
 mod fs_watch;

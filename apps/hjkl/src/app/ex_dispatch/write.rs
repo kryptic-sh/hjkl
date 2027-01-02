@@ -6,7 +6,7 @@ use super::super::App;
 use super::super::DiskState;
 use super::super::disk_baseline::DiskBaseline;
 use super::super::disk_baseline::OnDisk;
-use super::super::explorer_reconcile::is_same_file;
+use super::super::explorer::reconcile::is_same_file;
 use crate::save::confine_save_path;
 use crate::save::save_file_durable;
 

@@ -13,7 +13,7 @@ use std::sync::atomic::{
 
 use hjkl_app::trash::TrashRoot;
 
-use super::explorer_reconcile::{
+use super::explorer::reconcile::{
     is_same_file,
     move_entry,
 };

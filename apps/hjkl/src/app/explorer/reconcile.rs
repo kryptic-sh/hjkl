@@ -27,7 +27,7 @@ use std::path::{
     PathBuf,
 };
 
-use super::explorer_fs::{
+use super::super::explorer_fs::{
     create_empty_file,
     create_new_dir,
     destination_exists,
@@ -390,7 +390,7 @@ pub enum AppliedOp {
 ///
 /// This replaces an occupied destination as `std::fs::rename` does. Every
 /// explorer step goes through [`move_no_replace`], which refuses one.
-pub(super) fn move_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(in crate::app) fn move_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
     // `WriteOptions::default()`: durable, and a copied file carries the
     // source's mode. Durability for the same reason `hjkl_app::trash` uses the
     // default — this is the inverse of `move_to_trash`, and an entry the user
@@ -405,7 +405,7 @@ pub(super) fn move_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// True when `a` and `b` resolve to the same existing file — e.g. a pure
 /// case-change rename on a case-insensitive filesystem, where the destination
 /// "exists" but IS the source. Both sides must exist for a `true`.
-pub(super) fn is_same_file(a: &Path, b: &Path) -> bool {
+pub(in crate::app) fn is_same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(ca), Ok(cb)) => ca == cb,
         _ => false,

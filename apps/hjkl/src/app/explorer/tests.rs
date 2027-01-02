@@ -442,7 +442,7 @@ fn explorer_dd_trashes_file_and_drops_it_from_list() {
 /// (forking the file).
 #[test]
 fn explorer_rename_retargets_open_buffer() {
-    use crate::app::explorer_reconcile::ID_SEP;
+    use crate::app::explorer::reconcile::ID_SEP;
     use crate::keymap_actions::AppAction;
     use hjkl_engine::BufferEdit;
     let tmp = tempfile::tempdir().unwrap();
@@ -498,7 +498,7 @@ fn explorer_rename_retargets_open_buffer() {
 /// nested under it (path-component prefix, not string prefix).
 #[test]
 fn explorer_dir_rename_rebases_nested_open_buffer() {
-    use crate::app::explorer_reconcile::ID_SEP;
+    use crate::app::explorer::reconcile::ID_SEP;
     use crate::keymap_actions::AppAction;
     use hjkl_engine::BufferEdit;
     let tmp = tempfile::tempdir().unwrap();
@@ -1183,7 +1183,7 @@ fn render_text_dirs_have_trailing_slash() {
     for line in &lines[1..] {
         let trimmed = line.trim_start();
         // Strip id tail (everything from first ID_SEP onward).
-        let name_part = if let Some(sep) = trimmed.find(crate::app::explorer_reconcile::ID_SEP) {
+        let name_part = if let Some(sep) = trimmed.find(crate::app::explorer::reconcile::ID_SEP) {
             &trimmed[..sep]
         } else {
             trimmed

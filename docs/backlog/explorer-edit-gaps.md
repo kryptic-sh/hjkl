@@ -3,7 +3,7 @@
 2027-01-02
 
 Found while fixing explorer edits that destroyed files. Read from the code and a
-model of it, none run in the editor (`explorer_reconcile.rs` `apply_ops`).
+model of it, none run in the editor (`explorer/reconcile.rs` `apply_ops`).
 
 - Deleting a row under a directory that the same edit renames or swaps trashes
   another file of that name, without a message. Undo brings it back.
