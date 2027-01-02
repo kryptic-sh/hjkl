@@ -80,13 +80,9 @@ impl App {
         // is not a chord-starter, replay digits to the engine.
         //
         // Chord-starters: any key that the app_keymap might
-        // consume as the first key of a chord. We check
-        // has_prefix heuristically by attempting a feed of the
-        // raw key and rewinding if it returns Unbound immediately
-        // without any buffered prefix — but that's complex.
-        // Instead we keep the same explicit list as before:
-        // digits are buffered and replayed if the next key doesn't
-        // match a chord prefix.
+        // consume as the first key of a chord. The trie is asked
+        // (below): digits are buffered and replayed if the next key
+        // doesn't match a chord prefix.
         //
         // Skip count-prefix buffering entirely when a pending_state
         // chord is active (e.g. SelectRegister after `"a`). In that
@@ -259,8 +255,8 @@ impl App {
         //   (1) pending_state reducer (all modes, pending_state.is_some())
         //   (2) Non-Normal trie dispatch (mode != Normal, pending_state.is_none())
         //   (3) Normal-mode keymap dispatch (mode == Normal, pending_state.is_none())
-        // count-prefix, engine-pending bypass, and replay logic are encapsulated
-        // inside route_chord_key for step (3).
+        // Engine-pending bypass and replay logic are inside route_chord_key for
+        // step (3); count prefixes are buffered earlier, in pre_route_key.
         //
         // Record Normal-mode keys into `chord_history` so Backspace can pop one
         // chord level. Push before routing, then reconcile: keep the key only

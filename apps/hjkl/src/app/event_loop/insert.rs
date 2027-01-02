@@ -187,8 +187,8 @@ impl App {
             // or the engine FSM step wrapper, so the engine end_step
             // recorder doesn't fire. Skipped during replay so played-back
             // inputs don't append to the active recording. Keys that
-            // fall through this block to dispatch_insert_key get their
-            // recording from dispatch_insert_key's own hook.
+            // fall through to dispatch_insert_key are recorded here too; it
+            // has no hook of its own.
             self.record_prompt_key(key.clone());
 
             // <C-x><C-o> manual omni-completion trigger.

@@ -96,17 +96,20 @@ impl App {
     ///   - picker overlay (`self.picker.is_some()`)
     ///   - info-popup dismissal
     ///   - Visual-mode `:` intercept (must precede pending_state reducer)
-    ///   - Insert-mode completion handling
-    ///   - tmux-navigator Ctrl-h/j/k/l (Phase 3 — issue #120)
     ///   - count-prefix buffering (digits `0`–`9` in Normal mode)
-    ///   - Shift-H / Shift-L buffer cycle (Phase 3 — issue #120)
     ///   - Esc chord-reset and which-key Backspace navigate-up
     ///
-    /// Migrated to keymap trie (issue #120 Phase 2 — now dispatch_action arms):
+    /// Insert-mode completion (`insert_completion_key`) runs AFTER this method,
+    /// when it returns `false`.
+    ///
+    /// Migrated to keymap trie (issue #120 Phases 2 and 3 — now dispatch_action
+    /// arms):
     ///   - `K` → `AppAction::LspHover`
     ///   - `:` → `AppAction::OpenCommandPrompt`
     ///   - `/` / `?` → `AppAction::OpenSearchPrompt`
     ///   - `<C-^>` / `<C-6>` → `AppAction::BufferAlt`
+    ///   - `<C-h>` / `<C-j>` / `<C-k>` / `<C-l>` → `AppAction::TmuxNavigate`
+    ///   - `H` / `L` → `AppAction::BufferCycleH` / `AppAction::BufferCycleL`
     pub(crate) fn route_chord_key(&mut self, key: ttyr::event::KeyEvent) -> bool {
         // Snapshot recording state BEFORE dispatch so we can detect the moment
         // a new recording starts (StartMacroRecord arm) — the register-name key
@@ -673,11 +676,11 @@ impl App {
             && let Some(km_ev) = crate::keymap_translate::from_ttyr(&key)
             && let Some(km_mode) = current_km_mode(self)
         {
-            // Visual-mode count prefix: the digit buffer is populated in
-            // event_loop's visual-mode arm. Pass it as the dispatch count so
-            // visual ops/motions that read `action_count` see it; handlers that
-            // read `pending_count` directly (VisualOp / Motion) drain it via
-            // `take_or`. Mirrors the Normal-mode dispatch in step (3) below.
+            // Visual-mode count prefix: the digit buffer is populated by
+            // `visual_count_key` in pre_route.rs. Pass it as the dispatch count
+            // so visual ops/motions that read `action_count` see it; handlers
+            // that read `pending_count` directly (VisualOp / Motion) drain it
+            // via `take_or`. Mirrors the Normal-mode dispatch in step (3) below.
             let count = self.pending_count.peek().max(1);
             let mut replay: Vec<hjkl_keymap::KeyEvent> = Vec::new();
             let consumed = self.dispatch_keymap_in_mode(km_ev, count, &mut replay, km_mode, origin);
@@ -734,9 +737,9 @@ impl App {
             }
         }
 
-        // (3) Normal-mode keymap dispatch — only the trie step; count-prefix
-        // buffering and engine-pending bypass run in pre_route.rs before this
-        // call and set up the correct state for dispatch_keymap to read.
+        // (3) Normal-mode keymap dispatch — only the trie step. Count-prefix
+        // buffering runs in pre_route.rs before this call. While the engine has
+        // a chord pending, the trie is skipped and the key goes to the engine.
         if self.pending_state.is_none()
             && self.active_editor().vim_mode() == hjkl_engine::VimMode::Normal
             && let Some(km_ev) = crate::keymap_translate::from_ttyr(&key)
