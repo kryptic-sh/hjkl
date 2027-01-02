@@ -58,6 +58,10 @@ impl App {
     }
 
     fn settle_inner(&mut self, defer_recompute: bool) {
+        // An edit made through another view (a language server's) can leave
+        // the focused window outside its buffer, and everything below, as
+        // well as the next frame, reads its cursor.
+        self.clamp_window_to_buffer(self.focused_window());
         // Keymap-dispatched motions go through `apply_motion_kind` which does
         // not call `ensure_cursor_in_scrolloff` (the engine FSM `step()` path
         // does it explicitly); without this the cursor advances off-screen and
@@ -118,6 +122,11 @@ impl App {
             }
             self.shift_sibling_folds(idx, excluded, &edits);
             self.rebase_sibling_cursors(idx, excluded, &edits);
+            // After the rebase, which works from each window's position before
+            // the edit. A content reset queues no edits to rebase by.
+            for wid in self.windows_for_slot(idx) {
+                self.clamp_window_to_buffer(wid);
+            }
             if !self.slots[idx].buffer().take_fold_ops().is_empty() {
                 any_had_fold_ops = true;
             }

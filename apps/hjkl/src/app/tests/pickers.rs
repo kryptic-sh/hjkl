@@ -860,3 +860,18 @@ fn menu_picker_copy_path_copies_the_focused_path() {
         "PickerCopyPath must leave the picker open"
     );
 }
+
+#[test]
+fn the_buffer_picker_takes_a_view_cursor_past_the_last_line() {
+    let mut app = App::new(None, false, None, None).unwrap();
+    seed_buffer(&mut app, &"x\n".repeat(400));
+    app.slots[0]
+        .buffer_mut()
+        .set_cursor(hjkl_buffer::Position::new(400, 0));
+    // Shrink through the window's view, which leaves the slot view's cursor.
+    seed_buffer(&mut app, "x");
+
+    app.open_buffer_picker();
+
+    assert!(app.picker.is_some());
+}

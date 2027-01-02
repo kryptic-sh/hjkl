@@ -36,8 +36,9 @@ const BUFFER_PREVIEW_WINDOW_RADIUS: usize = 250;
 /// the content, the cursor row *within that window* (0-based), and the
 /// original-buffer row of the first line in the window (`window_start`).
 fn snapshot_buffer_window(buf: &hjkl_buffer::View) -> (String, usize, usize) {
-    let cursor_row = buf.cursor().row;
     let total = buf.row_count();
+    // A view's cursor can lie past rows another view has since deleted.
+    let cursor_row = buf.cursor().row.min(total.saturating_sub(1));
     let start = cursor_row.saturating_sub(BUFFER_PREVIEW_WINDOW_RADIUS);
     let end = (cursor_row + BUFFER_PREVIEW_WINDOW_RADIUS).min(total);
     let mut content = String::with_capacity((end - start).saturating_mul(80));

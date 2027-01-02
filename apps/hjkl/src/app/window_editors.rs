@@ -6,13 +6,17 @@ use super::{
     window,
 };
 use crate::host::TuiHost;
-use hjkl_buffer::View;
+use hjkl_buffer::{
+    Position,
+    View,
+};
 use hjkl_engine::{
     Editor,
     Host,
     Options,
 };
 use hjkl_engine_tui::EditorRatatuiExt;
+use hjkl_vim::VimEditorExt;
 
 /// Rebase a document row against one `ContentEdit` (#151 Phase E). The edit
 /// replaced rows `[start, old_end]` with `[start, new_end]`:
@@ -173,6 +177,44 @@ impl App {
             vp.top_row = top_row;
             vp.top_col = top_col;
         }
+    }
+
+    /// Bring what window `win_id` keeps of its buffer back inside it: the
+    /// cursor, the Visual anchors and the top row. An edit made through
+    /// another view moves none of them. Positions already inside stay put.
+    pub(crate) fn clamp_window_to_buffer(&mut self, win_id: window::WindowId) {
+        let Some(ed) = self.window_editors.get_mut(&win_id) else {
+            return;
+        };
+        let clamp = |ed: &Editor<View, TuiHost>, (row, col): (usize, usize)| {
+            let inside = ed.buffer().clamp_position(Position::new(row, col));
+            (inside.row, inside.col)
+        };
+        let last_row = ed.buffer().row_count().saturating_sub(1);
+
+        let cursor = ed.buffer().cursor();
+        let (row, col) = clamp(ed, (cursor.row, cursor.col));
+        if (row, col) != (cursor.row, cursor.col) {
+            ed.set_cursor_quiet(row, col);
+        }
+
+        let anchor = ed.visual_anchor();
+        if ed.visual_line_anchor() > last_row {
+            ed.set_visual_line_anchor(last_row);
+        }
+        // Set after the line anchor, whose setter can overwrite it.
+        let anchor = clamp(ed, anchor);
+        if ed.visual_anchor() != anchor {
+            ed.set_visual_anchor(anchor);
+        }
+        let block = ed.block_anchor();
+        let inside = clamp(ed, block);
+        if inside != block {
+            ed.set_block_anchor(inside);
+        }
+
+        let viewport = ed.host_mut().viewport_mut();
+        viewport.top_row = viewport.top_row.min(last_row);
     }
 
     /// Rebase the cursor + scroll of every *sibling* window (one showing

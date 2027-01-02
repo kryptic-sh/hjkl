@@ -8,6 +8,10 @@ patch bumps.
 
 ## [Unreleased]
 
+### Fixed
+
+- The editor no longer crashes on a cursor or selection left outside its buffer.
+
 ## [0.50.1] - 2026-12-31
 
 ### Added
