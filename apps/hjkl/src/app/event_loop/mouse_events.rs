@@ -101,86 +101,9 @@ impl App {
 
             // ── Right-click: open context menu (Phase 2 + 7 + 8) ─
             MouseEventKind::Down(MouseButton::Right) => {
-                use crate::app::mouse;
-                use crate::menu::{
-                    ContextMenu,
-                    build_code_menu,
-                    build_split_border_menu,
-                    build_status_line_menu,
-                    build_tab_menu,
-                };
-
-                // Dismiss hover popup — same rationale as left-click.
-                self.hover_popup = None;
-                self.hover_timer = None;
-                let zone = mouse::hit_test_zone(self, me.column, me.row);
-                let items = match zone {
-                    mouse::Zone::Code { .. } => {
-                        self.move_cursor_for_right_click(me.column, me.row);
-                        let has_sel = matches!(
-                            self.active_editor().vim_mode(),
-                            VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
-                        );
-                        build_code_menu(has_sel, self.active_has_lsp())
-                    }
-                    // ── Phase 6/10: gutter / sign-column menu ──────
-                    // A diagnostic on the clicked line leads with Show
-                    // Diagnostic + Code Actions (#116); a git change on
-                    // the line adds Stage / Revert / Show Hunk (#115);
-                    // otherwise this falls through to the Code menu.
-                    mouse::Zone::Gutter { doc_row, .. } => {
-                        self.move_cursor_for_right_click(me.column, me.row);
-                        let has_sel = matches!(
-                            self.active_editor().vim_mode(),
-                            VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
-                        );
-                        let has_diag = self.diagnostic_on_row(doc_row);
-                        let git_kind = self.git_hunk_kind_at_row(doc_row);
-                        crate::menu::build_gutter_menu(
-                            has_diag,
-                            git_kind,
-                            self.active_has_lsp(),
-                            has_sel,
-                        )
-                    }
-                    mouse::Zone::TabBar { tab_idx } | mouse::Zone::TabBarClose { tab_idx } => {
-                        // Switch to the clicked tab first so that
-                        // Close-Tab / Close-Right / Close-Left operate on it.
-                        if tab_idx != self.active_tab {
-                            self.switch_tab(tab_idx);
-                        }
-                        build_tab_menu(self.tabs.len() > 1)
-                    }
-                    mouse::Zone::BufferLine { slot_idx }
-                    | mouse::Zone::BufferLineClose { slot_idx } => {
-                        // Switch to the clicked buffer first so the
-                        // tab menu's actions operate on it. View
-                        // line shares the tab menu for v1 — close /
-                        // close-others / close-{left,right} have
-                        // intuitive buffer-line semantics too.
-                        if slot_idx != self.focused_slot_idx() {
-                            self.switch_to(slot_idx);
-                        }
-                        build_tab_menu(self.tabs.len() > 1)
-                    }
-                    // ── Phase 7: status-line menu ─────────────────
-                    mouse::Zone::StatusLine => {
-                        let ft = self.active_filetype_label();
-                        let lsp_name = self.active_lsp_server_name();
-                        build_status_line_menu(&ft, lsp_name.as_deref())
-                    }
-                    // ── Phase 7: split-border menu ─────────────────
-                    mouse::Zone::SplitBorder { .. } => build_split_border_menu(),
-                    // `Zone::PickerRow` is handled by `handle_picker_mouse`,
-                    // which returns before this match is ever reached while
-                    // a picker is open (see the picker-exclusive check at
-                    // the top of `handle_mouse`); kept here only so the
-                    // match stays exhaustive.
-                    mouse::Zone::PickerRow { .. } | mouse::Zone::None => {
-                        return MouseOutcome::Continue;
-                    }
-                };
-                self.context_menu = Some(ContextMenu::new(items, (me.column, me.row)));
+                if let Some(outcome) = self.right_press(me) {
+                    return outcome;
+                }
             }
 
             // ── Mouse hover: update selected item ────────────────
@@ -804,5 +727,84 @@ impl App {
             }
         }
         self.border_drag = None;
+    }
+
+    /// Open the context menu for the zone under the pointer.
+    fn right_press(&mut self, me: ttyr::event::MouseEvent) -> Option<MouseOutcome> {
+        use crate::app::mouse;
+        use crate::menu::{
+            ContextMenu,
+            build_code_menu,
+            build_split_border_menu,
+            build_status_line_menu,
+            build_tab_menu,
+        };
+
+        // Dismiss hover popup — same rationale as left-click.
+        self.hover_popup = None;
+        self.hover_timer = None;
+        let zone = mouse::hit_test_zone(self, me.column, me.row);
+        let items = match zone {
+            mouse::Zone::Code { .. } => {
+                self.move_cursor_for_right_click(me.column, me.row);
+                let has_sel = matches!(
+                    self.active_editor().vim_mode(),
+                    VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
+                );
+                build_code_menu(has_sel, self.active_has_lsp())
+            }
+            // ── Phase 6/10: gutter / sign-column menu ──────
+            // A diagnostic on the clicked line leads with Show
+            // Diagnostic + Code Actions (#116); a git change on
+            // the line adds Stage / Revert / Show Hunk (#115);
+            // otherwise this falls through to the Code menu.
+            mouse::Zone::Gutter { doc_row, .. } => {
+                self.move_cursor_for_right_click(me.column, me.row);
+                let has_sel = matches!(
+                    self.active_editor().vim_mode(),
+                    VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
+                );
+                let has_diag = self.diagnostic_on_row(doc_row);
+                let git_kind = self.git_hunk_kind_at_row(doc_row);
+                crate::menu::build_gutter_menu(has_diag, git_kind, self.active_has_lsp(), has_sel)
+            }
+            mouse::Zone::TabBar { tab_idx } | mouse::Zone::TabBarClose { tab_idx } => {
+                // Switch to the clicked tab first so that
+                // Close-Tab / Close-Right / Close-Left operate on it.
+                if tab_idx != self.active_tab {
+                    self.switch_tab(tab_idx);
+                }
+                build_tab_menu(self.tabs.len() > 1)
+            }
+            mouse::Zone::BufferLine { slot_idx } | mouse::Zone::BufferLineClose { slot_idx } => {
+                // Switch to the clicked buffer first so the
+                // tab menu's actions operate on it. View
+                // line shares the tab menu for v1 — close /
+                // close-others / close-{left,right} have
+                // intuitive buffer-line semantics too.
+                if slot_idx != self.focused_slot_idx() {
+                    self.switch_to(slot_idx);
+                }
+                build_tab_menu(self.tabs.len() > 1)
+            }
+            // ── Phase 7: status-line menu ─────────────────
+            mouse::Zone::StatusLine => {
+                let ft = self.active_filetype_label();
+                let lsp_name = self.active_lsp_server_name();
+                build_status_line_menu(&ft, lsp_name.as_deref())
+            }
+            // ── Phase 7: split-border menu ─────────────────
+            mouse::Zone::SplitBorder { .. } => build_split_border_menu(),
+            // `Zone::PickerRow` is handled by `handle_picker_mouse`,
+            // which returns before this match is ever reached while
+            // a picker is open (see the picker-exclusive check at
+            // the top of `handle_mouse`); kept here only so the
+            // match stays exhaustive.
+            mouse::Zone::PickerRow { .. } | mouse::Zone::None => {
+                return Some(MouseOutcome::Continue);
+            }
+        };
+        self.context_menu = Some(ContextMenu::new(items, (me.column, me.row)));
+        None
     }
 }
