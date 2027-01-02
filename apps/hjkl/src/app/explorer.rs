@@ -1865,7 +1865,7 @@ impl super::App {
     }
 
     // NOTE: window targeting for opens lives on `App` now —
-    // `editor_target_window` / `focus_editor_window_for_open` (mod.rs)
+    // `editor_target_window` / `focus_editor_window_for_open` (focus.rs)
     // replaced the old `nearest_non_explorer_window`, adding last-focused
     // preference and cmdline-window exclusion.
 
