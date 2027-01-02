@@ -196,7 +196,7 @@ impl App {
     /// 1. Keystroke arms (insert + normal) MUST set `pending_recompute = true`
     ///    and never call `recompute_and_install()` inline.
     /// 2. `KeyOutcome::Continue` MUST NOT `continue` to the top of the loop —
-    ///    it must fall through to the drain block below so queued events
+    ///    it must fall through to `drain_ready_events` so queued events
     ///    fold into the same flush. Use the `consumed_inline` flag pattern.
     /// 3. `render::frame` MUST NOT call `recompute_and_install()` — the
     ///    flush in `flush_recompute_before_draw` already handled it.
@@ -271,54 +271,11 @@ impl App {
             // check make this a no-op on most ticks.
             self.maybe_reconcile_explorer();
 
-            // Drain any additional events currently ready (e.g. a burst
-            // of mouse-wheel scrolls) before running the deferred sync
-            // query. Each scroll handler set `pending_recompute = true`
-            // instead of firing `recompute_and_install` synchronously,
-            // so we collapse the whole burst into one sync query install.
-            let t_drain = std::time::Instant::now();
-            let mut drained = 0usize;
-            while reader.poll(Duration::from_millis(0)).unwrap_or(false) {
-                drained += 1;
-                if let Ok(extra) = reader.read() {
-                    match extra {
-                        // Drain-loop mirror of `dispatch_event`'s key arm —
-                        // routes through the same shared method so the two
-                        // paths cannot drift out of sync again.
-                        Event::Key(k) => {
-                            if let KeyOutcome::Break = self.handle_key_event(k) {
-                                self.exit_requested = true;
-                                break;
-                            }
-                        }
-                        Event::Mouse(me2) => {
-                            let _ = self.handle_mouse(me2);
-                        }
-                        // Drain-loop mirror of `dispatch_event`'s Resize arm —
-                        // shares `handle_resize` so both paths stay in sync.
-                        Event::Resize(w, h) => self.handle_resize(w, h),
-                        Event::FocusGained => {
-                            self.checktime_all();
-                        }
-                        Event::Paste(text) => {
-                            self.handle_paste(text);
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            self.drain_ready_events(reader);
 
             // Flush deferred recompute once after the drain loop ends.
             // Coalesces burst-scrolls (and rapid keystrokes within one
             // poll tick) into a single sync query + install.
-            if drained > 0 {
-                tracing::debug!(
-                    target: "hjkl::profile",
-                    drained,
-                    drain_us = t_drain.elapsed().as_micros(),
-                    "event drain"
-                );
-            }
             if self.pending_recompute {
                 self.pending_recompute = false;
                 self.recompute_and_install();
@@ -564,6 +521,56 @@ impl App {
             _ => {}
         }
         ControlFlow::Continue(())
+    }
+
+    /// Handle every event that is ready now, so that a burst shares one
+    /// recompute and draw.
+    fn drain_ready_events(&mut self, reader: &mut Reader) {
+        // Drain any additional events currently ready (e.g. a burst
+        // of mouse-wheel scrolls) before running the deferred sync
+        // query. Each scroll handler set `pending_recompute = true`
+        // instead of firing `recompute_and_install` synchronously,
+        // so we collapse the whole burst into one sync query install.
+        let t_drain = std::time::Instant::now();
+        let mut drained = 0usize;
+        while reader.poll(Duration::from_millis(0)).unwrap_or(false) {
+            drained += 1;
+            if let Ok(extra) = reader.read() {
+                match extra {
+                    // Drain-loop mirror of `dispatch_event`'s key arm —
+                    // routes through the same shared method so the two
+                    // paths cannot drift out of sync again.
+                    Event::Key(k) => {
+                        if let KeyOutcome::Break = self.handle_key_event(k) {
+                            self.exit_requested = true;
+                            break;
+                        }
+                    }
+                    Event::Mouse(me2) => {
+                        let _ = self.handle_mouse(me2);
+                    }
+                    // Drain-loop mirror of `dispatch_event`'s Resize arm —
+                    // shares `handle_resize` so both paths stay in sync.
+                    Event::Resize(w, h) => self.handle_resize(w, h),
+                    Event::FocusGained => {
+                        self.checktime_all();
+                    }
+                    Event::Paste(text) => {
+                        self.handle_paste(text);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        if drained > 0 {
+            tracing::debug!(
+                target: "hjkl::profile",
+                drained,
+                drain_us = t_drain.elapsed().as_micros(),
+                "event drain"
+            );
+        }
     }
 
     /// Tick the Phase 5 hover timer.
