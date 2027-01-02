@@ -53,55 +53,11 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
     let show_buffers = real_slot_count > 1;
     let total_width = area.width as usize;
 
-    // ── Right side: build a hjkl_tabs::TabBar from the layout tabs ──────────
-    //
-    // Each `hjkl_layout::Tab` (a window-split tree tab) maps to one
-    // `hjkl_tabs::Tab<usize>` where the id is the positional index.
-    // The title is `"{n}: {filename}"` matching the pre-migration format.
-    // Dirty = any leaf window in the layout has a dirty slot.
-    let mut tab_bar: TabBar<usize> = TabBar::new();
-    if show_tabs {
-        // `:set tabline_icons` (default on) — Nerd-Font filetype icon per tab.
-        let tabline_icons = app.active_editor().settings().tabline_icons;
-        for (i, layout_tab) in app.tabs.iter().enumerate() {
-            let slot_idx = app.windows[layout_tab.focused_window]
-                .as_ref()
-                .map_or(0, |w| w.slot);
-            let slot = &app.slots()[slot_idx];
-            let base_name = slot
-                .filename
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("[No Name]");
-            let title = format!("{}: {} {}", i + 1, base_name, crate::app::TAB_CLOSE_GLYPH);
-            tab_bar.open(i, title);
-            let tab_dirty = layout_tab.layout.leaves().iter().any(|&wid| {
-                app.windows[wid]
-                    .as_ref()
-                    .is_some_and(|w| app.is_dirty(w.slot))
-            });
-            if let Some(t) = tab_bar.tabs.last_mut() {
-                t.dirty = tab_dirty;
-                // Per-filetype icon as a separate colored span (#260). Generic
-                // glyph when the buffer is unnamed / extension unknown; devicon
-                // color via `file_color_for_path` (None → inherits tab fg).
-                // Gated on the `tabline_icons` toggle.
-                if tabline_icons {
-                    let glyph = match slot.filename.as_deref() {
-                        Some(p) => hjkl_icons::file_icon_for_path(p, app.icon_mode),
-                        None => hjkl_icons::file_icon(None, app.icon_mode),
-                    };
-                    t.icon = Some(glyph.to_string());
-                    t.icon_color = slot
-                        .filename
-                        .as_deref()
-                        .and_then(hjkl_icons::file_color_for_path);
-                }
-            }
-        }
-        tab_bar.focus(&app.active_tab);
-    }
+    let tab_bar = if show_tabs {
+        layout_tab_bar(app)
+    } else {
+        TabBar::new()
+    };
 
     // Build the tab line via hjkl-tabs-tui so active/dirty/overflow logic
     // is owned by that crate.
@@ -201,4 +157,55 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
 
     let paragraph = Paragraph::new(Line::from(all_spans));
     frame.render_widget(paragraph, area);
+}
+
+/// Right side: build a [`TabBar`] from the layout tabs.
+///
+/// Each `hjkl_layout::Tab` (a window-split tree tab) maps to one
+/// `hjkl_tabs::Tab<usize>` where the id is the positional index.
+/// The title is `"{n}: {filename}"` matching the pre-migration format.
+/// Dirty = any leaf window in the layout has a dirty slot.
+fn layout_tab_bar(app: &App) -> TabBar<usize> {
+    let mut tab_bar: TabBar<usize> = TabBar::new();
+    // `:set tabline_icons` (default on) — Nerd-Font filetype icon per tab.
+    let tabline_icons = app.active_editor().settings().tabline_icons;
+    for (i, layout_tab) in app.tabs.iter().enumerate() {
+        let slot_idx = app.windows[layout_tab.focused_window]
+            .as_ref()
+            .map_or(0, |w| w.slot);
+        let slot = &app.slots()[slot_idx];
+        let base_name = slot
+            .filename
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("[No Name]");
+        let title = format!("{}: {} {}", i + 1, base_name, crate::app::TAB_CLOSE_GLYPH);
+        tab_bar.open(i, title);
+        let tab_dirty = layout_tab.layout.leaves().iter().any(|&wid| {
+            app.windows[wid]
+                .as_ref()
+                .is_some_and(|w| app.is_dirty(w.slot))
+        });
+        if let Some(t) = tab_bar.tabs.last_mut() {
+            t.dirty = tab_dirty;
+            // Per-filetype icon as a separate colored span (#260). Generic
+            // glyph when the buffer is unnamed / extension unknown; devicon
+            // color via `file_color_for_path` (None → inherits tab fg).
+            // Gated on the `tabline_icons` toggle.
+            if tabline_icons {
+                let glyph = match slot.filename.as_deref() {
+                    Some(p) => hjkl_icons::file_icon_for_path(p, app.icon_mode),
+                    None => hjkl_icons::file_icon(None, app.icon_mode),
+                };
+                t.icon = Some(glyph.to_string());
+                t.icon_color = slot
+                    .filename
+                    .as_deref()
+                    .and_then(hjkl_icons::file_color_for_path);
+            }
+        }
+    }
+    tab_bar.focus(&app.active_tab);
+    tab_bar
 }
