@@ -36,6 +36,7 @@ use hjkl_app::git_worker::{
 };
 use std::collections::HashSet;
 
+mod anvil_jobs;
 mod banks;
 mod buffer_ops;
 pub mod chord_routing;
