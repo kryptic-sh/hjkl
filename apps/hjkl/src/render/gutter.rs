@@ -176,7 +176,7 @@ pub(super) fn pane_gutter_widths(
         .map_or_else(|| app.slots()[slot_idx].lnum_width(), |e| e.lnum_width());
     let num_gw_for_text = if own_lnum > 0 { max_lnum_width(app) } else { 0 };
     // Extra padding added to the number column beyond the buffer's own width —
-    // folded into the cursor's gutter offset in `render_window` so the caret
+    // folded into the cursor's gutter offset in `emit_cursor` so the caret
     // stays aligned.
     let lnum_pad = num_gw_for_text.saturating_sub(own_lnum);
     GutterWidths {

@@ -237,7 +237,7 @@ pub(super) fn pane_viewport(
     // before `viewport_ref` is taken fixes both at once.
     //
     // `target_top_row` (the real, un-animated top) is kept for the cursor
-    // block in `render_window`: `Editor::cursor_screen_pos` reads the ENGINE's
+    // block in `cursor_cell`: `Editor::cursor_screen_pos` reads the ENGINE's
     // own live viewport (a separate object from this function's local
     // `viewport_owned` snapshot, so it's untouched by the write below) and
     // has no "compute from an arbitrary top" variant — it always resolves

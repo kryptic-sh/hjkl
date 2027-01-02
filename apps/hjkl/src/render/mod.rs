@@ -5,6 +5,7 @@
 //! delegates to [`buffer_pane`] and [`status_line()`].
 
 mod annotations;
+mod cursor;
 mod explorer_overlay;
 mod gutter;
 mod overlays;
