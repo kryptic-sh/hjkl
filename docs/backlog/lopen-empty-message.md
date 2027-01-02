@@ -3,7 +3,7 @@
 2026-12-30
 
 Since `:lopen` routes to the `hjkl-ex` location-list handler, an empty location
-list reports the info `location list is empty` (`app/quickfix.rs`) where vim
+list reports the info `location list is empty` (`app/quickfix/mod.rs`) where vim
 raises `E776: No location list`. The message comes from the published `hjkl-ex`
 handler, so changing it touches that crate's behaviour too.
 
