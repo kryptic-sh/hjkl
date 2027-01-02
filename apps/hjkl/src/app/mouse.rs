@@ -74,6 +74,31 @@ pub struct BorderHit {
     pub dock: bool,
 }
 
+/// Minimum cell size for each side of a split when drag-resizing (Phase 9).
+/// VSplit: each pane must be at least this many columns wide.
+/// HSplit: each pane must be at least this many rows tall.
+pub const SPLIT_MIN_SIZE_COLS: u16 = 10;
+pub const SPLIT_MIN_SIZE_ROWS: u16 = 3;
+
+/// Active split-border drag state (Phase 9). Populated on `Down(Left)` when
+/// the click lands on a border; cleared on `Up(Left)`.
+#[derive(Debug, Clone, Copy)]
+pub struct BorderDrag {
+    /// Orientation of the split being resized.
+    pub orientation: SplitOrientation,
+    /// Origin of the split's rect (x for VSplit, y for HSplit).
+    pub split_origin: u16,
+    /// Total size of the split's rect (width for VSplit, height for HSplit).
+    pub split_total: u16,
+    /// Most recent mouse position (column for VSplit, row for HSplit).
+    pub last_pos: u16,
+    /// `true` when dragging a dock's border rather than an ordinary tree
+    /// split. Dock drags adjust `config.explorer.width` by the
+    /// per-frame delta and persist once on release; tree drags call
+    /// `resize_split_to` every frame (no persistence — ratios aren't config).
+    pub dock: bool,
+}
+
 /// Walk the layout tree and find the 1-cell divider under `(col, row)`.
 ///
 /// The divider geometry is not recomputed here: it comes from

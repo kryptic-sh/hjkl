@@ -100,6 +100,11 @@ pub use confirm_substitute::ConfirmingSubstitute;
 use diff_mode::DiffCacheEntry;
 pub use disk_change::PendingDiskChange;
 pub use lsp_glue::HoverTimer;
+pub use mouse::{
+    BorderDrag,
+    SPLIT_MIN_SIZE_COLS,
+    SPLIT_MIN_SIZE_ROWS,
+};
 pub use origin::Origin;
 pub use outcome::{
     BusMark,
@@ -816,31 +821,6 @@ pub struct IndentFlash {
     pub top: usize,
     pub bot: usize,
     pub started_at: Instant,
-}
-
-/// Minimum cell size for each side of a split when drag-resizing (Phase 9).
-/// VSplit: each pane must be at least this many columns wide.
-/// HSplit: each pane must be at least this many rows tall.
-pub const SPLIT_MIN_SIZE_COLS: u16 = 10;
-pub const SPLIT_MIN_SIZE_ROWS: u16 = 3;
-
-/// Active split-border drag state (Phase 9). Populated on `Down(Left)` when
-/// the click lands on a border; cleared on `Up(Left)`.
-#[derive(Debug, Clone, Copy)]
-pub struct BorderDrag {
-    /// Orientation of the split being resized.
-    pub orientation: mouse::SplitOrientation,
-    /// Origin of the split's rect (x for VSplit, y for HSplit).
-    pub split_origin: u16,
-    /// Total size of the split's rect (width for VSplit, height for HSplit).
-    pub split_total: u16,
-    /// Most recent mouse position (column for VSplit, row for HSplit).
-    pub last_pos: u16,
-    /// `true` when dragging a dock's border rather than an ordinary tree
-    /// split. Dock drags adjust `config.explorer.width` by the
-    /// per-frame delta and persist once on release; tree drags call
-    /// `resize_split_to` every frame (no persistence — ratios aren't config).
-    pub dock: bool,
 }
 
 pub use prompt::prompt_cursor_shape;
