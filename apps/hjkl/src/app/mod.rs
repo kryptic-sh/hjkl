@@ -70,6 +70,7 @@ mod lsp_info;
 pub mod mappings_dispatch;
 mod menu_actions;
 pub mod mouse;
+mod mouse_flags;
 mod origin;
 mod outcome;
 mod pending_actions;
@@ -109,6 +110,10 @@ pub use mouse::{
     SPLIT_MIN_SIZE_COLS,
     SPLIT_MIN_SIZE_ROWS,
 };
+pub use mouse_flags::{
+    MouseFlags,
+    mouse_enabled_for,
+};
 pub use origin::Origin;
 pub use outcome::{
     BusMark,
@@ -128,8 +133,6 @@ pub use types::{
     LspDiag,
     LspPendingRequest,
     LspServerInfo,
-    MouseFlags,
-    mouse_enabled_for,
 };
 
 /// Height reserved for the status line at the bottom of the screen.
