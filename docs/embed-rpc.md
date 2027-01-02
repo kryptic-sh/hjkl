@@ -73,8 +73,9 @@ rhs.
 
 Where the methods differ from nvim's:
 
-- `nvim_buf_set_lines` and `nvim_buf_set_text` rebuild the buffer and reset its
-  undo history.
+- `nvim_buf_set_lines`, `nvim_buf_set_text`, `nvim_set_current_line` and
+  `hjkl_set_buffer` rebuild the buffer and reset its undo history.
+- `col()` and `getpos()` count columns in characters, where nvim counts bytes.
 - `nvim_exec2` is not a vimscript interpreter: it runs each non-empty line of
   `src` as one ex command, and returns an empty `output`.
 - `nvim_get_mode` reports only `n`, `i`, `v`, `V` and `\x16`, and `blocking` is
