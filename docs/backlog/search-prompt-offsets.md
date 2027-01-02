@@ -2,7 +2,7 @@
 
 2026-12-31
 
-The app search prompt (`commit_search` in `apps/hjkl/src/app/prompt.rs`)
+The app search prompt (`commit_search` in `apps/hjkl/src/app/prompt/mod.rs`)
 compiles patterns through `hjkl_engine::search::resolve_case_mode` like the
 engine's `Editor::push_search_pattern`, but unlike the engine's search FSM
 (`crates/hjkl-vim/src/search_prompt.rs`) it does not split a trailing search

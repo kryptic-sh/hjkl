@@ -2,7 +2,7 @@
 
 2026-12-27
 
-The explorer (`explorer.rs`) and the command-line window (`prompt.rs`) build
+The explorer (`explorer.rs`) and the command-line window (`prompt/mod.rs`) build
 their buffer from `Settings::default()`, not from the user's config. `:set` with
 one of them focused saves that window's value (`persist_set_options`), so
 `:set fo+=j` there replaces a custom `formatoptions` in `config.toml`: with
