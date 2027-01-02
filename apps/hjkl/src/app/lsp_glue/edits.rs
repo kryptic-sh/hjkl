@@ -509,37 +509,7 @@ impl App {
             if edits.is_empty() {
                 continue;
             }
-            // A `nomodifiable` buffer or the blame view refuses the edit, as
-            // every other mutation does: E21, no undo entry, no change.
-            if let Some(reason) = self.slot_unmodifiable_reason(slot_idx) {
-                return Err(reason.to_string());
-            }
-            // A file opened just now was read from the disk by the server,
-            // before its `didOpen` reached it.
-            let final_newline = if opened {
-                self.slots[slot_idx].eol.newline_on_disk
-            } else {
-                self.lsp_server_has_final_newline(slot_idx)
-            };
-            // One undo step per touched slot for the whole batch.
-            self.push_undo_for_slot(slot_idx);
-
-            // This runs ONCE over every edit aimed at this file (merged
-            // above), which is what makes the ordering hold across entry
-            // boundaries too.
-            apply_text_edits(
-                self.slots[slot_idx].buffer_mut(),
-                edits,
-                encoding,
-                final_newline,
-            );
-            // The edits bump `dirty_gen` only. Record them as a
-            // content reset + dirty so settle resets the syntax tree, tells
-            // the LSP (full sync) and clears `[New File]` for every touched
-            // slot, focused or not.
-            let view = self.slots[slot_idx].buffer_mut();
-            view.set_pending_content_reset(true);
-            view.mark_content_dirty();
+            self.apply_to_slot(slot_idx, opened, edits, encoding)?;
         }
 
         if !out_of_root.is_empty() {
@@ -594,6 +564,53 @@ impl App {
                 Ok((idx, true))
             }
         }
+    }
+
+    /// Apply one document's `edits` to slot `slot_idx` as one undo step.
+    /// `opened` says the slot was opened for this edit.
+    ///
+    /// # Errors
+    ///
+    /// The slot may not be edited.
+    fn apply_to_slot(
+        &mut self,
+        slot_idx: usize,
+        opened: bool,
+        edits: Vec<lsp_types::TextEdit>,
+        encoding: hjkl_lsp::PositionEncoding,
+    ) -> Result<(), String> {
+        // A `nomodifiable` buffer or the blame view refuses the edit, as
+        // every other mutation does: E21, no undo entry, no change.
+        if let Some(reason) = self.slot_unmodifiable_reason(slot_idx) {
+            return Err(reason.to_string());
+        }
+        // A file opened just now was read from the disk by the server,
+        // before its `didOpen` reached it.
+        let final_newline = if opened {
+            self.slots[slot_idx].eol.newline_on_disk
+        } else {
+            self.lsp_server_has_final_newline(slot_idx)
+        };
+        // One undo step per touched slot for the whole batch.
+        self.push_undo_for_slot(slot_idx);
+
+        // This runs ONCE over every edit aimed at this file (merged by
+        // `merge_by_file`), which is what makes the ordering hold across
+        // entry boundaries too.
+        apply_text_edits(
+            self.slots[slot_idx].buffer_mut(),
+            edits,
+            encoding,
+            final_newline,
+        );
+        // The edits bump `dirty_gen` only. Record them as a
+        // content reset + dirty so settle resets the syntax tree, tells
+        // the LSP (full sync) and clears `[New File]` for every touched
+        // slot, focused or not.
+        let view = self.slots[slot_idx].buffer_mut();
+        view.set_pending_content_reset(true);
+        view.mark_content_dirty();
+        Ok(())
     }
 
     // ── Rename ────────────────────────────────────────────────────────────
