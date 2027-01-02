@@ -68,6 +68,7 @@ pub mod keymap_build;
 mod load;
 pub mod lsp_glue;
 mod lsp_info;
+mod macro_replay;
 pub mod mappings_dispatch;
 mod menu_actions;
 pub mod mouse;
@@ -560,8 +561,8 @@ pub struct App {
     /// Active `@{reg}` macro-replay work queue. `Some` only while the
     /// top-level `PlayMacro` commit arm is draining a replay; nested
     /// `@{reg}` inputs splice into this queue instead of recursing
-    /// (audit R2 — see `chord_routing::MacroReplayState`).
-    pub(crate) macro_replay: Option<chord_routing::MacroReplayState>,
+    /// (audit R2 — see `macro_replay::MacroReplayState`).
+    pub(crate) macro_replay: Option<macro_replay::MacroReplayState>,
     /// Mouse-capture state. Mirrors the terminal's
     /// EnableMouseCapture / DisableMouseCapture mode. Initialised from
     /// `config.editor.mouse`; runtime-togglable via `:set [no]mouse`.
