@@ -25,18 +25,16 @@
 - Comments in `apps/hjkl/src/app` that say something untrue (found 2027-01-02):
   `handle_disk_change_key` claims to return `true` only once the prompt is
   dismissed, but an unknown key returns `true` too; the doc links to
-  `checktime_all` and `AppTheme` look unresolvable (rustdoc not run); a comment
-  in `startup.rs` puts the readonly dual write in `check_recovery_on_open`, but
-  it is in `check_recovery_locked`; the doc of `indent_flash_bg` in `theme.rs`
-  says 150 ms, but `INDENT_FLASH_DURATION` is 75 ms; three doc links to
-  `HOVER_DELAY` do not resolve, since it is private to `event_loop/mod.rs`; the
-  doc of `build_slot` names `wait_for_initial_result`, which is gone, and says
-  `App::new` always passes a path; `slots_mut` names `active_slot_mut` and
-  `load_stdin_buffer` names `event_loop::handle_key`, which do not exist; a
-  comment in `syntax.rs` lists the files that use its re-exports, incompletely.
-  In the renderer: `buffer_pane`, named in the docs of `render/mod.rs`,
-  `theme.rs` and `app/buffer_slot.rs`, does not exist; the doc of
-  `buffer_background_style` sits on `frame_background_style`;
+  `checktime_all` and `AppTheme` look unresolvable (rustdoc not run); the doc of
+  `indent_flash_bg` in `theme.rs` says 150 ms, but `INDENT_FLASH_DURATION` is 75
+  ms; three doc links to `HOVER_DELAY` do not resolve, since it is private to
+  `event_loop/mod.rs`; the doc of `build_slot` names `wait_for_initial_result`,
+  which is gone, and says `App::new` always passes a path; `slots_mut` names
+  `active_slot_mut` and `load_stdin_buffer` names `event_loop::handle_key`,
+  which do not exist; a comment in `syntax.rs` lists the files that use its
+  re-exports, incompletely. In the renderer: `buffer_pane`, named in the docs of
+  `render/mod.rs`, `theme.rs` and `app/buffer_slot.rs`, does not exist; the doc
+  of `buffer_background_style` sits on `frame_background_style`;
   `diag_severity_style` has two opening sentences; comments in
   `app/mouse/coords.rs` and `folds.rs` of `hjkl-buffer` name a `render.rs` that
   is a directory in `hjkl-buffer-tui` now. `render/popups.rs` says

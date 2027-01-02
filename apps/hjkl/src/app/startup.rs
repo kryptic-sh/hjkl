@@ -131,8 +131,8 @@ fn load_first_slot(
     // App::new uses bundled config defaults; `build_app` in main.rs wires
     // the XDG-merged value via `with_config` after construction. For build_slot's
     // initial Options seed, the bundled defaults are correct because
-    // tests never customize config and `build_app` re-applies overrides
-    // via `apply_options` after `with_config`.
+    // `with_config`, which `build_app` calls, re-applies overrides via
+    // `apply_options`.
     let bootstrap_config = hjkl_app::config::Config::default();
     // No editor exists yet, so there is no live value to carry — the
     // config's own is the right seed for the first slot.
@@ -237,7 +237,7 @@ fn default_app_keymap(leader: char) -> Keymap<AppAction, hjkl_vim::Mode> {
     // Chord timeout MUST exceed the default which-key delay
     // (500 ms) or the same loop iteration that activates the
     // popup also auto-resolves the chord and clears it. The
-    // canonical default is sourced from EditorConfig::default()
+    // canonical default is sourced from Config::default()
     // so there is a single source of truth; with_config
     // overrides this before the event loop starts.
     km.set_timeout(std::time::Duration::from_millis(
@@ -581,7 +581,7 @@ impl App {
                     // going through vim::step's end-of-step scrolloff
                     // hook, so the editor's viewport stays at row 0.
                     // Reveal the cursor here so the focused window's
-                    // initial top_row (read below) picks up the scroll.
+                    // initial top_row picks up the scroll.
                     self.active_editor_mut().ensure_cursor_in_scrolloff();
                     // Persist direction so a subsequent `n` repeats
                     // forward; without this, vim.last_search_forward
@@ -689,7 +689,7 @@ impl App {
             self.config.options.apply_to_settings(slot.settings_mut());
             // Also push it into every window ALREADY showing this slot, for
             // immediate effect (mirrors the readonly-swap-lock dual-write in
-            // `recovery::check_recovery_on_open`).
+            // `recovery::check_recovery_locked`).
             for wid in self.windows_for_slot(idx) {
                 if let Some(ed) = self.window_editors.get_mut(&wid) {
                     ed.apply_options(&opts);

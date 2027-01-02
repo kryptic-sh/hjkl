@@ -1010,7 +1010,7 @@ fn app_new_chord_timeout_uses_editor_config_default() {
     assert_eq!(
         app.app_keymap.timeout_duration(),
         expected,
-        "App::new chord timeout must match EditorConfig::default().chord_timeout_ms"
+        "App::new chord timeout must match Config::default().editor.chord_timeout_ms"
     );
 }
 
