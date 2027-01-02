@@ -1,7 +1,7 @@
 //! `--clean` end-to-end tests: drive the real `hjkl` binary under a pty and
 //! prove that `--clean` starts from the bundled defaults, ignoring a user
 //! `config.toml` present at the session's XDG path AND declining to write
-//! runtime state back to it — the terminal twin of `main.rs`'s
+//! runtime state back to it — the terminal twin of `cli/tests.rs`'s
 //! `parse_argv_clean_flag` parse test.
 
 use super::harness::TerminalSession;
