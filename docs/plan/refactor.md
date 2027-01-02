@@ -3,7 +3,8 @@
 **Status: in progress (2027-01-02).** The owner asked for a plan that brings all
 the code in line with the organisation rules in `AGENTS.md`, and gave the
 go-ahead on 2026-12-26. Test files (T1–T6), engine and vim (E1a–E17, EC1–EC18)
-and libraries (L1–L15, LC1–LC14) done, editor in progress.
+and libraries (L1–L15, LC1–LC14) done, as are the moves and cuts of the editor;
+the renames come next.
 
 This file holds the rules, the survey, the names, the idiom changes, the checks
 and the decisions. The slices for each area are in their own files:
@@ -11,7 +12,8 @@ and the decisions. The slices for each area are in their own files:
 - test files: slices T1 to T6 — done 2026-12-29.
 - engine and vim: slices E1a–E17 and cuts EC1–EC18 — done 2026-12-29.
 - libraries: moves L1–L15 and cuts LC1–LC14 — done 2026-12-30.
-- [the editor](./refactor-app.md): slices A1 to A17, then cuts AC1 to AC22.
+- [the editor](./refactor-app.md): slices A1 to A17, then cuts AC1 to AC22 —
+  done 2027-01-02.
 
 The line counts in the survey were measured at `5299c8a1`, with inline
 `#[cfg(test)]` modules counted as tests.
@@ -140,11 +142,21 @@ Every other file was skimmed, and there is nothing to split in it.
 
 ## Long functions
 
-The cuts, with their steps, are in each area file. The longest are `step_normal`
-(748) and `BufferView::render` (542).
+The cuts are done. These are the functions of `apps/hjkl/src` and `crates/*/src`
+still longer than 150 lines, tests left out (2027-01-02).
 
 Left whole: `register_builtins` and `build_app_keymap` are declarative tables,
-and `named_color` is a lookup table.
+and `named_color` is a lookup table. `action_needs` and
+`apply_motion_cursor_ctx` are each one exhaustive match, and `startup::assemble`
+builds one struct.
+
+With a seam, and no cut planned:
+
+- `BufferView::paint_rows`: painting one row of the walk;
+- `draw_text`: gathering the inputs, then building the view;
+- `run_single`: the checks of the corpus's expectations, then the comparisons;
+- `do_get`: the INCR receive;
+- `paragraph_text_object`: `ap` and `ip`.
 
 ## Names
 

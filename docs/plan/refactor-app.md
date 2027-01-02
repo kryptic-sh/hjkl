@@ -1,7 +1,8 @@
 # Refactor: the editor
 
-**Status: in progress (2027-01-02).** Part of [the refactor](./refactor.md),
-which holds the rules, checks and silent breakage.
+**Status: every slice done (2027-01-02).** Part of
+[the refactor](./refactor.md), which holds the rules, checks and silent
+breakage.
 
 Covers `apps/hjkl`. It is a binary only, so no item here is public API. Paths
 under `app/` mean `apps/hjkl/src/app/`.
@@ -69,7 +70,7 @@ After the moves. Each row is one slice, one function per commit.
 | AC19  | `handle_ex_effect`                                                                                                                                  | 190         | done 2027-01-02, with AC8: quitting into `ex_dispatch/write`, starting `:s///c` into `confirm_substitute`; the short arms stay in one match                        |
 | AC20  | `build_slot`                                                                                                                                        | 209         | done 2027-01-02: one function per step, in `load.rs`: read, option layers, settings, language, cursor, undo tree; the initial swap state in `swap_owner.rs`        |
 | AC21  | `maybe_reconcile_explorer`                                                                                                                          | 192         | done 2027-01-02: one method per step in `explorer/edit`: pending change, diff, normalize, apply, report, reveal, cursor, new buffers; nothing asks before applying |
-| AC22  | `top_bar`, `draw`, `build_status_line`, `checktime_slot`, `hit_test_zone`                                                                           | 152 to 166  | cut where the file's move shows a step                                                                                                                             |
+| AC22  | `top_bar`, `draw`, `build_status_line`, `checktime_slot`, `hit_test_zone`                                                                           | 141 to 166  | done 2027-01-02, one function per step in place: tab bar and entries, frame rows and popups, status rows, change report and reload, bar and window zones           |
 
 `build_app_keymap` is a binding table and stays whole.
 
