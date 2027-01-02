@@ -13,7 +13,8 @@ under `app/` mean `apps/hjkl/src/app/`.
 | A1    | `app/ex_dispatch.rs`                 | directly under `app/`: `disk_change` (key handler, reload, checktime), `lsp_info`, `colorscheme` (the theme functions); swaps already live in `swap_owner.rs`                                                                                 | done 2027-01-02                                                                                      |
 | A1b   | `app/swap_owner.rs`                  | `recovery`: the recovery checks, prompt key handler, orphan recovery, `:recover` and installing recovered content, joined with `recovery_queue.rs`                                                                                            | done 2027-01-02                                                                                      |
 | A2    | `app/ex_dispatch.rs`                 | `ex_dispatch/`: `mod.rs` keeps `dispatch_ex`; `effects`, `set_host`, `put` (`do_put_register`), `splits`, `tabs`, `write` (with `quit_all`), `edit`, `needs`, `expand` (`build_expand_context`, `cursor_word_tokens`), `diagnostics`, `anvil` | done 2027-01-02                                                                                      |
-| A3    | `app/mod.rs`                         | `load`, `focus`, `window_editors`, `sync`, `format`, `menu_actions`, `indent_flash`, `scroll_anim`; each state type to its owner (below)                                                                                                      | `App` and its fields stay in `mod.rs`                                                                |
+| A3a   | `app/mod.rs`                         | the state types, each to its owner: `recovery`, `disk_change`, `diff_mode`, `confirm_substitute`, `render.rs`, `lsp_glue`, `mouse`, `prompt`, `indent_flash`, `scroll_anim`                                                                   | done 2027-01-02                                                                                      |
+| A3b   | `app/mod.rs`                         | `load`, `focus`, `window_editors`, `sync`, `format`, `menu_actions`, and the chord state methods to `chord_routing.rs`                                                                                                                        | `App` and its fields stay in `mod.rs`                                                                |
 | A4    | `render.rs`                          | `render/`: `status_line`, `window_view`, `gutter`, `top_bar`, `picker`, `popups`, `tests.rs`                                                                                                                                                  | not `window`: the file imports `app::window`. The glyph pass stays at the end of `frame`             |
 | A5    | `app/lsp_glue.rs`                    | `lsp_glue/`: `position`, `language`, `events`, `notify`, `goto`, `completion`, `hover`, `edits`                                                                                                                                               |                                                                                                      |
 | A6    | `nvim_api.rs`                        | `nvim_api/`: `wire`, `server`, `params`, `options`, `input`, `functions`                                                                                                                                                                      | after T1. `dispatch` stays in `mod.rs` until the AC1 slices                                          |
@@ -29,13 +30,10 @@ under `app/` mean `apps/hjkl/src/app/`.
 | A16   | `app/picker_glue.rs`                 | `picker_glue/`: `git.rs`                                                                                                                                                                                                                      |                                                                                                      |
 | A17   | `app/buffer_ops.rs`, `app/window.rs` | `nvim_access.rs`: the `nvim_*` accessors as one `impl App` block                                                                                                                                                                              | before AC1a. They use private fields of `App` (`slots`, `next_buffer_id`), so they stay under `app/` |
 
-**State types (A3).** No `states` module. `PendingRecovery` goes to `recovery`
-(A1b), `PendingDiskChange` to `disk_change`, `ConfirmingSubstitute` to
-`confirm_substitute.rs`, `DiffCacheEntry` to `diff_mode.rs`, `SearchCountCache`
-to `render.rs`, `HoverTimer` to `lsp_glue.rs` (A5 moves it to `hover`),
-`BorderDrag` and the `SPLIT_MIN_SIZE_*` constants to `mouse.rs`, `CmdLineKind`
-and `CmdLineWindow` to `prompt.rs` (A11 moves them to `cmdline_window`), and the
-chord state to `chord_routing.rs`. `mod.rs` re-exports them.
+**State types.** A3a left two moves to later slices: A5 moves `HoverTimer` to
+`lsp_glue/hover`, and A11 moves `CmdLineKind` and `CmdLineWindow` to
+`prompt/cmdline_window`. `app/mod.rs` keeps re-exporting what is reached through
+it.
 
 **`ex_host_cmds.rs` has no move slice.** Its commands moved onto the command
 table (`app/command_table/host.rs`) before this plan ran, so there is nothing
