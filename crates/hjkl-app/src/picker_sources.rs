@@ -5,7 +5,7 @@
 //! `StaticListSource` — generic (label, action) list (LSP goto picker, …).
 //!
 //! Sources here are bonsai-agnostic: previews ship `(View, status)` plus
-//! an optional `preview_path`. The host renderer (apps/hjkl/src/render.rs)
+//! an optional `preview_path`. The host renderer (apps/hjkl/src/render/picker.rs)
 //! reads the path and runs syntax highlighting through the editor's own
 //! grammar pipeline (`App::preview_spans_for`), so picker preview never
 //! triggers a tree-sitter clone+compile on the UI thread.

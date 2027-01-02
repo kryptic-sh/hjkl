@@ -322,7 +322,7 @@ fn leader_slash_grep_picker_populates_items() {
     let mut got_match = false;
     while std::time::Instant::now() < deadline {
         // Drive both refresh (schedules requery) and tick (fires the
-        // debounced rg spawn). In production, render.rs does this every frame.
+        // debounced rg spawn). In production, render/picker.rs does this every frame.
         if let Some(p) = app.picker.as_mut() {
             let _ = p.refresh();
             p.tick(std::time::Instant::now());

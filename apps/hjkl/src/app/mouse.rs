@@ -972,7 +972,7 @@ pub fn buffer_line_x_ranges(app: &App, bar_width: u16) -> Vec<(u16, u16)> {
 }
 
 /// Compute the picker overlay rect for the current viewport, mirroring the
-/// geometry in `render::picker_overlay` (80% width, 70% height, centered in
+/// geometry in `render::picker::picker_overlay` (80% width, 70% height, centered in
 /// buf_area).
 ///
 /// Returns `None` when no picker is open or the viewport has not been
@@ -1009,7 +1009,7 @@ pub fn picker_overlay_rect(app: &App) -> Option<Rect> {
 /// Hit-test a terminal cell against the picker's result list, returning the
 /// 0-based filtered-row index when the click lands on a list item.
 ///
-/// Mirrors `render::render_picker_input_and_list` geometry:
+/// Mirrors `render::picker::render_picker_input_and_list` geometry:
 /// - The overlay area = `picker_overlay_rect`.
 /// - When the source has a preview AND `area.width >= 80`, the left half is
 ///   the list side (split at 50%); otherwise the whole area is the list side.

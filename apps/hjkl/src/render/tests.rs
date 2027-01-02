@@ -10,6 +10,7 @@ use crate::app::{
     window,
 };
 use hjkl_vim::VimEditorExt;
+use ratatui::style::Modifier;
 
 /// An `App` with an unnamed, empty, non-splash buffer for the status-line
 /// tests.
