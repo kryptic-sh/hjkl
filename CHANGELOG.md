@@ -8,6 +8,10 @@ patch bumps.
 
 ## [Unreleased]
 
+### Added
+
+- `hjkl-lsp`: `ServerKey::for_file`, the key of the server a file attaches to.
+
 ### Changed (BREAKING)
 
 - `:w {file}` and `:saveas {file}` no longer replace another existing file: as
@@ -17,6 +21,11 @@ patch bumps.
 
 ### Fixed
 
+- Restarting the language server, or closing a buffer and opening another right
+  away, no longer leaves the new server without its documents: the old server's
+  exit removed the new one.
+- "Restart LSP" restarts the server when other buffers use it too, and reopens
+  them all. It only reopened the current buffer.
 - Language servers are sent the final newline that saving adds, so formatting no
   longer leaves a blank line at the end of the file.
 - The editor no longer crashes on a cursor or selection left outside its buffer.

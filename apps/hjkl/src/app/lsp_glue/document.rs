@@ -15,6 +15,17 @@ pub struct ServerTextEnd {
     pub cr: bool,
 }
 
+/// What the app records of a buffer's document from attach to detach. It stays
+/// when the server has exited or never started.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ServerDocument {
+    /// The server the buffer was attached to. Its file's name and filetype may
+    /// no longer lead there.
+    pub(super) key: hjkl_lsp::ServerKey,
+    /// How the text last sent for that server to hold ends.
+    pub(super) end: ServerTextEnd,
+}
+
 impl App {
     /// How the text the server should now hold for slot `idx` ends.
     pub(super) fn lsp_text_end(&self, idx: usize) -> ServerTextEnd {
@@ -33,8 +44,9 @@ impl App {
     /// `'fixendofline'`, or by filling or emptying a buffer loaded empty.
     pub(crate) fn lsp_final_newline_is_stale(&self, idx: usize) -> bool {
         self.slots[idx]
-            .lsp_sent_end
-            .is_some_and(|sent| sent.newline != self.lsp_text_end(idx).newline)
+            .lsp_doc
+            .as_ref()
+            .is_some_and(|doc| doc.end.newline != self.lsp_text_end(idx).newline)
     }
 
     /// The whole text of slot `idx` to send to a server, ending as `end` says.
@@ -57,7 +69,8 @@ impl App {
     /// file, which is what a server reads.
     pub(super) fn lsp_server_has_final_newline(&self, idx: usize) -> bool {
         let slot = &self.slots[idx];
-        slot.lsp_sent_end
-            .map_or(slot.eol.newline_on_disk, |sent| sent.newline)
+        slot.lsp_doc
+            .as_ref()
+            .map_or(slot.eol.newline_on_disk, |doc| doc.end.newline)
     }
 }

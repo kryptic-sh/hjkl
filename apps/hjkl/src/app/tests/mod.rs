@@ -667,6 +667,8 @@ pub mod lsp;
 pub mod lsp_edit_order;
 #[cfg(unix)]
 pub mod lsp_final_newline;
+#[cfg(unix)]
+pub mod lsp_restart;
 pub mod lsp_rows;
 pub mod marks_registers;
 pub mod misc;

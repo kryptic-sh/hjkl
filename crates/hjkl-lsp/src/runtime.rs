@@ -17,11 +17,8 @@ use crate::event::{
     ServerKey,
     TextChange,
 };
+use crate::params;
 use crate::server::Server;
-use crate::{
-    params,
-    workspace,
-};
 
 /// Per-buffer attachment record.
 struct AttachedBuffer {
@@ -95,9 +92,7 @@ pub async fn dispatch(
                 );
             }
             LspCommand::ServerExited { key } => {
-                servers.remove(&key);
-                buffers.retain(|_, buffer| buffer.server_key != key);
-                tracing::info!(?key, "removed exited LSP server and its buffer attachments");
+                handle_server_exited(&key, &mut servers, &mut buffers);
             }
             LspCommand::ShutdownAll => {
                 tracing::info!("shutting down all LSP servers");
@@ -135,15 +130,7 @@ async fn handle_attach(
         return;
     };
 
-    // Resolve workspace root.
-    let markers: Vec<&str> = server_cfg.root_markers.iter().map(String::as_str).collect();
-    let root = workspace::find_root(&path, &markers)
-        .unwrap_or_else(|| path.parent().unwrap_or(&path).to_path_buf());
-
-    let key = ServerKey {
-        language: language_id.clone(),
-        root,
-    };
+    let key = ServerKey::for_file(&language_id, &path, &server_cfg.root_markers);
 
     // Build file URI.
     let Ok(uri) = crate::uri::from_path(&path) else {
@@ -218,6 +205,22 @@ async fn handle_detach(
         );
         server.shutdown().await;
     }
+}
+
+/// Forget the server under `key` and its buffers, if its process has exited.
+/// The exit reported may be that of a server since replaced under the same key,
+/// by a restart for one; the replacement is still running and stays.
+fn handle_server_exited(
+    key: &ServerKey,
+    servers: &mut HashMap<ServerKey, Server>,
+    buffers: &mut HashMap<BufferId, AttachedBuffer>,
+) {
+    if !servers.get(key).is_some_and(Server::has_exited) {
+        return;
+    }
+    servers.remove(key);
+    buffers.retain(|_, buffer| buffer.server_key != *key);
+    tracing::info!(?key, "removed exited LSP server and its buffer attachments");
 }
 
 fn handle_request(

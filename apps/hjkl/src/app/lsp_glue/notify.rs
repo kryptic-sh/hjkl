@@ -5,7 +5,10 @@ use hjkl_buffer::floor_char_boundary;
 use crate::app::App;
 
 use super::absolutize;
-use super::document::ServerTextEnd;
+use super::document::{
+    ServerDocument,
+    ServerTextEnd,
+};
 
 /// True when `edits`, applied in the given array order, are ascending and
 /// non-overlapping in byte space: each edit's `start_byte` is at or past
@@ -133,7 +136,7 @@ impl App {
             return;
         };
         let dg = slot.buffer().dirty_gen();
-        let sent = slot.lsp_sent_end;
+        let sent = slot.lsp_doc.as_ref().map(|doc| doc.end);
         let len_bytes = slot.buffer().rope().len_bytes();
         let now = self.lsp_text_end(slot_idx);
 
@@ -155,8 +158,8 @@ impl App {
 
         let slot = &mut self.slots[slot_idx];
         slot.last_lsp_dirty_gen = Some(dg);
-        if let Some(sent) = slot.lsp_sent_end.as_mut() {
-            *sent = now;
+        if let Some(doc) = slot.lsp_doc.as_mut() {
+            doc.end = now;
         }
 
         let Some(mgr) = self.lsp.as_ref() else {
@@ -221,8 +224,8 @@ impl App {
         // a redundant resend of the same state.
         let slot = &mut self.slots[slot_idx];
         slot.last_lsp_dirty_gen = Some(dg);
-        if let Some(sent) = slot.lsp_sent_end.as_mut() {
-            *sent = end;
+        if let Some(doc) = slot.lsp_doc.as_mut() {
+            doc.end = end;
         }
     }
 
@@ -276,9 +279,10 @@ impl App {
         };
 
         // Only attach if there's a configured server for this language.
-        if !self.config.lsp.servers.contains_key(language_id.as_str()) {
+        let Some(server) = self.config.lsp.servers.get(language_id.as_str()) else {
             return;
-        }
+        };
+        let key = hjkl_lsp::ServerKey::for_file(&language_id, &path, &server.root_markers);
 
         // The `Arc` is handed across the LSP boundary as-is, and the runtime
         // serializes `didOpen` straight from the borrow.
@@ -287,9 +291,11 @@ impl App {
 
         let buffer_id = self.slots[slot_idx].buffer_id as hjkl_lsp::BufferId;
         mgr.attach_buffer(buffer_id, &path, &language_id, text);
-        // The runtime ignores a second attach, so what the server holds then
-        // stays as recorded.
-        self.slots[slot_idx].lsp_sent_end.get_or_insert(end);
+        // The runtime ignores a second attach, so the server and what it holds
+        // then stay as recorded.
+        self.slots[slot_idx]
+            .lsp_doc
+            .get_or_insert(ServerDocument { key, end });
     }
 
     /// Close the LSP document for `slot_idx`.
@@ -297,7 +303,7 @@ impl App {
         let Some(mgr) = self.lsp.as_ref() else { return };
         let buffer_id = self.slots[slot_idx].buffer_id as hjkl_lsp::BufferId;
         mgr.detach_buffer(buffer_id);
-        self.slots[slot_idx].lsp_sent_end = None;
+        self.slots[slot_idx].lsp_doc = None;
     }
 }
 

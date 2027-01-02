@@ -91,6 +91,10 @@ impl LspManager {
     }
 
     /// Tell the runtime an LSP process exited so dead server state is removed.
+    ///
+    /// Call it for every [`LspEvent::ServerExited`]. A server shut down on
+    /// purpose reports its exit too, and by then `key` may name its
+    /// replacement, which is left running.
     pub fn server_exited(&self, key: crate::event::ServerKey) {
         self.send_cmd("ServerExited", LspCommand::ServerExited { key });
     }

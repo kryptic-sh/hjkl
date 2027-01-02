@@ -1,6 +1,10 @@
 //! LSP server actor — owns the child process and JSON-RPC I/O tasks.
 
 use std::collections::HashMap;
+use std::sync::atomic::{
+    AtomicBool,
+    Ordering,
+};
 use std::sync::{
     Arc,
     Mutex,
@@ -61,6 +65,8 @@ pub struct Server {
     /// Handle to the wait task; awaited during shutdown so the child is
     /// reaped before we return. `None` for test servers with no real child.
     wait_handle: Option<tokio::task::JoinHandle<()>>,
+    /// Set by the wait task once the child has exited, before it reports so.
+    exited: Arc<AtomicBool>,
 }
 
 impl Server {
@@ -137,7 +143,8 @@ impl Server {
         };
 
         // Spawn wait task so ServerExited is emitted when the child exits.
-        let (kill_tx, wait_handle) = spawn_wait_task(child, key.clone(), evt_tx);
+        let exited = Arc::new(AtomicBool::new(false));
+        let (kill_tx, wait_handle) = spawn_wait_task(child, key.clone(), evt_tx, exited.clone());
 
         Ok(Self {
             key,
@@ -147,7 +154,14 @@ impl Server {
             pending,
             kill_tx: Some(kill_tx),
             wait_handle: Some(wait_handle),
+            exited,
         })
+    }
+
+    /// True once the child has exited, from before its `ServerExited` is sent.
+    /// Always false for a server with no child.
+    pub(crate) fn has_exited(&self) -> bool {
+        self.exited.load(Ordering::Acquire)
     }
 
     /// Send a JSON-RPC notification (no response expected).
@@ -467,6 +481,7 @@ where
         pending,
         kill_tx: None,
         wait_handle: None,
+        exited: Arc::new(AtomicBool::new(false)),
     })
 }
 
@@ -692,7 +707,8 @@ async fn stderr_task<R: tokio::io::AsyncRead + Unpin>(stderr: R, lang: String) {
     }
 }
 
-/// Spawn a wait task that emits `ServerExited` when the child exits.
+/// Spawn a wait task that emits `ServerExited` when the child exits, setting
+/// `exited` first.
 ///
 /// Returns a oneshot sender that force-kills the child when fired (used by
 /// `Server::shutdown` after the grace period) and the task's join handle so
@@ -701,6 +717,7 @@ fn spawn_wait_task(
     mut child: Child,
     key: ServerKey,
     evt_tx: Sender<LspEvent>,
+    exited: Arc<AtomicBool>,
 ) -> (
     tokio::sync::oneshot::Sender<()>,
     tokio::task::JoinHandle<()>,
@@ -712,6 +729,7 @@ fn spawn_wait_task(
                 match res {
                     Ok(status) => {
                         tracing::info!(key = ?key, ?status, "LSP server exited");
+                        exited.store(true, Ordering::Release);
                         let _ = evt_tx.send(LspEvent::ServerExited { key, status });
                     }
                     Err(e) => {
@@ -724,6 +742,7 @@ fn spawn_wait_task(
                 match child.wait().await {
                     Ok(status) => {
                         tracing::info!(key = ?key, ?status, "LSP server force-killed on shutdown");
+                        exited.store(true, Ordering::Release);
                         let _ = evt_tx.send(LspEvent::ServerExited { key, status });
                     }
                     Err(e) => {

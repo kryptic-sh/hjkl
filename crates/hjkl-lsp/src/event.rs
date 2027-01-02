@@ -1,9 +1,15 @@
 //! Cross-thread message types for the LSP subsystem.
 
-use std::path::PathBuf;
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::sync::Arc;
 
-use crate::BufferId;
+use crate::{
+    BufferId,
+    workspace,
+};
 
 /// One element of a `textDocument/didChange` `contentChanges` array when the
 /// client is using incremental sync. `start_*` / `end_*` are positions in
@@ -26,6 +32,21 @@ pub struct TextChange {
 pub struct ServerKey {
     pub language: String,
     pub root: PathBuf,
+}
+
+impl ServerKey {
+    /// The key of the server a `language` file at `path` attaches to. Its root
+    /// is the nearest ancestor holding one of `root_markers`, or else the
+    /// file's directory.
+    pub fn for_file(language: &str, path: &Path, root_markers: &[String]) -> Self {
+        let markers: Vec<&str> = root_markers.iter().map(String::as_str).collect();
+        let root = workspace::find_root(path, &markers)
+            .unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf());
+        Self {
+            language: language.to_string(),
+            root,
+        }
+    }
 }
 
 /// Commands sent from the app (sync) side to the async LSP runtime.
@@ -74,7 +95,8 @@ pub enum LspCommand {
         params: serde_json::Value,
     },
     /// A server process exited; remove runtime state so a future attachment
-    /// starts a replacement.
+    /// starts a replacement. Ignored while the server under `key` is running:
+    /// it has replaced the one that exited.
     ServerExited { key: ServerKey },
     /// Gracefully shut down all servers and exit the runtime loop.
     ShutdownAll,

@@ -1,11 +1,18 @@
 //! Servers that are real child processes, here shell scripts.
 #![cfg(unix)]
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{
+    Duration,
+    Instant,
+};
 
 use hjkl_lsp::{
+    LspConfig,
     LspEvent,
+    LspManager,
     Server,
     ServerConfig,
     ServerKey,
@@ -60,4 +67,90 @@ async fn a_server_that_exits_at_the_end_of_its_input_is_not_killed() {
         })
         .expect("shutdown returns after the exit is reported");
     assert!(status.success(), "the server was killed: {status}");
+}
+
+/// A manager with one buffer attached to a `shell_server`, and that server's
+/// key once it is initialized.
+fn attached(then: &str, dir: &Path) -> (LspManager, ServerKey) {
+    let config = LspConfig {
+        enabled: true,
+        servers: HashMap::from([(
+            "rust".to_string(),
+            shell_server(then, &dir.join("received")),
+        )]),
+    };
+    let manager = LspManager::spawn(config);
+    attach(&manager, dir);
+    let key = wait_for(&manager, "the server to start", |event| match event {
+        LspEvent::ServerInitialized { key, .. } => Some(key),
+        _ => None,
+    });
+    (manager, key)
+}
+
+fn attach(manager: &LspManager, dir: &Path) {
+    manager.attach_buffer(1, &dir.join("main.rs"), "rust", Arc::new(String::new()));
+}
+
+/// The first event `pick` accepts. Events before it are dropped.
+fn wait_for<T>(manager: &LspManager, what: &str, pick: impl Fn(LspEvent) -> Option<T>) -> T {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        if let Some(found) = manager.try_recv_event().and_then(&pick) {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn an_exit_of_a_replaced_server_leaves_the_new_one_its_buffers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, key) = attached(r#"exec cat >> "$0""#, dir.path());
+
+    manager.detach_buffer(1);
+    attach(&manager, dir.path());
+    wait_for(&manager, "the old server's exit", |event| {
+        matches!(event, LspEvent::ServerExited { .. }).then_some(())
+    });
+    wait_for(&manager, "the new server to start", |event| {
+        matches!(event, LspEvent::ServerInitialized { .. }).then_some(())
+    });
+    // What a host does on that exit.
+    manager.server_exited(key);
+    // Sent only for a buffer the runtime still holds.
+    manager.send_request(1, 1, "test/after", serde_json::Value::Null);
+
+    let log = dir.path().join("received");
+    let deadline = Instant::now() + DEADLINE;
+    while !std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("test/after")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the new server never got the request"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    manager.shutdown();
+}
+
+#[test]
+fn a_server_that_exits_by_itself_is_replaced_at_the_next_attach() {
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, key) = attached("exit 0", dir.path());
+
+    wait_for(&manager, "the server's exit", |event| {
+        matches!(event, LspEvent::ServerExited { .. }).then_some(())
+    });
+    manager.server_exited(key);
+    // Ignored for a buffer the runtime still holds.
+    attach(&manager, dir.path());
+
+    wait_for(&manager, "a second server to start", |event| {
+        matches!(event, LspEvent::ServerInitialized { .. }).then_some(())
+    });
+    manager.shutdown();
 }

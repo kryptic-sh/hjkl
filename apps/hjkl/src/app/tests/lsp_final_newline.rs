@@ -14,16 +14,16 @@ const FAKE_SERVER: &str = r#"printf 'Content-Length: %s\r\n\r\n%s' "$1" "$2"; ex
 /// incremental sync in UTF-8 and code actions. Dropping the app tells the
 /// server to shut down without waiting for it; it reads end of input at the
 /// latest when the test process exits.
-struct Wire {
-    dir: tempfile::TempDir,
-    path: std::path::PathBuf,
+pub(super) struct Wire {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) path: std::path::PathBuf,
     log: std::path::PathBuf,
-    app: App,
+    pub(super) app: App,
     barriers: usize,
 }
 
 impl Wire {
-    fn open(content: &str) -> Self {
+    pub(super) fn open(content: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wire.rs");
         std::fs::write(&path, content).unwrap();
@@ -68,7 +68,7 @@ impl Wire {
 
     /// Every message the server has received so far. Commands reach it in the
     /// order they are sent, so a request sent now marks the end of them.
-    fn received(&mut self) -> Vec<Value> {
+    pub(super) fn received(&mut self) -> Vec<Value> {
         self.barriers += 1;
         let barrier = format!("test/barrier{}", self.barriers);
         let buffer_id = self.app.active().buffer_id as hjkl_lsp::BufferId;
@@ -93,7 +93,7 @@ impl Wire {
     }
 
     /// The document the server holds.
-    fn server_text(&mut self) -> String {
+    pub(super) fn server_text(&mut self) -> String {
         let mut text = String::new();
         for message in self.received() {
             let params = &message["params"];
@@ -121,7 +121,7 @@ impl Wire {
         self.app.settle();
     }
 
-    fn insert(&mut self, row: usize, col: usize, text: &str) {
+    pub(super) fn insert(&mut self, row: usize, col: usize, text: &str) {
         self.edit(hjkl_buffer::Edit::InsertStr {
             at: hjkl_buffer::Position::new(row, col),
             text: text.to_string(),

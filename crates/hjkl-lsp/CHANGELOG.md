@@ -6,12 +6,19 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `ServerKey::for_file`, the key of the server a file attaches to.
+
 ### Changed
 
 - Requires tokio 1.22 or later.
 
 ### Fixed
 
+- `LspCommand::ServerExited` (`LspManager::server_exited`) only removes a server
+  that has exited. The exit of a server shut down on purpose, reported after a
+  replacement had started under the same key, removed the replacement.
 - `Server::shutdown` closes the server's stdin once `shutdown` and `exit` are
   written. The stdout task held a sender too, so a server that waits for the end
   of its input was killed after the grace period.

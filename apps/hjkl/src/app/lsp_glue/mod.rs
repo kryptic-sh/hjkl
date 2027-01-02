@@ -21,7 +21,7 @@ use super::{
 };
 
 pub use completion::BufferWordsCache;
-pub use document::ServerTextEnd;
+pub(super) use document::ServerDocument;
 pub use hover::HoverTimer;
 pub(super) use language::language_id_for_ext;
 use position::row_col_to_wire;
@@ -132,14 +132,26 @@ impl App {
         }
     }
 
-    /// Restart the LSP server for the active buffer: detach, then re-attach.
+    /// Restart the LSP server for the active buffer: detach every buffer it
+    /// serves, then re-attach them.
     ///
-    /// Detaching stops the server and clears state; re-attaching restarts it.
-    /// Mirrors what a `:LspRestart` command would do.
+    /// The server stops only once its last document closes, so all of them
+    /// close before any reopens.
     pub(crate) fn restart_lsp(&mut self) {
-        let slot_idx = self.focused_slot_idx();
-        self.lsp_detach_buffer(slot_idx);
-        self.lsp_attach_buffer(slot_idx);
+        let focused = self.focused_slot_idx();
+        // The server each buffer was attached to, which its file's name and
+        // filetype may no longer lead to.
+        let server_of = |idx: usize| self.slots[idx].lsp_doc.as_ref().map(|doc| &doc.key);
+        let key = server_of(focused);
+        let slots: Vec<usize> = (0..self.slots.len())
+            .filter(|&idx| idx == focused || (key.is_some() && server_of(idx) == key))
+            .collect();
+        for &idx in &slots {
+            self.lsp_detach_buffer(idx);
+        }
+        for &idx in &slots {
+            self.lsp_attach_buffer(idx);
+        }
         self.bus.info("LSP restarted");
     }
 

@@ -478,10 +478,9 @@ pub struct BufferSlot {
     /// `dirty_gen` of the buffer the last time we sent `textDocument/didChange`
     /// to the LSP. `None` = never sent.
     pub(crate) last_lsp_dirty_gen: Option<u64>,
-    /// How the text last sent for a language server to hold ends. Set on attach
-    /// and cleared on detach only, so it stays when the server has exited or
-    /// never started.
-    pub(crate) lsp_sent_end: Option<super::lsp_glue::ServerTextEnd>,
+    /// The document a language server was given for this buffer. Set on attach
+    /// and cleared on detach only.
+    pub(crate) lsp_doc: Option<super::lsp_glue::ServerDocument>,
     /// Buffer `dirty_gen` at the last [`App::settle`](super::App::settle).
     /// Settle asks each slot what changed since this generation, so it needs
     /// no flag from the handler that made the edit.
@@ -597,7 +596,7 @@ impl BufferSlot {
             diag_signs_lsp: Vec::new(),
             lsp_diags: Vec::new(),
             last_lsp_dirty_gen: None,
-            lsp_sent_end: None,
+            lsp_doc: None,
             settled_gen,
             settled_fold_gen,
             git_signs: Vec::new(),
@@ -880,7 +879,7 @@ mod tests {
         assert!(slot.last_git_refresh_at >= before && slot.last_git_refresh_at <= after);
         assert!(slot.blame.is_empty());
         assert_eq!(slot.last_blame_dirty_gen, None);
-        assert_eq!(slot.lsp_sent_end, None);
+        assert_eq!(slot.lsp_doc, None);
         assert!(slot.last_blame_refresh_at >= before && slot.last_blame_refresh_at <= after);
         assert_eq!(slot.saved.map(|saved| saved.text), Some(View::new().rope()));
         assert_eq!(slot.disk, None);
