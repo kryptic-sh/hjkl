@@ -90,47 +90,13 @@ impl App {
             return;
         }
 
-        // Computed before the mutable `command_field` borrow below so it can
-        // immutably inspect the popup + field together. When the popup is open,
-        // Enter accepts the selected item (then a second Enter runs) — UNLESS:
-        //   - accepting would be a no-op because the line already equals the
-        //     selected candidate (an exact match like `:wq`), OR
-        //   - the popup is completing the COMMAND NAME, the typed line is
-        //     itself a runnable command (by name or alias, e.g. `:w` →
-        //     `write`), and the user hasn't navigated the popup,
-        // in which case we execute directly instead of accepting `:wall`.
-        // Argument completion never takes that second exit: its leading word
-        // is runnable by construction (`:set …`, `:e …`), so applying it there
-        // threw the selection away on every Enter.
-        let user_navigated = self.completion.as_ref().is_some_and(|p| p.selected != 0);
-        let enter_should_accept = self.completion.is_some()
-            && self.command_accept_would_change_line()
-            && (self.command_completion_is_arg()
-                || user_navigated
-                || !self.command_line_is_runnable());
-
-        let Some(field) = self.command_field.as_mut() else {
-            return;
-        };
-
         // ── Enter ────────────────────────────────────────────────────────────
         if input.key == EngineKey::Enter {
-            if enter_should_accept {
-                self.accept_command_completion();
-                return;
-            }
-            let text = field.text();
-            let origin = std::mem::replace(&mut self.command_prompt_origin, Origin::Typed);
-            self.command_field = None;
-            self.completion = None;
-            self.command_completion_range = None;
-            self.prompt_history_index = None;
-            self.prompt_user_input = None;
-            // Undo the preview BEFORE dispatching: the command about to run
-            // decides the theme. `:colorscheme dracula` re-applies dracula a
-            // line later; anything else gets the scheme the user came in with.
-            self.restore_previewed_theme();
-            self.dispatch_ex_from(text.trim(), origin);
+            self.enter_command_line();
+            return;
+        }
+
+        if self.command_field.is_none() {
             return;
         }
 
@@ -341,5 +307,48 @@ impl App {
             self.prompt_user_input = None;
             self.restore_previewed_theme();
         }
+    }
+
+    /// Accept the popup's selection, or run the line.
+    fn enter_command_line(&mut self) {
+        // Computed before the mutable `command_field` borrow below so it can
+        // immutably inspect the popup + field together. When the popup is open,
+        // Enter accepts the selected item (then a second Enter runs) — UNLESS:
+        //   - accepting would be a no-op because the line already equals the
+        //     selected candidate (an exact match like `:wq`), OR
+        //   - the popup is completing the COMMAND NAME, the typed line is
+        //     itself a runnable command (by name or alias, e.g. `:w` →
+        //     `write`), and the user hasn't navigated the popup,
+        // in which case we execute directly instead of accepting `:wall`.
+        // Argument completion never takes that second exit: its leading word
+        // is runnable by construction (`:set …`, `:e …`), so applying it there
+        // threw the selection away on every Enter.
+        let user_navigated = self.completion.as_ref().is_some_and(|p| p.selected != 0);
+        let enter_should_accept = self.completion.is_some()
+            && self.command_accept_would_change_line()
+            && (self.command_completion_is_arg()
+                || user_navigated
+                || !self.command_line_is_runnable());
+
+        let Some(field) = self.command_field.as_mut() else {
+            return;
+        };
+
+        if enter_should_accept {
+            self.accept_command_completion();
+            return;
+        }
+        let text = field.text();
+        let origin = std::mem::replace(&mut self.command_prompt_origin, Origin::Typed);
+        self.command_field = None;
+        self.completion = None;
+        self.command_completion_range = None;
+        self.prompt_history_index = None;
+        self.prompt_user_input = None;
+        // Undo the preview BEFORE dispatching: the command about to run
+        // decides the theme. `:colorscheme dracula` re-applies dracula a
+        // line later; anything else gets the scheme the user came in with.
+        self.restore_previewed_theme();
+        self.dispatch_ex_from(text.trim(), origin);
     }
 }
