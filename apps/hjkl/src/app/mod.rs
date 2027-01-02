@@ -95,6 +95,7 @@ pub mod window;
 use crate::completion::Completion;
 use hjkl_info_popup::InfoPopup;
 
+use diff_mode::DiffCacheEntry;
 pub use disk_change::PendingDiskChange;
 pub use origin::Origin;
 pub use outcome::{
@@ -799,19 +800,6 @@ pub struct App {
     /// per buffer and clones a String per unique word. `None` until the
     /// first harvest runs.
     buffer_words_cache: Option<lsp_glue::BufferWordsCache>,
-}
-
-/// Cached side-by-side alignment for the active diff pair (issue #208 Phase 2).
-///
-/// `a_win` / `b_win` are the two participating windows (insertion order); the
-/// alignment's `a` columns map to `a_win`'s buffer, `b` columns to `b_win`'s.
-/// Invalidated when either window changes or either buffer's `dirty_gen` moves.
-pub struct DiffCacheEntry {
-    pub a_win: window::WindowId,
-    pub b_win: window::WindowId,
-    pub a_gen: u64,
-    pub b_gen: u64,
-    pub diff: hjkl_app::diff::LineDiff,
 }
 
 /// State for an interactive `:s/pat/rep/c` confirm session.

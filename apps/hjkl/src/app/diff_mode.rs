@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use super::{
     App,
-    DiffCacheEntry,
+    window,
 };
 use crate::app::window::WindowId;
 use hjkl_app::diff::DiffRowKind;
@@ -38,6 +38,19 @@ pub struct DiffLineClass {
     pub band: DiffBand,
     /// Byte ranges within the line that differ (for `Change` rows only).
     pub text_ranges: Vec<Range<usize>>,
+}
+
+/// Cached side-by-side alignment for the active diff pair (issue #208 Phase 2).
+///
+/// `a_win` / `b_win` are the two participating windows (insertion order); the
+/// alignment's `a` columns map to `a_win`'s buffer, `b` columns to `b_win`'s.
+/// Invalidated when either window changes or either buffer's `dirty_gen` moves.
+pub struct DiffCacheEntry {
+    pub a_win: window::WindowId,
+    pub b_win: window::WindowId,
+    pub a_gen: u64,
+    pub b_gen: u64,
+    pub diff: hjkl_app::diff::LineDiff,
 }
 
 /// A single line's text (newline stripped) from an already-taken rope
