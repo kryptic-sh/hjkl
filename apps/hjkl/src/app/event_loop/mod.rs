@@ -11,6 +11,7 @@ use hjkl_engine::{
     Host,
 };
 use ratatui::Terminal;
+use ratatui::layout::Size;
 use std::io::Stdout;
 use std::time::Duration;
 use ttyr::backend::TtyrBackend;
@@ -223,22 +224,7 @@ impl App {
             // buffer switches change a window's slot. Idempotent — rebuilds a
             // window editor only on a real content change (Arc::ptr_eq).
             self.reconcile_window_editors();
-            {
-                let size = terminal.size()?;
-                let vp = self.active_editor_mut().host_mut().viewport_mut();
-                vp.width = size.width;
-                vp.height = size.height.saturating_sub(STATUS_LINE_HEIGHT);
-                // A terminal size change that never produced a `Resize` event
-                // still changes the frame — repaint so the viewport catch-up
-                // is visible. `last_frame_rect` is the dims of the last
-                // actually-drawn frame; `None` (never drawn) forces the draw.
-                if self
-                    .last_frame_rect
-                    .is_none_or(|r| r.width != size.width || r.height != size.height)
-                {
-                    self.needs_draw = true;
-                }
-            }
+            self.fit_viewport_to_terminal(terminal.size()?);
             // LSP async events can push toasts, update diagnostics/signs,
             // show hover/completion popups, or drop stale pending requests —
             // all render-visible. Fingerprint the LSP-driven state before and
@@ -516,6 +502,24 @@ impl App {
         // for recovery — which is exactly the distinction we want.
         self.cleanup_swaps_on_exit();
         Ok(())
+    }
+
+    /// Give the active viewport the terminal size, and request a draw when
+    /// the last frame had another.
+    fn fit_viewport_to_terminal(&mut self, size: Size) {
+        let vp = self.active_editor_mut().host_mut().viewport_mut();
+        vp.width = size.width;
+        vp.height = size.height.saturating_sub(STATUS_LINE_HEIGHT);
+        // A terminal size change that never produced a `Resize` event
+        // still changes the frame — repaint so the viewport catch-up
+        // is visible. `last_frame_rect` is the dims of the last
+        // actually-drawn frame; `None` (never drawn) forces the draw.
+        if self
+            .last_frame_rect
+            .is_none_or(|r| r.width != size.width || r.height != size.height)
+        {
+            self.needs_draw = true;
+        }
     }
 
     /// Tick the Phase 5 hover timer.
