@@ -7,6 +7,7 @@
 //! those for free because the explorer is now a real left window in the layout
 //! tree.
 
+mod fs_steps;
 pub mod reconcile;
 #[cfg(test)]
 mod tests;

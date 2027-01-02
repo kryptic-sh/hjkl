@@ -53,7 +53,6 @@ mod engine_actions;
 pub mod event_loop;
 mod ex_dispatch;
 pub mod explorer;
-mod explorer_fs;
 mod focus;
 mod format;
 mod fs_watch;

@@ -27,7 +27,7 @@ use std::path::{
     PathBuf,
 };
 
-use super::super::explorer_fs::{
+use super::fs_steps::{
     create_empty_file,
     create_new_dir,
     destination_exists,
@@ -390,7 +390,7 @@ pub enum AppliedOp {
 ///
 /// This replaces an occupied destination as `std::fs::rename` does. Every
 /// explorer step goes through [`move_no_replace`], which refuses one.
-pub(in crate::app) fn move_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(super) fn move_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
     // `WriteOptions::default()`: durable, and a copied file carries the
     // source's mode. Durability for the same reason `hjkl_app::trash` uses the
     // default — this is the inverse of `move_to_trash`, and an entry the user
