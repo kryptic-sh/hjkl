@@ -706,6 +706,27 @@ fn question_row(app: &App, width: u16) -> Option<Line<'static>> {
     None
 }
 
+/// The macro recording indicator, while a register is being recorded.
+fn recording_row(app: &App, width: u16) -> Option<Line<'static>> {
+    // ── Macro recording indicator ───────────────────────────────────────────
+    // Vim shows "recording @r" while `q{reg}` is active. Render it as a
+    // status-message-equivalent so it visually pre-empts the lualine row,
+    // matching vim's bottom-line takeover.
+    if let Some(reg) = app.active_editor().recording_register() {
+        let content = format!(" recording @{reg}");
+        let padded = format!("{content:<width$}", width = width as usize);
+        return Some(Line::from(vec![Span::styled(
+            padded,
+            Style::default()
+                .bg(app.theme.ui.surface_bg)
+                .fg(app.theme.ui.text)
+                .add_modifier(Modifier::BOLD),
+        )]));
+    }
+
+    None
+}
+
 /// Build the status line text as a ratatui [`Line`].
 ///
 /// Returns `(line, Some(cursor_col))` when a prompt is active so the
@@ -728,23 +749,8 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
         return (line, None);
     }
 
-    // ── Macro recording indicator ───────────────────────────────────────────
-    // Vim shows "recording @r" while `q{reg}` is active. Render it as a
-    // status-message-equivalent so it visually pre-empts the lualine row,
-    // matching vim's bottom-line takeover.
-    if let Some(reg) = app.active_editor().recording_register() {
-        let content = format!(" recording @{reg}");
-        let padded = format!("{content:<width$}", width = width as usize);
-        return (
-            Line::from(vec![Span::styled(
-                padded,
-                Style::default()
-                    .bg(app.theme.ui.surface_bg)
-                    .fg(app.theme.ui.text)
-                    .add_modifier(Modifier::BOLD),
-            )]),
-            None,
-        );
+    if let Some(line) = recording_row(app, width) {
+        return (line, None);
     }
 
     // ── Normal status line — delegated to hjkl-statusline ───────────────────
