@@ -73,6 +73,7 @@ pub mod mappings_dispatch;
 mod menu_actions;
 pub mod mouse;
 mod mouse_flags;
+mod nvim_access;
 mod origin;
 mod outcome;
 mod pending_actions;
