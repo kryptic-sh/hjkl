@@ -13,7 +13,7 @@ use std::sync::atomic::{
     Ordering,
 };
 
-use super::roll_up_dir_status;
+use super::git::roll_up_dir_status;
 
 /// One visible row in the flattened tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
