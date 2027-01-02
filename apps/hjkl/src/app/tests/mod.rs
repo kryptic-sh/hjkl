@@ -5,7 +5,10 @@ use hjkl_engine::{
     VimMode,
 };
 use hjkl_engine_tui::EditorRatatuiExt;
-use std::time::Duration;
+use std::time::{
+    Duration,
+    Instant,
+};
 use ttyr::event::{
     KeyCode,
     KeyEvent,
