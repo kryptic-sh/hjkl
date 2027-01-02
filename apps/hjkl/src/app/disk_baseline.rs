@@ -47,6 +47,36 @@ impl DiskBaseline {
         std::fs::metadata(at).ok().map(|m| Self::of(name, &m))
     }
 
+    /// Read the file at `at`, for the buffer named `name`, with `read`, and
+    /// record it.
+    ///
+    /// A regular file is looked at before the read: a write by another program
+    /// in between then shows as a change, where a look afterwards would hide
+    /// it. Anything else, such as a FIFO, is looked at after: its writer moves
+    /// the modification time while it is read, so an earlier look would show a
+    /// change, and the reload that follows would wait for a writer that is
+    /// gone. Where the first look finds nothing, nothing is recorded, so a file
+    /// made in between shows as one that appeared.
+    ///
+    /// # Errors
+    ///
+    /// What `read` returns.
+    pub(crate) fn record_and_read(
+        name: &Path,
+        at: &Path,
+        read: impl FnOnce(&Path) -> io::Result<String>,
+    ) -> io::Result<(String, Option<Self>)> {
+        let recorded = match std::fs::metadata(at) {
+            Ok(meta) if meta.is_file() => Some(Self::of(name, &meta)),
+            Ok(_) => {
+                let content = read(at)?;
+                return Ok((content, Self::record(name, at)));
+            }
+            Err(_) => None,
+        };
+        Ok((read(at)?, recorded))
+    }
+
     /// Compare the file at `at`, for the buffer named `name`, with `recorded`.
     ///
     /// # Errors
@@ -104,5 +134,84 @@ mod tests {
         assert!(matches!(compared(&b), OnDisk::Appeared(_)));
         std::fs::remove_file(&a).unwrap();
         assert_eq!(compared(&a), OnDisk::Deleted);
+    }
+
+    #[test]
+    fn a_write_after_the_look_shows_as_a_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+        std::fs::write(&a, "old").unwrap();
+
+        let (content, recorded) = DiskBaseline::record_and_read(&a, &a, |at| {
+            let content = std::fs::read_to_string(at)?;
+            std::fs::write(at, "written by another")?;
+            Ok(content)
+        })
+        .unwrap();
+
+        assert_eq!(content, "old");
+        let now = DiskBaseline::compare(recorded.as_ref(), &a, &a).unwrap();
+        assert!(matches!(now, OnDisk::Changed(_)), "{now:?}");
+    }
+
+    #[test]
+    fn a_file_made_after_the_look_is_one_that_appeared() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+
+        let (content, recorded) = DiskBaseline::record_and_read(&a, &a, |at| {
+            std::fs::write(at, "new")?;
+            std::fs::read_to_string(at)
+        })
+        .unwrap();
+
+        assert_eq!(content, "new");
+        let now = DiskBaseline::compare(recorded.as_ref(), &a, &a).unwrap();
+        assert!(matches!(now, OnDisk::Appeared(_)), "{now:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_recorded_after_its_content_is_read() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("pipe");
+        let c_pipe = CString::new(pipe.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `c_pipe` is a NUL-terminated path that outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(c_pipe.as_ptr(), 0o600) }, 0);
+        // An old time, so the writer's write moves it whatever the clock's step.
+        let epoch = [libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        }; 2];
+        // SAFETY: `c_pipe` as above, and `epoch` holds the two times read.
+        assert_eq!(unsafe { libc::utimes(c_pipe.as_ptr(), epoch.as_ptr()) }, 0);
+
+        let writer = std::thread::spawn({
+            let pipe = pipe.clone();
+            move || std::fs::write(pipe, "from the writer")
+        });
+        let (done, result) = mpsc::channel();
+        std::thread::spawn({
+            let pipe = pipe.clone();
+            move || {
+                done.send(DiskBaseline::record_and_read(&pipe, &pipe, |at| {
+                    std::fs::read_to_string(at)
+                }))
+            }
+        });
+        let (content, recorded) = result
+            .recv_timeout(Duration::from_secs(30))
+            .expect("reading the fifo hung")
+            .unwrap();
+        writer.join().unwrap().unwrap();
+
+        assert_eq!(content, "from the writer");
+        let now = DiskBaseline::compare(recorded.as_ref(), &pipe, &pipe).unwrap();
+        assert_eq!(now, OnDisk::Unchanged);
     }
 }

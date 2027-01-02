@@ -81,14 +81,14 @@ impl App {
 
     /// Reload the active slot from disk (`:e` no-arg / `:e %`).
     pub(crate) fn reload_current(&mut self, force: bool) {
-        let Some(path) = self.active().filename.clone() else {
+        let Some(name) = self.active().filename.clone() else {
             self.bus.error("E32: No file name");
             return;
         };
         // RPC FS-policy gate: a buffer renamed via the RPC API to a path outside
         // the working directory must not be readable back through a bare `:e`
         // reload (the same gate `:e <path>` applies). No-op in the TUI.
-        let path = match self.resolve_read_path(&path) {
+        let path = match self.resolve_read_path(&name) {
             Ok(p) => p,
             Err(msg) => {
                 self.bus.error(msg);
@@ -100,15 +100,17 @@ impl App {
                 .error("E37: No write since last change (add ! to override)");
             return;
         }
-        let read = if hjkl_engine::policy::fs_restricted() {
-            // RPC mode: the slot's path can point at a file whose size an
-            // untrusted client controls, so the reload read is capped.
-            hjkl_fs::read_to_string_capped(&path, hjkl_engine::policy::rpc_read_cap())
-        } else {
-            hjkl_fs::read_to_string_unbounded(&path)
-        };
-        let content = match read {
-            Ok(c) => c,
+        let read = DiskBaseline::record_and_read(&name, &path, |at| {
+            if hjkl_engine::policy::fs_restricted() {
+                // RPC mode: the slot's path can point at a file whose size an
+                // untrusted client controls, so the reload read is capped.
+                hjkl_fs::read_to_string_capped(at, hjkl_engine::policy::rpc_read_cap())
+            } else {
+                hjkl_fs::read_to_string_unbounded(at)
+            }
+        });
+        let (content, recorded) = match read {
+            Ok(read) => read,
             Err(e) => {
                 self.bus
                     .error(format!("E484: Can't open file {}: {e}", path.display()));
@@ -135,9 +137,8 @@ impl App {
         // cursor can land offscreen if the file shrank or grew.
         self.active_editor_mut().ensure_cursor_in_scrolloff();
         self.active_mut().is_new_file = false;
-        // Record fresh disk metadata and clear the disk-change flag.
-        let name = self.active().filename.clone();
-        self.active_mut().disk = name.and_then(|name| DiskBaseline::record(&name, &path));
+        // Take over what the read recorded and clear the disk-change flag.
+        self.active_mut().disk = recorded;
         self.active_mut().disk_state = DiskState::Synced;
         // Non-blocking: Loading case activates via poll_grammar_loads each tick.
         // Re-detect through the filetype seam — a reload is a load (vim

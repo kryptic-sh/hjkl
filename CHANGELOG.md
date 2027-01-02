@@ -110,6 +110,8 @@ patch bumps.
   itself.
 - A language server that exits when its input ends is no longer killed after
   three seconds: its input is now closed once it is told to exit.
+- A write by another program while a file is opened or reloaded is no longer
+  missed, so `:w` does not overwrite it unasked.
 
 ## [0.50.1] - 2026-12-31
 

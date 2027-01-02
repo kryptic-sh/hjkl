@@ -147,15 +147,16 @@ fn read_file(path: Option<&Path>, session: AppSession) -> Result<LoadedFile, Str
         // controls the file's size, so the read is capped there — except the
         // command-line file of a script App (`--embed`), which the launcher
         // named.
-        let read = if hjkl_engine::policy::fs_restricted() && session.cap_restricted_read {
-            hjkl_fs::read_to_string_capped(p, hjkl_engine::policy::rpc_read_cap())
-        } else {
-            hjkl_fs::read_to_string_unbounded(p)
-        };
+        let read = disk_baseline::DiskBaseline::record_and_read(p, p, |at| {
+            if hjkl_engine::policy::fs_restricted() && session.cap_restricted_read {
+                hjkl_fs::read_to_string_capped(at, hjkl_engine::policy::rpc_read_cap())
+            } else {
+                hjkl_fs::read_to_string_unbounded(at)
+            }
+        });
         match read {
-            Ok(content) => {
-                // Snapshot disk metadata right after a successful read.
-                disk = disk_baseline::DiskBaseline::record(p, p);
+            Ok((content, recorded)) => {
+                disk = recorded;
                 eol = crate::save::EolState::from_loaded(&content);
                 let stripped = content.strip_suffix('\n').unwrap_or(&content);
                 BufferEdit::replace_all(&mut buffer, stripped);
