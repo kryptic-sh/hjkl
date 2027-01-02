@@ -11,12 +11,15 @@ use super::{
     buffer_background_style,
     cursor_line_bg,
     frame_background_style,
-    max_lnum_width,
+    gutter::{
+        GutterWidths,
+        pane_gutter,
+        pane_gutter_widths,
+    },
     pane::{
         PaneState,
         pane_state,
     },
-    stable_gutter_extra,
 };
 use crate::app::{
     App,
@@ -27,11 +30,7 @@ use hjkl_buffer::{
     FoldIndex,
     Viewport,
 };
-use hjkl_buffer_tui::{
-    BufferView,
-    Gutter,
-    GutterNumbers,
-};
+use hjkl_buffer_tui::BufferView;
 use hjkl_engine::{
     Host,
     Query,
@@ -232,29 +231,18 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
         ..
     } = state;
 
-    // Stable sign + fold columns: reserve the max width each would need across
-    // ALL open buffers, so a diagnostic/git sign (or fold) appearing in one
-    // buffer doesn't shift the text column when switching buffers or scrolling.
-    // The explorer pane is gutterless.
     let is_explorer_slot = app.slots()[slot_idx].is_explorer();
-    let (sign_w, fold_w) = if is_explorer_slot {
-        (0, 0)
-    } else {
-        stable_gutter_extra(app)
-    };
-    // Stable line-number gutter: when this buffer shows numbers, size the column
-    // to the widest needed across ALL open buffers (the biggest file's line
-    // count) so switching buffers doesn't shift the text column horizontally.
-    let own_lnum = app
-        .window_editors
-        .get(&win_id)
-        .map_or_else(|| app.slots()[slot_idx].lnum_width(), |e| e.lnum_width());
-    let num_gw_for_text = if own_lnum > 0 { max_lnum_width(app) } else { 0 };
-    // Extra padding added to the number column beyond the buffer's own width —
-    // folded into the cursor's gutter offset below so the caret stays aligned.
-    let lnum_pad = num_gw_for_text.saturating_sub(own_lnum);
-    let gw = sign_w + num_gw_for_text + fold_w;
-    let text_width = area.width.saturating_sub(gw);
+    let widths = pane_gutter_widths(app, win_id, slot_idx, is_explorer_slot);
+    let GutterWidths {
+        sign: sign_w,
+        fold: fold_w,
+        num: num_gw,
+        lnum_pad,
+        ..
+    } = widths;
+    let text_width = area
+        .width
+        .saturating_sub(widths.sign + widths.num + widths.fold);
 
     // For the focused window: publish viewport dims into the engine so
     // scrolloff math and cursor-screen-pos work correctly.
@@ -346,32 +334,7 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
         .map_or_else(|| app.slots()[slot_idx].settings(), |e| e.settings());
     let listchars_ref = &settings_ref.listchars;
 
-    // Relative/hybrid line numbers count from THIS window's cursor row. The
-    // focused window's editor cursor is authoritative and matches its saved
-    // `cursor_row`; an unfocused window must use its own saved row so its
-    // relative numbers don't count from the active window's cursor.
-    let cursor_row = w_cursor_row;
-    let numbers = match (nu, rnu) {
-        (false, false) => GutterNumbers::None,
-        (true, false) => GutterNumbers::Absolute,
-        (false, true) => GutterNumbers::Relative { cursor_row },
-        (true, true) => GutterNumbers::Hybrid { cursor_row },
-    };
-    // Number-column width only (sign/fold widths are tracked separately).
-    // Uses the stable cross-buffer max computed above.
-    let num_gw = num_gw_for_text;
-    let gutter = if num_gw > 0 || sign_w > 0 || fold_w > 0 {
-        Some(Gutter {
-            width: num_gw,
-            style: Style::default().fg(app.theme.ui.gutter),
-            line_offset: 0,
-            numbers,
-            sign_column_width: sign_w,
-            fold_column_width: fold_w,
-        })
-    } else {
-        None
-    };
+    let gutter = pane_gutter(app, widths, nu, rnu, w_cursor_row);
 
     // Viewport for this window: focused uses editor's live viewport (with
     // auto-scroll applied); non-focused builds one from the window's own

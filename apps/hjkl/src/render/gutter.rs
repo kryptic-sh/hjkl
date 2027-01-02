@@ -1,4 +1,10 @@
-//! The widths of the window gutters.
+//! The gutter columns of the windows.
+
+use hjkl_buffer_tui::{
+    Gutter,
+    GutterNumbers,
+};
+use ratatui::style::Style;
 
 use crate::app::{
     App,
@@ -133,4 +139,91 @@ pub fn rendered_gutter_width(app: &App, win_id: window::WindowId) -> u16 {
         .map_or_else(|| slot.lnum_width(), |e| e.lnum_width());
     let num_gw = if own_lnum > 0 { max_lnum_width(app) } else { 0 };
     sign_w + num_gw + fold_w
+}
+
+/// The widths of one window's gutter columns.
+#[derive(Clone, Copy)]
+pub(super) struct GutterWidths {
+    pub(super) sign: u16,
+    pub(super) fold: u16,
+    pub(super) num: u16,
+    /// Cells the number column is widened by beyond the buffer's own width.
+    pub(super) lnum_pad: u16,
+}
+
+/// The gutter widths `render_window` draws `slot_idx` with.
+pub(super) fn pane_gutter_widths(
+    app: &App,
+    win_id: window::WindowId,
+    slot_idx: usize,
+    is_explorer_slot: bool,
+) -> GutterWidths {
+    // Stable sign + fold columns: reserve the max width each would need across
+    // ALL open buffers, so a diagnostic/git sign (or fold) appearing in one
+    // buffer doesn't shift the text column when switching buffers or scrolling.
+    // The explorer pane is gutterless.
+    let (sign_w, fold_w) = if is_explorer_slot {
+        (0, 0)
+    } else {
+        stable_gutter_extra(app)
+    };
+    // Stable line-number gutter: when this buffer shows numbers, size the column
+    // to the widest needed across ALL open buffers (the biggest file's line
+    // count) so switching buffers doesn't shift the text column horizontally.
+    let own_lnum = app
+        .window_editors
+        .get(&win_id)
+        .map_or_else(|| app.slots()[slot_idx].lnum_width(), |e| e.lnum_width());
+    let num_gw_for_text = if own_lnum > 0 { max_lnum_width(app) } else { 0 };
+    // Extra padding added to the number column beyond the buffer's own width —
+    // folded into the cursor's gutter offset in `render_window` so the caret
+    // stays aligned.
+    let lnum_pad = num_gw_for_text.saturating_sub(own_lnum);
+    GutterWidths {
+        sign: sign_w,
+        fold: fold_w,
+        num: num_gw_for_text,
+        lnum_pad,
+    }
+}
+
+/// The gutter the renderer draws, or `None` when every column is empty.
+pub(super) fn pane_gutter(
+    app: &App,
+    widths: GutterWidths,
+    nu: bool,
+    rnu: bool,
+    w_cursor_row: usize,
+) -> Option<Gutter> {
+    // Relative/hybrid line numbers count from THIS window's cursor row. The
+    // focused window's editor cursor is authoritative and matches its saved
+    // `cursor_row`; an unfocused window must use its own saved row so its
+    // relative numbers don't count from the active window's cursor.
+    let cursor_row = w_cursor_row;
+    let numbers = match (nu, rnu) {
+        (false, false) => GutterNumbers::None,
+        (true, false) => GutterNumbers::Absolute,
+        (false, true) => GutterNumbers::Relative { cursor_row },
+        (true, true) => GutterNumbers::Hybrid { cursor_row },
+    };
+    // Number-column width only (sign/fold widths are tracked separately).
+    // Uses the stable cross-buffer max from `pane_gutter_widths`.
+    let GutterWidths {
+        sign: sign_w,
+        fold: fold_w,
+        num: num_gw,
+        ..
+    } = widths;
+    if num_gw > 0 || sign_w > 0 || fold_w > 0 {
+        Some(Gutter {
+            width: num_gw,
+            style: Style::default().fg(app.theme.ui.gutter),
+            line_offset: 0,
+            numbers,
+            sign_column_width: sign_w,
+            fold_column_width: fold_w,
+        })
+    } else {
+        None
+    }
 }
