@@ -1,0 +1,267 @@
+//! The command-line window (`q:`, `q/`, `q?`).
+
+use crate::app::{
+    App,
+    Origin,
+    SearchDir,
+    window,
+};
+
+/// Which history ring feeds a command-line window (issue #37).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmdLineKind {
+    /// `q:` — ex command history.
+    Ex,
+    /// `q/` — forward-search history.
+    SearchForward,
+    /// `q?` — backward-search history.
+    SearchBackward,
+}
+
+/// Transient state attached to an open command-line window.
+/// Keeps the window-id and kind so `<CR>` can re-dispatch correctly.
+#[derive(Debug, Clone)]
+pub struct CmdLineWindow {
+    /// The `WindowId` of the cmdline window in the active tab's layout.
+    ///
+    /// The slot backing the transient buffer is deliberately NOT recorded
+    /// here: `windows[win_id].slot` is the live answer, and a recorded index
+    /// silently drifts the moment an earlier slot is removed (closing the
+    /// explorer while `q:` is open) — which is exactly how
+    /// `close_cmdline_window` came to remove the wrong slot.
+    pub win_id: window::WindowId,
+    /// Which history ring this window shows.
+    pub kind: CmdLineKind,
+    /// Who opened the window: the origin whose key opened it — the feed
+    /// origin of a `q:`/`q/`/`q?` chord, the prompt's own origin when
+    /// `<C-f>` switches an ex prompt into the window, the `<C-f>` key's
+    /// origin for the search prompt (which keeps no origin of its own), or
+    /// the action's origin for `OpenCmdLineWindow`. A line committed from
+    /// the window runs with this origin, so a typed `q:` stays typed and a
+    /// mapping's `q:` records no history.
+    pub origin: Origin,
+}
+
+impl From<crate::keymap_actions::CmdLineWindowKind> for CmdLineKind {
+    fn from(k: crate::keymap_actions::CmdLineWindowKind) -> Self {
+        use crate::keymap_actions::CmdLineWindowKind as K;
+        match k {
+            K::Ex => Self::Ex,
+            K::SearchForward => Self::SearchForward,
+            K::SearchBackward => Self::SearchBackward,
+        }
+    }
+}
+
+impl App {
+    /// Open the command-line window for `kind` (`q:` / `q/` / `q?`) on
+    /// behalf of `origin`, which the committed line runs as.
+    ///
+    /// `prefill` — when `Some((text, col))`, appends `text` as a trailing line
+    /// after the history rows and positions the cursor at `(last_row, col)`.
+    /// Used by `<C-f>` mid-prompt to carry in-progress text into the window
+    /// (issue #132). Pass `None` for the normal `q:` / `q/` / `q?` path.
+    pub(crate) fn open_cmdline_window(
+        &mut self,
+        kind: CmdLineKind,
+        prefill: Option<(String, usize)>,
+        origin: Origin,
+    ) {
+        use crate::app::window::{
+            LayoutTree,
+            SplitDir,
+            Window,
+        };
+        use hjkl_buffer::View;
+        use hjkl_engine::BufferEdit;
+
+        if self.cmdline_win.is_some() {
+            return;
+        }
+
+        let history: Vec<String> = match kind {
+            CmdLineKind::Ex => self.ex_history.clone(),
+            CmdLineKind::SearchForward => self.search_history_forward.clone(),
+            CmdLineKind::SearchBackward => self.search_history_backward.clone(),
+        };
+
+        // Build buffer content: history lines + optional prefill line.
+        let content = if let Some((ref text, _)) = prefill {
+            if history.is_empty() {
+                text.clone()
+            } else {
+                format!("{}\n{}", history.join("\n"), text)
+            }
+        } else {
+            history.join("\n")
+        };
+
+        let buffer_id = self.next_buffer_id;
+        self.next_buffer_id += 1;
+        let mut view = View::new();
+        if !content.is_empty() {
+            BufferEdit::replace_all(&mut view, &content);
+        }
+        // No manual cursor placement / viewport sizing / editor-channel drain
+        // here (#151 Stage 2b — see `build_slot`'s doc): this slot has no
+        // Editor, and `seed_window_editor` below places the real cursor on
+        // the window editor once it exists, superseding any placement here.
+
+        // A line is one command or pattern: wrapped, `<CR>` would run a part.
+        let settings = hjkl_engine::Settings {
+            auto_wrap: false,
+            ..hjkl_engine::Settings::default()
+        };
+
+        let slot = crate::app::BufferSlot {
+            // The history scratch buffer is no more a user buffer than the
+            // explorer's (#63 Phase 4): `kind` keeps it out of `:ls` / `:bn`
+            // / the buffer line, where `slot_is_special` used to compare
+            // against `cmdline_win.slot_idx` — a positional index that is
+            // never re-indexed when another slot is removed.
+            kind: crate::app::BufKind::CmdLine,
+            is_new_file: true,
+            ..crate::app::BufferSlot::new(buffer_id, view, settings)
+        };
+        self.slots.push(slot);
+        let slot_idx = self.slots.len() - 1;
+
+        // Win height accounts for the prefill line too.
+        let total_lines = history.len() + if prefill.is_some() { 1 } else { 0 };
+        let win_rows = (total_lines + 1).clamp(1, 7);
+
+        // Split off a REGULAR window, never a dock: the cmdline window would
+        // otherwise land inside the explorer's fixed column, sized by the
+        // explorer's config width, and would break the "explorer is the root
+        // split's first child" shape `install_bottom_dock` keys the quickfix
+        // dock's placement off (#63 Phase 3). Same reroute `:sp` does.
+        self.focus_editor_window_for_open();
+        let focused = self.focused_window();
+        let new_win_id = self.next_window_id;
+        self.next_window_id += 1;
+        // The window snapshot's cursor position must match where we placed the
+        // editor cursor — sync_viewport_to_editor() restores from this snapshot.
+        let (win_cursor_row, win_cursor_col) = if let Some((_, col)) = prefill {
+            // Prefill adds one extra line after the history rows.
+            (history.len(), col)
+        } else {
+            (history.len().saturating_sub(1), 0)
+        };
+        self.windows.push(Some(Window::new(slot_idx)));
+        // Registered before anything looks at the window's kind.
+        self.cmdline_win = Some(CmdLineWindow {
+            win_id: new_win_id,
+            kind,
+            origin,
+        });
+        self.reconcile_window_editors();
+        self.seed_window_editor(new_win_id, win_cursor_row, win_cursor_col, 0, 0);
+
+        let total_h = ttyr::terminal::size()
+            .map_or(24, |(_, h)| h as usize)
+            .saturating_sub(1);
+        let ratio_b = (win_rows as f32 / total_h as f32).clamp(0.05, 0.45);
+        let ratio_a = 1.0 - ratio_b;
+
+        // Save current window's state before the layout changes.
+        self.sync_viewport_from_editor();
+        self.layout_mut()
+            .replace_leaf(focused, move |id| LayoutTree::Split {
+                dir: SplitDir::Horizontal,
+                ratio: ratio_a,
+                fixed: None,
+                a: Box::new(LayoutTree::Leaf(id)),
+                b: Box::new(LayoutTree::Leaf(new_win_id)),
+                last_rect: None,
+            });
+
+        // Focus the new cmdline window and restore its snapshot.
+        self.set_focused_window(new_win_id);
+        self.sync_viewport_to_editor();
+    }
+
+    /// Close the command-line window (without executing the current line),
+    /// whichever tab it is in.
+    pub(crate) fn close_cmdline_window(&mut self) {
+        let Some(win_id) = self.cmdline_win.as_ref().map(|cw| cw.win_id) else {
+            return;
+        };
+        let tab = (0..self.tabs.len()).find(|&i| self.tabs[i].layout.contains(win_id));
+        let mut new_focus = None;
+        if let Some(i) = tab {
+            // Refused only for a tab's sole leaf, which this window never is:
+            // it is split off an editor window that cannot close before it.
+            // Should it be, leave everything as it is.
+            let Ok(sibling) = self.tabs[i].layout.remove_leaf(win_id) else {
+                return;
+            };
+            if self.tabs[i].focused_window == win_id {
+                new_focus = Some((i, sibling));
+            }
+        }
+        // Remove the slot this window ACTUALLY points at, and only if it is a
+        // history slot: indices shift under it.
+        let slot_idx = self.windows[win_id].as_ref().map(|w| w.slot);
+        self.cmdline_win = None;
+        self.windows[win_id] = None;
+        self.window_folds.remove(&win_id);
+        self.window_editors.remove(&win_id);
+        if let Some(slot_idx) = slot_idx
+            && self.slots[slot_idx].kind == crate::app::BufKind::CmdLine
+        {
+            self.remove_slot(slot_idx);
+        }
+        if let Some((i, sibling)) = new_focus {
+            if i == self.active_tab {
+                self.set_focused_window(sibling);
+                self.sync_viewport_to_editor();
+            } else {
+                self.tabs[i].focused_window = sibling;
+            }
+        }
+    }
+
+    /// Execute the line at the cursor in the command-line window, then close it.
+    pub(crate) fn commit_cmdline_window(&mut self) {
+        let Some(cw) = self.cmdline_win.clone() else {
+            return;
+        };
+        let line_text = {
+            // Cursor lives on the cmdline window's own editor (#151).
+            let (row, _) = self.window_cursor(cw.win_id);
+            let ed = self.window_editor(cw.win_id);
+            let rope = ed.buffer().rope();
+            if row < rope.len_lines() {
+                hjkl_buffer::rope_line_str(&rope, row)
+            } else {
+                String::new()
+            }
+        };
+        self.close_cmdline_window();
+
+        let text = line_text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        match cw.kind {
+            CmdLineKind::Ex => {
+                self.dispatch_ex_from(&text, cw.origin);
+            }
+            CmdLineKind::SearchForward => {
+                self.search_dir = SearchDir::Forward;
+                self.commit_search(&text);
+            }
+            CmdLineKind::SearchBackward => {
+                self.search_dir = SearchDir::Backward;
+                self.commit_search(&text);
+            }
+        }
+    }
+
+    /// Returns `true` if the currently focused window is the command-line window.
+    pub(crate) fn is_cmdline_win_focused(&self) -> bool {
+        self.cmdline_win
+            .as_ref()
+            .is_some_and(|cw| cw.win_id == self.focused_window())
+    }
+}
