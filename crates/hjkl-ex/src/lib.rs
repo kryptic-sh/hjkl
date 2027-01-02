@@ -43,6 +43,7 @@ pub use expand::{
     ExpandContext,
     big_word_under_cursor,
     expand_args,
+    expand_command_args,
     expand_filename,
     filename_under_cursor,
     word_under_cursor,

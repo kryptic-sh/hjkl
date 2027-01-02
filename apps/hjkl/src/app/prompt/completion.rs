@@ -119,16 +119,20 @@ impl App {
         // Convert char-indexed col to a byte index (safe for ASCII command
         // lines, UTF-8-correct via char_indices for non-ASCII).
         let caret = field_caret_byte(field);
+        // Completion is for the command the caret is in: after a `|` that
+        // splits, that is not the line's first one.
+        let start = crate::app::ex_dispatch::command_start(&line[..caret]);
 
         // Try command-name position first.
         let (range, metas) = hjkl_ex::complete_command_meta_with_lookup(
-            &line,
-            caret,
+            &line[start..],
+            caret - start,
             crate::app::command_table::completion_names(),
             crate::app::command_table::resolve,
         );
 
         if !metas.is_empty() {
+            let range = range.start + start..range.end + start;
             // Don't surface the popup on a bare `:` (no command name typed yet):
             // it would dump every command, intercept <C-p>/<C-n> history recall,
             // and force a second <Esc> to close the empty prompt. Wait until the
@@ -179,8 +183,8 @@ impl App {
             enum_choices: &[],
         };
         let comp = hjkl_ex::complete_with_lookup(
-            &line,
-            caret,
+            &line[start..],
+            caret - start,
             crate::app::command_table::completion_names(),
             &sources,
             crate::app::command_table::resolve,
@@ -200,8 +204,9 @@ impl App {
                 item
             })
             .collect();
-        self.command_completion_range = Some(comp.replace_range.clone());
-        let popup = Completion::new(0, comp.replace_range.start, items);
+        let range = comp.replace_range.start + start..comp.replace_range.end + start;
+        self.command_completion_range = Some(range.clone());
+        let popup = Completion::new(0, range.start, items);
         self.completion = Some(popup);
     }
 
@@ -287,14 +292,24 @@ impl App {
         crate::app::command_table::resolve(token).is_some()
     }
 
-    /// Byte range of the leading command word — what
+    /// Byte range of the command word of the command being completed, or of
+    /// the one the caret is in without a popup — what
     /// [`Self::command_line_is_runnable`] resolves — after any range/count
     /// prefix (`%`, `2`, `.,$`). `None` when the field is closed.
     fn command_word_range(&self) -> Option<std::ops::Range<usize>> {
-        let line = self.command_field.as_ref()?.text();
+        let field = self.command_field.as_ref()?;
+        let line = field.text();
+        // An open popup keeps its range while the caret moves, so its command
+        // is the one to judge.
+        let at = self
+            .command_completion_range
+            .as_ref()
+            .map_or_else(|| field_caret_byte(field), |range| range.start);
+        let command = crate::app::ex_dispatch::command_start(&line[..at.min(line.len())]);
         // Both the prefix and the word are ASCII, so byte and char lengths
         // agree and these offsets index the line safely.
-        let prefix = hjkl_ex::range_prefix_len(&line).min(line.len());
+        let prefix = command + hjkl_ex::range_prefix_len(&line[command..]);
+        let prefix = prefix.min(line.len());
         let after = &line[prefix..];
         let ws = after.len() - after.trim_start().len();
         let word = after

@@ -33,8 +33,12 @@ way to run anything.
 - **Parsing:** `hjkl_ex::split_commands` splits on unescaped `|` with a
   per-command `BarRule` (`Splits`, `InArgument`, `AfterDelimitedArg`); `%`, `#`
   and `<cword>` expand only for `ExpandRule::Args` commands, and never in the
-  range or the command word. A glued expansion that starts alphanumeric (`:w%`
-  with a relative path or `C:\…`) keeps a space after the word.
+  range or the command word. A glued argument that expansion changes (`:w%`)
+  keeps a space after the word. Whether `:read` runs a shell command or reads a
+  file follows from the typed argument: `hjkl_ex::expand_command_args` returns a
+  file name that starts with `!` as `./!…`.
+- **Prompt:** Tab expands those tokens only where dispatch would, and completion
+  is for the command the caret is in, after any `|` that splits.
 
 ## Origin
 

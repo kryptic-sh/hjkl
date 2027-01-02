@@ -12,6 +12,7 @@ patch bumps.
 
 - `hjkl-lsp`: `ServerKey::for_file`, the key of the server a file attaches to.
 - `hjkl-app`: `git::stash_apply` and `git::stash_drop`.
+- `hjkl-ex`: `expand_command_args`, expansion of a command's argument.
 
 ### Changed (BREAKING)
 
@@ -30,6 +31,10 @@ patch bumps.
 
 ### Fixed
 
+- `:r` reads the file when `%`, `#`, `<cWORD>` or completion gives a name that
+  starts with `!`, and a glued `%` keeps the command as typed.
+- On the `:` line, completion is for the command the caret is in, and Tab
+  expands `%`, `#` and `<cword>` only in an argument that takes them.
 - Git actions and the status preview act only on the file or directory named,
   whatever characters its name has.
 - A hunk is staged, unstaged or reverted in a file with an unusual name.

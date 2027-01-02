@@ -274,6 +274,9 @@ fn extract_token(s: &str) -> &str {
 /// Token boundaries: a `%` or `#` not preceded by a backslash is a
 /// candidate start. `<cword>`/`<cWORD>` match literally (case-sensitive).
 /// Backslash-escaped variants `\%` `\#` are preserved as `%`/`#` literals.
+///
+/// For the argument of an ex command that is then dispatched, use
+/// [`expand_command_args`].
 pub fn expand_args(ctx: &ExpandContext<'_>, args: &str) -> String {
     let mut result = String::with_capacity(args.len());
     let mut i = 0;
@@ -321,6 +324,46 @@ pub fn expand_args(ctx: &ExpandContext<'_>, args: &str) -> String {
     }
 
     result
+}
+
+/// What precedes a file name that would otherwise read as something else.
+const FILE_PREFIX: &str = "./";
+
+/// `name` spelled so that `:read` takes it as a file: a leading `!` there
+/// names a shell command, so such a name is returned as `./!…`, the same file.
+pub(crate) fn read_file_argument(name: &str) -> String {
+    if name.trim_start().starts_with('!') {
+        format!("{FILE_PREFIX}{name}")
+    } else {
+        name.to_string()
+    }
+}
+
+/// [`expand_args`] for the argument of the command `canonical_name`.
+///
+/// What the argument is follows from the text as typed, not from what it
+/// expands to: `:read` runs an argument typed with a leading `!` as a shell
+/// command, and takes any other as a file, so an expansion that starts with `!`
+/// is returned as `./!…`. A host that expands before dispatching uses this
+/// rather than [`expand_args`].
+///
+/// `canonical_name` is the resolved name ([`ExCommand::name`]), as the
+/// dispatcher finds it: an abbreviation such as `"r"` gets no `./`.
+///
+/// Blanks before the argument are kept and none is added: where `args` was
+/// glued to the command word (`r%`), the host puts a blank between the word and
+/// the result.
+///
+/// [`ExCommand::name`]: crate::ExCommand::name
+pub fn expand_command_args(ctx: &ExpandContext<'_>, canonical_name: &str, args: &str) -> String {
+    let typed = args.trim_start();
+    let blank = &args[..args.len() - typed.len()];
+    let value = expand_args(ctx, typed);
+    if canonical_name == "read" && !typed.starts_with('!') {
+        format!("{blank}{}", read_file_argument(&value))
+    } else {
+        format!("{blank}{value}")
+    }
 }
 
 #[cfg(test)]
@@ -733,5 +776,35 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(expand_filename(&ctx, "%:h"), Some(".".to_string()));
+    }
+
+    #[test]
+    fn an_expanded_read_argument_that_starts_with_a_bang_names_a_file() {
+        let ctx = ExpandContext {
+            current_path: Some(Path::new("!cur")),
+            alt_path: Some(Path::new("!alt")),
+            cwword: Some(Cow::Borrowed("!word")),
+            ..Default::default()
+        };
+        for (typed, expected) in [
+            ("%", "./!cur"),
+            ("  #", "  ./!alt"),
+            ("<cWORD>", "./!word"),
+            ("%.bak", "./!cur.bak"),
+        ] {
+            assert_eq!(expand_command_args(&ctx, "read", typed), expected);
+        }
+    }
+
+    #[test]
+    fn a_typed_shell_command_and_other_commands_expand_as_before() {
+        let ctx = ExpandContext {
+            current_path: Some(Path::new("!cur")),
+            ..Default::default()
+        };
+        assert_eq!(expand_command_args(&ctx, "read", " !echo %"), " !echo !cur");
+        assert_eq!(expand_command_args(&ctx, "read", "!%"), "!!cur");
+        assert_eq!(expand_command_args(&ctx, "edit", "%"), "!cur");
+        assert_eq!(expand_command_args(&ctx, "grep", "%"), "!cur");
     }
 }
