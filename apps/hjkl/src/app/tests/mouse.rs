@@ -820,8 +820,8 @@ mod border_drag_tests {
     /// Definition), the menu cleared but `hover_popup` did not — its render
     /// pass overlaid stale text on the post-jump buffer.
     ///
-    /// Fix: every mouse `Down` arm (Left / Right / Middle) calls
-    /// `App::dismiss_hover_popup_on_click()` at the top.
+    /// Fix: `App::dismiss_hover_popup_on_click()` is called first by the left,
+    /// middle and right presses of `handle_mouse` (not the picker's).
     ///
     /// This unit-tests the helper itself. The "arms call it" wiring is
     /// enforced by code review — three call sites in `event_loop/mouse_events.rs`.

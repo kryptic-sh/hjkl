@@ -686,8 +686,7 @@ impl App {
         };
 
         // Dismiss hover popup — same rationale as left-click.
-        self.hover_popup = None;
-        self.hover_timer = None;
+        self.dismiss_hover_popup_on_click();
         let zone = mouse::hit_test_zone(self, me.column, me.row);
         let items = match zone {
             mouse::Zone::Code { .. } => {

@@ -43,11 +43,10 @@
   `nvim_api/`: `replace_termcodes` documents `<C-x>` for letters only but also
   turns digits into control bytes, and `byte_col_to_char_col` does not say that
   a negative column means the line end. In the event loop: `handle_key_event`
-  and `handle_resize` name `run()`, which is `run_event_loop`; `tests/mouse.rs`
-  counts three call sites of `dismiss_hover_popup_on_click`, but there are two;
-  comments in `chord_routing.rs`, `keymap_build.rs`, `hjkl-app`'s
-  `keymap_actions.rs` and the tests `lsp.rs`, `splits_windows.rs` and `misc.rs`
-  place code in `event_loop.rs` that is not there. In `app/quickfix/`:
+  and `handle_resize` name `run()`, which is `run_event_loop`; comments in
+  `chord_routing.rs`, `keymap_build.rs`, `hjkl-app`'s `keymap_actions.rs` and
+  the tests `lsp.rs`, `splits_windows.rs` and `misc.rs` place code in
+  `event_loop.rs` that is not there. In `app/quickfix/`:
   `qf_rebuild_dock_buffer` points at an argument in the module doc that is not
   there and lists `directory` and `preview_highlighters`, which `qf_dock_spans`
   does not read; the doc of `set_loclist` says it opens the popup, but it fills

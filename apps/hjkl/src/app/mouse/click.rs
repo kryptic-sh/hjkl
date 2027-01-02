@@ -121,12 +121,12 @@ fn is_word_char(c: char) -> bool {
 // ── App methods extracted from mod.rs ────────────────────────────────────────
 
 impl App {
-    /// Clear the LSP hover popup + its arming timer. Called by the
-    /// event loop at the top of every mouse-button-down arm so a click
-    /// obsoletes the rest-on-symbol state. Without this, a popup armed
-    /// at the previous mouse position can leak its cells over the
-    /// post-click render (e.g. clicking a menu's "Go to Definition"
-    /// item leaves a stale popup floating over the destination buffer).
+    /// Clear the LSP hover popup + its arming timer. Called first by the
+    /// left, middle and right presses of `handle_mouse` (not the picker's),
+    /// so a click obsoletes the rest-on-symbol state. Without this, a popup
+    /// armed at the previous mouse position can leak its cells over the
+    /// post-click render (e.g. clicking a menu's "Go to Definition" item
+    /// leaves a stale popup floating over the destination buffer).
     pub(crate) fn dismiss_hover_popup_on_click(&mut self) {
         self.hover_popup = None;
         self.hover_timer = None;
