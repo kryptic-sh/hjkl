@@ -3,7 +3,7 @@
 2026-12-30
 
 Substitute with no match pushes a Warn ("Pattern not found",
-`ex_dispatch/mod.rs`) while vim raises `E486: Pattern not found`. Since
+`ex_dispatch/effects.rs`) while vim raises `E486: Pattern not found`. Since
 `Outcome` derives `error` from Error-severity messages,
 `nvim_command("s/zzz/yyy/")` returns success where nvim errors. The oracle
 corpus case for `:s/xyz/bar/` passes today only because of this severity.
