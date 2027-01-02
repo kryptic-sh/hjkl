@@ -371,6 +371,60 @@ pub fn hit_test_zone(app: &App, col: u16, row: u16) -> Zone {
     }
 
     // ── 5. Window hit-test ────────────────────────────────────────────────
+    window_zone(app, col, row)
+}
+
+/// The zone of column `col` on the unified top bar.
+fn top_bar_zone(
+    app: &App,
+    col: u16,
+    bar_width: u16,
+    show_tab_bar: bool,
+    show_buffer_line: bool,
+) -> Zone {
+    // Check tab region first (right-aligned); tabs take priority over
+    // the padding between left and right sides.
+    if show_tab_bar {
+        let tab_ranges = tab_x_ranges(app, bar_width);
+        for (i, (start, end)) in tab_ranges.iter().enumerate() {
+            if col >= *start && col < *end {
+                // The close glyph is at end-2 (layout: `… ✕ `, so end-1 =
+                // trailing space, end-2 = glyph). Guard: entry must be ≥3
+                // cols wide to avoid misfiring on tiny truncated entries.
+                if *end >= *start + 3 && col == end - 2 {
+                    return Zone::TabBarClose { tab_idx: i };
+                }
+                return Zone::TabBar { tab_idx: i };
+            }
+        }
+    }
+    // Check buffer region (left-aligned).
+    if show_buffer_line {
+        let buf_ranges = buffer_line_x_ranges(app, bar_width);
+        // The buffer line skips special-pane slots, so the i-th displayed
+        // entry is NOT necessarily slot `i`. Map the display position to
+        // the actual slot index of the i-th non-special slot.
+        let real_indices: Vec<usize> = (0..app.slots().len())
+            .filter(|&idx| !app.slot_is_special(idx))
+            .collect();
+        for (i, (start, end)) in buf_ranges.iter().enumerate() {
+            if col >= *start && col < *end {
+                let slot_idx = real_indices.get(i).copied().unwrap_or(i);
+                // The close glyph is at end-2 (layout: `… ✕ `, so
+                // end-1 = trailing space, end-2 = glyph). Guard: entry
+                // must be ≥3 cols wide to avoid misfiring on tiny entries.
+                if *end >= *start + 3 && col == end - 2 {
+                    return Zone::BufferLineClose { slot_idx };
+                }
+                return Zone::BufferLine { slot_idx };
+            }
+        }
+    }
+    Zone::None
+}
+
+/// The zone of a cell of a window: its gutter or its text.
+fn window_zone(app: &App, col: u16, row: u16) -> Zone {
     let Some(win_id) = hit_test_window(app, col, row) else {
         return Zone::None;
     };
@@ -432,54 +486,5 @@ pub fn hit_test_zone(app: &App, col: u16, row: u16) -> Zone {
     }
 
     // cell_to_doc returned None (past EOF or outside rect).
-    Zone::None
-}
-
-/// The zone of column `col` on the unified top bar.
-fn top_bar_zone(
-    app: &App,
-    col: u16,
-    bar_width: u16,
-    show_tab_bar: bool,
-    show_buffer_line: bool,
-) -> Zone {
-    // Check tab region first (right-aligned); tabs take priority over
-    // the padding between left and right sides.
-    if show_tab_bar {
-        let tab_ranges = tab_x_ranges(app, bar_width);
-        for (i, (start, end)) in tab_ranges.iter().enumerate() {
-            if col >= *start && col < *end {
-                // The close glyph is at end-2 (layout: `… ✕ `, so end-1 =
-                // trailing space, end-2 = glyph). Guard: entry must be ≥3
-                // cols wide to avoid misfiring on tiny truncated entries.
-                if *end >= *start + 3 && col == end - 2 {
-                    return Zone::TabBarClose { tab_idx: i };
-                }
-                return Zone::TabBar { tab_idx: i };
-            }
-        }
-    }
-    // Check buffer region (left-aligned).
-    if show_buffer_line {
-        let buf_ranges = buffer_line_x_ranges(app, bar_width);
-        // The buffer line skips special-pane slots, so the i-th displayed
-        // entry is NOT necessarily slot `i`. Map the display position to
-        // the actual slot index of the i-th non-special slot.
-        let real_indices: Vec<usize> = (0..app.slots().len())
-            .filter(|&idx| !app.slot_is_special(idx))
-            .collect();
-        for (i, (start, end)) in buf_ranges.iter().enumerate() {
-            if col >= *start && col < *end {
-                let slot_idx = real_indices.get(i).copied().unwrap_or(i);
-                // The close glyph is at end-2 (layout: `… ✕ `, so
-                // end-1 = trailing space, end-2 = glyph). Guard: entry
-                // must be ≥3 cols wide to avoid misfiring on tiny entries.
-                if *end >= *start + 3 && col == end - 2 {
-                    return Zone::BufferLineClose { slot_idx };
-                }
-                return Zone::BufferLine { slot_idx };
-            }
-        }
-    }
     Zone::None
 }
