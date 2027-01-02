@@ -100,20 +100,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
 
     push_extra_segments(&mut bar, app, extras, &theme, ui);
 
-    // ── Right side ───────────────────────────────────────────────────────────
-    bar.right.push(SlSegment::Text {
-        content: position.pos_content.into(),
-        style: SlStyle::default_style()
-            .bg(ratatui_rgb_to_sl(ui.surface_bg))
-            .fg(ratatui_rgb_to_sl(ui.text)),
-    });
-    bar.right.push(SlSegment::Text {
-        content: position.pct_content.into(),
-        style: SlStyle::default_style()
-            .bg(ratatui_rgb_to_sl(ui.mode_normal_bg))
-            .fg(ratatui_rgb_to_sl(ui.on_accent))
-            .bold(),
-    });
+    push_right_segments(&mut bar, position, ui);
 
     hjkl_statusline_tui::to_line(&bar, width)
 }
@@ -421,6 +408,28 @@ fn push_extra_segments(
             *content = format!(" {loading_label} ").into();
         }
     }
+}
+
+/// Push the right-side blocks: the position, then the percentage.
+fn push_right_segments(bar: &mut Bar, position: PositionText, ui: &crate::theme::UiTheme) {
+    let PositionText {
+        pos_content,
+        pct_content,
+    } = position;
+
+    bar.right.push(SlSegment::Text {
+        content: pos_content.into(),
+        style: SlStyle::default_style()
+            .bg(ratatui_rgb_to_sl(ui.surface_bg))
+            .fg(ratatui_rgb_to_sl(ui.text)),
+    });
+    bar.right.push(SlSegment::Text {
+        content: pct_content.into(),
+        style: SlStyle::default_style()
+            .bg(ratatui_rgb_to_sl(ui.mode_normal_bg))
+            .fg(ratatui_rgb_to_sl(ui.on_accent))
+            .bold(),
+    });
 }
 
 /// Build a [`PromptTheme`] from the app's [`crate::theme::UiTheme`].
