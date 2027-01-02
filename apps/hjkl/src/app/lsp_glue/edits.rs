@@ -90,6 +90,69 @@ fn apply_text_edits(
     }
 }
 
+/// The plain text edits `edit` carries, one entry for each time it names a
+/// document, in its order. Annotated edits and file operations are left out.
+///
+/// # Errors
+///
+/// A URI that does not parse.
+fn document_edits(
+    edit: lsp_types::WorkspaceEdit,
+) -> Result<Vec<(url::Url, Vec<lsp_types::TextEdit>)>, String> {
+    // Collect (url, Vec<TextEdit>) pairs from either .changes or .document_changes.
+    let mut file_edits: Vec<(url::Url, Vec<lsp_types::TextEdit>)> = Vec::new();
+
+    if let Some(doc_changes) = edit.document_changes {
+        match doc_changes {
+            lsp_types::DocumentChanges::Edits(edits) => {
+                for tde in edits {
+                    let url: url::Url = url::Url::parse(tde.text_document.uri.as_str())
+                        .map_err(|e| format!("bad URI: {e}"))?;
+                    let text_edits: Vec<lsp_types::TextEdit> = tde
+                        .edits
+                        .into_iter()
+                        .filter_map(|e| match e {
+                            lsp_types::OneOf::Left(te) => Some(te),
+                            lsp_types::OneOf::Right(_) => None, // skip annotated edits
+                        })
+                        .collect();
+                    file_edits.push((url, text_edits));
+                }
+            }
+            lsp_types::DocumentChanges::Operations(ops) => {
+                for op in ops {
+                    match op {
+                        lsp_types::DocumentChangeOperation::Edit(tde) => {
+                            let url: url::Url = url::Url::parse(tde.text_document.uri.as_str())
+                                .map_err(|e| format!("bad URI: {e}"))?;
+                            let text_edits: Vec<lsp_types::TextEdit> = tde
+                                .edits
+                                .into_iter()
+                                .filter_map(|e| match e {
+                                    lsp_types::OneOf::Left(te) => Some(te),
+                                    lsp_types::OneOf::Right(_) => None,
+                                })
+                                .collect();
+                            file_edits.push((url, text_edits));
+                        }
+                        lsp_types::DocumentChangeOperation::Op(_) => {
+                            // TODO: file create/rename/delete not supported in Phase 5.
+                        }
+                    }
+                }
+            }
+        }
+    } else if let Some(changes) = edit.changes {
+        for (uri, edits) in changes {
+            let url: url::Url =
+                url::Url::parse(uri.as_str()).map_err(|e| format!("bad URI: {e}"))?;
+            file_edits.push((url, edits));
+        }
+    }
+
+    Ok(file_edits)
+}
+
 impl App {
     // ── Code actions ──────────────────────────────────────────────────────
 
@@ -351,56 +414,7 @@ impl App {
         edit: lsp_types::WorkspaceEdit,
         encoding: hjkl_lsp::PositionEncoding,
     ) -> Result<usize, String> {
-        // Collect (url, Vec<TextEdit>) pairs from either .changes or .document_changes.
-        let mut file_edits: Vec<(url::Url, Vec<lsp_types::TextEdit>)> = Vec::new();
-
-        if let Some(doc_changes) = edit.document_changes {
-            match doc_changes {
-                lsp_types::DocumentChanges::Edits(edits) => {
-                    for tde in edits {
-                        let url: url::Url = url::Url::parse(tde.text_document.uri.as_str())
-                            .map_err(|e| format!("bad URI: {e}"))?;
-                        let text_edits: Vec<lsp_types::TextEdit> = tde
-                            .edits
-                            .into_iter()
-                            .filter_map(|e| match e {
-                                lsp_types::OneOf::Left(te) => Some(te),
-                                lsp_types::OneOf::Right(_) => None, // skip annotated edits
-                            })
-                            .collect();
-                        file_edits.push((url, text_edits));
-                    }
-                }
-                lsp_types::DocumentChanges::Operations(ops) => {
-                    for op in ops {
-                        match op {
-                            lsp_types::DocumentChangeOperation::Edit(tde) => {
-                                let url: url::Url = url::Url::parse(tde.text_document.uri.as_str())
-                                    .map_err(|e| format!("bad URI: {e}"))?;
-                                let text_edits: Vec<lsp_types::TextEdit> = tde
-                                    .edits
-                                    .into_iter()
-                                    .filter_map(|e| match e {
-                                        lsp_types::OneOf::Left(te) => Some(te),
-                                        lsp_types::OneOf::Right(_) => None,
-                                    })
-                                    .collect();
-                                file_edits.push((url, text_edits));
-                            }
-                            lsp_types::DocumentChangeOperation::Op(_) => {
-                                // TODO: file create/rename/delete not supported in Phase 5.
-                            }
-                        }
-                    }
-                }
-            }
-        } else if let Some(changes) = edit.changes {
-            for (uri, edits) in changes {
-                let url: url::Url =
-                    url::Url::parse(uri.as_str()).map_err(|e| format!("bad URI: {e}"))?;
-                file_edits.push((url, edits));
-            }
-        }
+        let file_edits = document_edits(edit)?;
 
         // Merge entries that name the SAME file before applying anything.
         // `documentChanges` is a JSON array and the spec lets a server emit
