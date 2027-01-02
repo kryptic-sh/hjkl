@@ -155,19 +155,7 @@ impl App {
 
         self.move_explorer_cursor_to_result(&result_paths);
 
-        // Spawn a background buffer for each newly-created file WITHOUT focusing
-        // it — `open_new_slot` just builds the slot (no window/focus change), so
-        // a long restructure session stays in the explorer. Skip files already
-        // open in a slot.
-        for path in newly_created {
-            let already = self
-                .slots
-                .iter()
-                .any(|s| s.filename.as_deref() == Some(path.as_path()));
-            if !already && let Ok(idx) = self.open_new_slot(path) {
-                self.check_and_arm_opened_slot(idx);
-            }
-        }
+        self.open_created_files(newly_created);
     }
 
     /// The explorer buffer's unreconciled change, once it can be applied: the
@@ -352,6 +340,22 @@ impl App {
             });
             if let Some((_win_id, row)) = target {
                 self.set_explorer_window_cursor(row, 0, None);
+            }
+        }
+    }
+
+    fn open_created_files(&mut self, newly_created: Vec<PathBuf>) {
+        // Spawn a background buffer for each newly-created file WITHOUT focusing
+        // it — `open_new_slot` just builds the slot (no window/focus change), so
+        // a long restructure session stays in the explorer. Skip files already
+        // open in a slot.
+        for path in newly_created {
+            let already = self
+                .slots
+                .iter()
+                .any(|s| s.filename.as_deref() == Some(path.as_path()));
+            if !already && let Ok(idx) = self.open_new_slot(path) {
+                self.check_and_arm_opened_slot(idx);
             }
         }
     }
