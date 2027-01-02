@@ -3,10 +3,50 @@
 use hjkl_engine::Host;
 use hjkl_engine_tui::EditorRatatuiExt;
 
-use hjkl_buffer::FoldIndex;
+use hjkl_buffer::{
+    FoldIndex,
+    View,
+};
 
 use super::App;
 use super::syntax::DetectOptions;
+
+/// `height` screen rows from `top`, as a count of document rows: closed folds
+/// hide rows that take no screen row.
+fn height_past_folds(buf: &View, top: usize, height: usize) -> usize {
+    // BUG 1 fix: `height` is measured in SCREEN rows, but closed folds
+    // hide doc rows without consuming a screen row.  The renderer walks
+    // more doc rows than `height` to fill the screen; rows beyond
+    // `top + height` would miss syntax spans.  Expand the requested
+    // doc-row range by counting hidden rows inside it so the syntax
+    // layer covers the full visible doc range.
+    //
+    // One fold snapshot for the whole walk (`with_folds` holds the
+    // content lock once) instead of `is_row_hidden` per row, which
+    // re-locked and deep-cloned the fold `Vec` O(height) times per
+    // syntax recompute. `row_count()` locks too, so it is read first.
+    let row_count = buf.row_count();
+    buf.with_folds(|folds| {
+        // One merged-interval index for the whole walk: each "is this
+        // doc row hidden" query is O(log F) instead of a linear scan
+        // of the fold list per row.
+        let fold_index = FoldIndex::new(folds);
+        let mut screen = 0usize;
+        let mut doc = top;
+        while screen < height && doc < row_count {
+            if fold_index.hides_row(doc) {
+                // Hidden rows cost no screen rows but advance doc.
+                doc += 1;
+            } else {
+                screen += 1;
+                doc += 1;
+            }
+        }
+        // `doc` is now the first doc row beyond the visible window.
+        // The span range must cover `top..doc`, i.e. `doc - top` rows.
+        doc.saturating_sub(top).max(height)
+    })
+}
 
 impl App {
     /// Re-attach the grammar for `slot_idx`, honouring the slot's already
@@ -133,38 +173,7 @@ impl App {
         self.sync_highlight_options();
         let buf = self.slots[active_idx].buffer();
 
-        // BUG 1 fix: `height` is measured in SCREEN rows, but closed folds
-        // hide doc rows without consuming a screen row.  The renderer walks
-        // more doc rows than `height` to fill the screen; rows beyond
-        // `top + height` would miss syntax spans.  Expand the requested
-        // doc-row range by counting hidden rows inside it so the syntax
-        // layer covers the full visible doc range.
-        //
-        // One fold snapshot for the whole walk (`with_folds` holds the
-        // content lock once) instead of `is_row_hidden` per row, which
-        // re-locked and deep-cloned the fold `Vec` O(height) times per
-        // syntax recompute. `row_count()` locks too, so it is read first.
-        let row_count = buf.row_count();
-        let effective_height = buf.with_folds(|folds| {
-            // One merged-interval index for the whole walk: each "is this
-            // doc row hidden" query is O(log F) instead of a linear scan
-            // of the fold list per row.
-            let fold_index = FoldIndex::new(folds);
-            let mut screen = 0usize;
-            let mut doc = top;
-            while screen < height && doc < row_count {
-                if fold_index.hides_row(doc) {
-                    // Hidden rows cost no screen rows but advance doc.
-                    doc += 1;
-                } else {
-                    screen += 1;
-                    doc += 1;
-                }
-            }
-            // `doc` is now the first doc row beyond the visible window.
-            // The span range must cover `top..doc`, i.e. `doc - top` rows.
-            doc.saturating_sub(top).max(height)
-        });
+        let effective_height = height_past_folds(buf, top, height);
 
         let out = self
             .syntax
