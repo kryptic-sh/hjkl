@@ -5,6 +5,13 @@ use std::path::PathBuf;
 
 use crate::app::App;
 
+/// A change of the explorer buffer that has not been reconciled.
+struct PendingEdit {
+    slot_idx: usize,
+    /// The buffer's `dirty_gen`.
+    cur_gen: u64,
+}
+
 impl App {
     /// Rebuild the explorer buffer text (after expand/collapse). Keeps the
     /// cursor row on the same path when possible.
@@ -103,45 +110,9 @@ impl App {
     /// `redo_stack` journal (see [`App::explorer_undo`] /
     /// [`App::explorer_redo`]).
     pub(crate) fn maybe_reconcile_explorer(&mut self) {
-        use hjkl_engine::VimMode;
-
-        // Nothing to do if the explorer is not open.
-        if self.tabs[self.active_tab].explorer.is_none() {
-            return;
-        }
-
-        // Find the explorer slot index.
-        let Some(slot_idx) = self.explorer_slot_idx() else {
+        let Some(PendingEdit { slot_idx, cur_gen }) = self.pending_explorer_edit() else {
             return;
         };
-
-        // Must be in Normal mode — don't reconcile mid-edit. The mode lives on
-        // the explorer window's editor (#151 Phase D). When no window editor
-        // exists yet (e.g. unit tests that drive the explorer without running
-        // the reconcile tick — #151 Stage 2b: there's no slot-level editor to
-        // fall back to anymore), default to Normal — an editor that was never
-        // dispatched is always at rest in Normal mode, which is exactly what
-        // the old slot-bridge-editor fallback always read too.
-        let vim_mode = self.tabs[self.active_tab]
-            .explorer
-            .as_ref()
-            .and_then(|e| self.window_editors.get(&e.win_id))
-            .map_or(VimMode::Normal, |ed| ed.vim_mode());
-        if vim_mode != VimMode::Normal {
-            return;
-        }
-
-        // Read the buffer's current dirty_gen.
-        let cur_gen = self.slots[slot_idx].buffer().dirty_gen();
-
-        // Guard: nothing changed since last reconcile.
-        let last_gen = self.tabs[self.active_tab]
-            .explorer
-            .as_ref()
-            .map_or(0, |ep| ep.last_reconcile_gen);
-        if cur_gen == last_gen {
-            return;
-        }
 
         // Clone what we need out of the tab's explorer pane before borrowing
         // self mutably.
@@ -293,6 +264,47 @@ impl App {
                 self.check_and_arm_opened_slot(idx);
             }
         }
+    }
+
+    /// The explorer buffer's unreconciled change, once it can be applied: the
+    /// explorer is open and in Normal mode.
+    fn pending_explorer_edit(&self) -> Option<PendingEdit> {
+        use hjkl_engine::VimMode;
+
+        // Nothing to do if the explorer is not open.
+        self.tabs[self.active_tab].explorer.as_ref()?;
+
+        // Find the explorer slot index.
+        let slot_idx = self.explorer_slot_idx()?;
+
+        // Must be in Normal mode — don't reconcile mid-edit. The mode lives on
+        // the explorer window's editor (#151 Phase D). When no window editor
+        // exists yet (e.g. unit tests that drive the explorer without running
+        // the reconcile tick — #151 Stage 2b: there's no slot-level editor to
+        // fall back to anymore), default to Normal — an editor that was never
+        // dispatched is always at rest in Normal mode, which is exactly what
+        // the old slot-bridge-editor fallback always read too.
+        let vim_mode = self.tabs[self.active_tab]
+            .explorer
+            .as_ref()
+            .and_then(|e| self.window_editors.get(&e.win_id))
+            .map_or(VimMode::Normal, |ed| ed.vim_mode());
+        if vim_mode != VimMode::Normal {
+            return None;
+        }
+
+        // Read the buffer's current dirty_gen.
+        let cur_gen = self.slots[slot_idx].buffer().dirty_gen();
+
+        // Guard: nothing changed since last reconcile.
+        let last_gen = self.tabs[self.active_tab]
+            .explorer
+            .as_ref()
+            .map_or(0, |ep| ep.last_reconcile_gen);
+        if cur_gen == last_gen {
+            return None;
+        }
+        Some(PendingEdit { slot_idx, cur_gen })
     }
 
     /// After a reconcile transaction touched disk, keep open buffers
