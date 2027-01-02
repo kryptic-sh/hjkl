@@ -15,6 +15,7 @@ use super::{
 use crate::syntax::{
     self,
     BufferId,
+    SyntaxLayer,
 };
 use anyhow::Result;
 use hjkl_app::git_worker::{
@@ -86,6 +87,36 @@ fn resolve_icon_mode(icons: &str, glyphs: capr::Glyphs) -> hjkl_icons::IconMode 
     })
 }
 
+/// The syntax layer with the grammar directory and the theme it was built on.
+/// Dropped in field order: the layer first.
+struct SyntaxStack {
+    syntax: SyntaxLayer,
+    directory: std::sync::Arc<hjkl_lang::LanguageDirectory>,
+    theme: crate::theme::AppTheme,
+}
+
+fn load_syntax_stack() -> Result<SyntaxStack> {
+    // Load the app theme up front and build the syntax layer with the
+    // override theme — so apps/hjkl renders with the website palette
+    // (hjkl-bonsai's bundled DotFallbackTheme is left untouched
+    // for other consumers).
+    let theme = crate::theme::AppTheme::default_dark();
+    let mut directory = hjkl_lang::LanguageDirectory::new()?;
+    if hjkl_engine::policy::fs_restricted() {
+        // Restricted RPC modes (`--nvim-api` / `--embed`): never let a
+        // remote caller force a network clone+compile+dlopen on demand —
+        // resolve grammars from the cache / on-disk tiers only.
+        directory.set_allow_remote(false);
+    }
+    let directory = std::sync::Arc::new(directory);
+    let syntax = syntax::layer_with_theme(theme.syntax.clone(), directory.clone());
+    Ok(SyntaxStack {
+        syntax,
+        directory,
+        theme,
+    })
+}
+
 impl App {
     /// Build a fresh [`App`], optionally loading `filename` from disk.
     ///
@@ -149,20 +180,11 @@ impl App {
         non_interactive: bool,
         session: AppSession,
     ) -> Result<Self> {
-        // Load the app theme up front and build the syntax layer with the
-        // override theme — so apps/hjkl renders with the website palette
-        // (hjkl-bonsai's bundled DotFallbackTheme is left untouched
-        // for other consumers).
-        let theme = crate::theme::AppTheme::default_dark();
-        let mut directory = hjkl_lang::LanguageDirectory::new()?;
-        if hjkl_engine::policy::fs_restricted() {
-            // Restricted RPC modes (`--nvim-api` / `--embed`): never let a
-            // remote caller force a network clone+compile+dlopen on demand —
-            // resolve grammars from the cache / on-disk tiers only.
-            directory.set_allow_remote(false);
-        }
-        let directory = std::sync::Arc::new(directory);
-        let mut syntax = syntax::layer_with_theme(theme.syntax.clone(), directory.clone());
+        let SyntaxStack {
+            theme,
+            directory,
+            mut syntax,
+        } = load_syntax_stack()?;
         let buffer_id: BufferId = 1;
         // App::new uses bundled config defaults; `build_app` in main.rs wires
         // the XDG-merged value via `with_config` after construction. For build_slot's
