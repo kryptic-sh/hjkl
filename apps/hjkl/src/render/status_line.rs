@@ -95,17 +95,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     // We use char counts to stay consistent with Bar::layout.
     let position = position_text(app);
 
-    let loading_label = loading_label(app);
-
-    let (diag_count_content, diag_fg) = diag_count(app, &theme);
-
-    // Search count content.
-    let search_count_content: String = search_count(app)
-        .map(|(idx, total)| format!(" [{idx}/{total}] "))
-        .unwrap_or_default();
-
-    // Dirty marker content.
-    let dirty_content = if app.active_is_dirty() { " ● " } else { "" };
+    let extras = left_extras(app, &theme);
 
     // Compute available chars for filename:
     // total = left_fixed + " " + name + suffix + " " + dirty + search + diag + loading + pos + pct
@@ -124,18 +114,18 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
         }
     };
     let right_chars = position.pos_content.chars().count() + position.pct_content.chars().count();
-    let loading_chars = if loading_label.is_empty() {
+    let loading_chars = if extras.loading_label.is_empty() {
         0
     } else {
-        loading_label.chars().count() + 2 // " ... "
+        extras.loading_label.chars().count() + 2 // " ... "
     };
     let reserved = mode_chars
         + pending_chars
         + 2 // " name "
         + suffix.chars().count()
-        + dirty_content.chars().count()
-        + search_count_content.chars().count()
-        + diag_count_content.chars().count()
+        + extras.dirty_content.chars().count()
+        + extras.search_count_content.chars().count()
+        + extras.diag_count_content.chars().count()
         + loading_chars
         + right_chars;
     let avail_for_name = w.saturating_sub(reserved);
@@ -148,35 +138,36 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
         bar.left.push(seg);
     }
 
-    if !search_count_content.is_empty() {
+    if !extras.search_count_content.is_empty() {
         bar.left.push(search_count_segment(
             0, // dummy — we use raw content via loading_segment
             0, &theme,
         ));
         // Replace last segment with the actual pre-formatted content.
         if let Some(SlSegment::Text { content, .. }) = bar.left.last_mut() {
-            *content = search_count_content.into();
+            *content = extras.search_count_content.into();
         }
     }
 
-    if !diag_count_content.is_empty() {
+    if !extras.diag_count_content.is_empty() {
         // Color by highest severity — routed through StatusTheme so the host
         // controls the palette (adapts to terminal-named colors vs RGB).
         // `diag_fg` was computed in the same pass as `diag_count_content`
         // above, so the segment builder does not re-scan the diagnostics.
         bar.left.push(SlSegment::Text {
-            content: diag_count_content.into(),
+            content: extras.diag_count_content.into(),
             style: SlStyle::default_style()
                 .bg(ratatui_rgb_to_sl(ui.surface_bg))
-                .fg(diag_fg),
+                .fg(extras.diag_fg),
         });
     }
 
-    if !loading_label.is_empty() {
-        bar.left.push(loading_segment(&loading_label, "", &theme));
+    if !extras.loading_label.is_empty() {
+        bar.left
+            .push(loading_segment(&extras.loading_label, "", &theme));
         // Fix content: loading_segment adds " frame label " but we want " frame+label "
         if let Some(SlSegment::Text { content, .. }) = bar.left.last_mut() {
-            *content = format!(" {loading_label} ").into();
+            *content = format!(" {} ", extras.loading_label).into();
         }
     }
 
@@ -265,6 +256,39 @@ fn position_text(app: &App) -> PositionText {
     PositionText {
         pos_content,
         pct_content,
+    }
+}
+
+/// What the left-side blocks after the file name show.
+struct LeftExtras {
+    loading_label: String,
+    diag_count_content: String,
+    diag_fg: SlColor,
+    search_count_content: String,
+    dirty_content: &'static str,
+}
+
+/// Read the loading, diagnostic, search count and dirty blocks, before the
+/// file name is cut to the room they leave.
+fn left_extras(app: &App, theme: &StatusTheme) -> LeftExtras {
+    let loading_label = loading_label(app);
+
+    let (diag_count_content, diag_fg) = diag_count(app, theme);
+
+    // Search count content.
+    let search_count_content: String = search_count(app)
+        .map(|(idx, total)| format!(" [{idx}/{total}] "))
+        .unwrap_or_default();
+
+    // Dirty marker content.
+    let dirty_content = if app.active_is_dirty() { " ● " } else { "" };
+
+    LeftExtras {
+        loading_label,
+        diag_count_content,
+        diag_fg,
+        search_count_content,
+        dirty_content,
     }
 }
 
