@@ -98,32 +98,7 @@ pub fn build_slot(
 
     let swap = swap_owner::initial_swap_state(path.as_deref(), swap_root, session);
 
-    // Cross-session cursor restore. Best-effort:
-    // look up the last-known cursor for this file and clamp it to the freshly
-    // loaded content. Never errors, never blocks — a missing / corrupt store
-    // just leaves the cursor at (0, 0). Independent of the swap/undofile: the
-    // store survives external change by clamping. Skip new (nonexistent) files.
-    // Seeding the cursor onto this slot's `View` here means the first window
-    // editor built for the slot inherits it (see `App::make_view_editor`).
-    if session.persist_state
-        && config.editor.restore_cursor
-        && let Some(ref p) = path
-        && !is_new_file
-    {
-        let canonical = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
-        if let Some(st) = hjkl_app::filestate::lookup(&canonical.to_string_lossy()) {
-            // Always clamp to the current buffer bounds (char columns, not
-            // bytes — `clamp_position` clamps col to the line's char count). On
-            // a content-hash match the stored position is in-bounds so the
-            // clamp is a no-op ⇒ exact restore; on a mismatch the row/col still
-            // land as close as possible, matching vim's `'"` best-effort.
-            let clamped = buffer.clamp_position(hjkl_buffer::Position::new(
-                st.cursor.0 as usize,
-                st.cursor.1 as usize,
-            ));
-            buffer.set_cursor(clamped);
-        }
-    }
+    restore_cursor(&mut buffer, path.as_deref(), is_new_file, config, session);
 
     // Cross-session persistent undo. Best-effort,
     // content-hash gated: if an undofile exists AND its stored hash matches the
@@ -305,6 +280,41 @@ fn set_slot_language(
             None => {
                 let _ = syntax.set_language_for_path(buffer_id, p);
             }
+        }
+    }
+}
+
+fn restore_cursor(
+    buffer: &mut View,
+    path: Option<&Path>,
+    is_new_file: bool,
+    config: &hjkl_app::config::Config,
+    session: AppSession,
+) {
+    // Cross-session cursor restore. Best-effort:
+    // look up the last-known cursor for this file and clamp it to the freshly
+    // loaded content. Never errors, never blocks — a missing / corrupt store
+    // just leaves the cursor at (0, 0). Independent of the swap/undofile: the
+    // store survives external change by clamping. Skip new (nonexistent) files.
+    // Seeding the cursor onto this slot's `View` here means the first window
+    // editor built for the slot inherits it (see `App::make_view_editor`).
+    if session.persist_state
+        && config.editor.restore_cursor
+        && let Some(p) = path
+        && !is_new_file
+    {
+        let canonical = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if let Some(st) = hjkl_app::filestate::lookup(&canonical.to_string_lossy()) {
+            // Always clamp to the current buffer bounds (char columns, not
+            // bytes — `clamp_position` clamps col to the line's char count). On
+            // a content-hash match the stored position is in-bounds so the
+            // clamp is a no-op ⇒ exact restore; on a mismatch the row/col still
+            // land as close as possible, matching vim's `'"` best-effort.
+            let clamped = buffer.clamp_position(hjkl_buffer::Position::new(
+                st.cursor.0 as usize,
+                st.cursor.1 as usize,
+            ));
+            buffer.set_cursor(clamped);
         }
     }
 }
