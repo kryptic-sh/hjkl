@@ -12,6 +12,7 @@ pub mod apply;
 mod edit;
 mod fs_steps;
 mod git;
+mod keys;
 mod pane;
 pub mod reconcile;
 mod render;
