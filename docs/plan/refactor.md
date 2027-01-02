@@ -110,7 +110,7 @@ large `.toml` and `.scm` files are data.
 | `crates/hjkl-vim/src/vim/insert_bridges.rs`  | 1139 / 0     | leave: one job, the insert-mode keys                                       |
 | `crates/hjkl-layout/src/lib.rs`              | 1109 / 1141  | leave: one job, the layout tree                                            |
 | `crates/hjkl-vim/src/vim/text_object_ops.rs` | 1098 / 362   | reflow, indent and case out (E13)                                          |
-| `apps/hjkl/src/main.rs`                      | 1023 / 550   | `cli.rs` and the swap listing out (A12)                                    |
+| `apps/hjkl/src/main.rs`                      | 1023 / 550   | `cli/`, the swap listing and the scriptin decoder out (A12)                |
 | `crates/hjkl-app/src/git.rs`                 | 1020 / 887   | `git/`: status, changes, hunks, git commands, blame (L11)                  |
 
 ### Smaller files with a second responsibility
