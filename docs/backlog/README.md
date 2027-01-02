@@ -6,6 +6,7 @@ deletes its file and its line.
 
 ## Waiting on the owner
 
+- [Land the reviewed stack, and decide on a release](land-reviewed-stack.md)
 - [Take the next update of the shared agent rules](agents-template-sync.md)
 - [`:Anvil uninstall` keeps the checksum and can report a false success](anvil-uninstall.md)
 - [CI compares the corpus with neovim only weekly](ci-compare-with-neovim.md)
@@ -41,6 +42,7 @@ deletes its file and its line.
 - [Ex commands that scroll may pull the cursor back](ex-scroll-cursor-pullback.md)
 - [Ragged edges in the command expand rules](expand-rule-edges.md)
 - [Explorer edits: cases that go wrong](explorer-edit-gaps.md)
+- [An automatic reload that fails says nothing](failed-reload-is-silent.md)
 - [Fold memo goes stale for `foldmarker` and `foldlevelstart`](fold-memo-stale-settings.md)
 - [`foldopen` lacks `quickfix` and `tag`](foldopen-classes.md)
 - [`:global`/`:vglobal` run only five inner commands, and `:|` is dropped](global-inner-commands.md)
@@ -58,6 +60,7 @@ deletes its file and its line.
 - [A recording keeps only `@` from `@a`](macro-recording-drops-register.md)
 - [The bar rule for `:make`/`:lmake` against the pinned neovim](make-bar-rule-0125.md)
 - [Edges of mapping replay through the key route](mapping-replay-edges.md)
+- [Clicks in the top bar and the picker miss what is drawn](mouse-clicks-miss.md)
 - [The needs gate refuses some commands vim allows](needs-over-refusals.md)
 - [`:new` and `:vnew` ignore their file argument](new-window-ignores-arg.md)
 - [`-n` recovers a scratch buffer and deletes its only copy](orphan-recovery-without-swap.md)
