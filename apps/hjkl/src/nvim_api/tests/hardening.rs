@@ -6,6 +6,7 @@ use super::super::coords::{
     resolve_text_col,
     resolve_text_row,
 };
+use super::super::params::map_get;
 use super::super::server::LimitedReader;
 use super::*;
 use rmpv::Value;

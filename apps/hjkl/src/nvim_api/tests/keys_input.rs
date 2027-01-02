@@ -1,5 +1,7 @@
 //! Termcode, exec2, feedkeys, keymap, and visual getpos/line/col tests.
 
+use super::super::input::replace_termcodes;
+use super::super::params::map_get;
 use super::*;
 use hjkl_vim::VimEditorExt;
 use rmpv::Value;
