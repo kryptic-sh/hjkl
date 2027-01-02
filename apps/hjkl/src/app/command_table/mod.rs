@@ -88,7 +88,7 @@ pub use hjkl_ex::ExpandRule;
 
 /// What a command needs from the editor before it can run.
 ///
-/// `dispatch_ex_inner` calls [`Needs::refuse`] once, after range admission and
+/// `run_table_command` calls [`Needs::refuse`] once, after range admission and
 /// before the handler; the checks run in field order and each one emits the
 /// exact error its handler used to push. Shared helpers keep their own guard
 /// until their other callers go through the table.

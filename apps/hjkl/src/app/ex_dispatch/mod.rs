@@ -156,6 +156,23 @@ impl App {
         let canonical = with_canonical_name(body);
         let body: &str = &canonical;
 
+        if matches!(
+            self.run_table_command(body, origin, range),
+            command_table::Handled::FallThrough
+        ) {
+            self.dispatch_ex_fallthrough(raw, origin);
+        }
+    }
+
+    /// Offer `body`, the line past its range with the canonical command name,
+    /// to the app table. [`command_table::Handled::FallThrough`] leaves the
+    /// line to `hjkl-ex`.
+    fn run_table_command(
+        &mut self,
+        body: &str,
+        origin: Origin,
+        range: Option<hjkl_ex::LineRange>,
+    ) -> command_table::Handled {
         // The app's command table: one lookup decides the app-side commands
         // (and the `:map` family). A range on an entry that declares none
         // leaves the line to the `hjkl-ex` tail, as it did before the table;
@@ -165,17 +182,11 @@ impl App {
             && spec.range.admits(range)
         {
             if spec.needs.refuse(self) {
-                return;
+                return command_table::Handled::Done;
             }
-            if matches!(
-                (spec.handler)(self, body, origin, range),
-                command_table::Handled::Done
-            ) {
-                return;
-            }
+            return (spec.handler)(self, body, origin, range);
         }
-
-        self.dispatch_ex_fallthrough(raw, origin);
+        command_table::Handled::FallThrough
     }
 
     /// The rest of ex dispatch for commands the app table does not claim:
