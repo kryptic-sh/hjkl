@@ -46,7 +46,7 @@ impl App {
     /// Routing by domain — each cluster delegates to a focused sub-dispatcher
     /// that lives in the corresponding glue module:
     ///   - picker opens    → inline (3 one-liners)
-    ///   - git actions     → `picker_glue::dispatch_git_action`
+    ///   - git actions     → `picker_glue::git::dispatch_git_action`
     ///   - LSP actions     → `lsp_glue::dispatch_lsp_action`
     ///   - window actions  → `window::dispatch_window_action` (incl. TmuxNavigate)
     ///   - buffer actions  → `buffer_ops::dispatch_buffer_action`
