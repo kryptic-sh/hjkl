@@ -153,6 +153,53 @@ fn document_edits(
     Ok(file_edits)
 }
 
+/// The edits of one document: its URL, the path it names if it names a
+/// file, and every edit aimed at it.
+struct FileEdits {
+    url: url::Url,
+    path: Option<std::path::PathBuf>,
+    edits: Vec<lsp_types::TextEdit>,
+}
+
+/// Join the entries that name one file, in the order of their first
+/// appearance.
+fn merge_by_file(file_edits: Vec<(url::Url, Vec<lsp_types::TextEdit>)>) -> Vec<FileEdits> {
+    // Merge entries that name the SAME file before applying anything.
+    // `documentChanges` is a JSON array and the spec lets a server emit
+    // several `TextDocumentEdit`s for one document, every one with ranges
+    // computed against the ORIGINAL document. `apply_text_edits` keeps
+    // applied edits from shifting queued ones only within one call, so
+    // applying a second entry on its own would land at stale offsets and
+    // silently corrupt the buffer. Concatenating a file's entries puts all
+    // of its edits in one call. Keep the entries in their order: it
+    // decides the order of the texts that inserts at one position leave.
+    //
+    // Group on the RESOLVED PATH, not the raw URL string: two spellings
+    // (percent-encoding, `..` segments) can name the same file. A URL
+    // that resolves to no path can't be compared this way, so each such
+    // entry stays its own group and still hits the `non-file URI` error of
+    // `apply_workspace_edit_inner` with its own URL. First-appearance order is
+    // preserved (no sort by path) so application order stays deterministic.
+    let mut merged: Vec<FileEdits> = Vec::new();
+    for (url, edits) in file_edits {
+        let target_path = hjkl_lsp::uri::to_path(&url);
+        let existing = target_path.as_ref().and_then(|tp| {
+            merged
+                .iter_mut()
+                .find(|file| file.path.as_ref().is_some_and(|q| q == tp))
+        });
+        match existing {
+            Some(file) => file.edits.extend(edits),
+            None => merged.push(FileEdits {
+                url,
+                path: target_path,
+                edits,
+            }),
+        }
+    }
+    merged
+}
+
 impl App {
     // ── Code actions ──────────────────────────────────────────────────────
 
@@ -416,40 +463,7 @@ impl App {
     ) -> Result<usize, String> {
         let file_edits = document_edits(edit)?;
 
-        // Merge entries that name the SAME file before applying anything.
-        // `documentChanges` is a JSON array and the spec lets a server emit
-        // several `TextDocumentEdit`s for one document, every one with ranges
-        // computed against the ORIGINAL document. `apply_text_edits` keeps
-        // applied edits from shifting queued ones only within one call, so
-        // applying a second entry on its own would land at stale offsets and
-        // silently corrupt the buffer. Concatenating a file's entries puts all
-        // of its edits in one call. Keep the entries in their order: it
-        // decides the order of the texts that inserts at one position leave.
-        //
-        // Group on the RESOLVED PATH, not the raw URL string: two spellings
-        // (percent-encoding, `..` segments) can name the same file. A URL
-        // that resolves to no path can't be compared this way, so each such
-        // entry stays its own group and still hits the `non-file URI` error
-        // below with its own URL. First-appearance order is preserved (no
-        // sort by path) so application order stays deterministic.
-        let mut merged: Vec<(
-            url::Url,
-            Option<std::path::PathBuf>,
-            Vec<lsp_types::TextEdit>,
-        )> = Vec::new();
-        for (url, edits) in file_edits {
-            let target_path = hjkl_lsp::uri::to_path(&url);
-            let existing = target_path.as_ref().and_then(|tp| {
-                merged
-                    .iter_mut()
-                    .find(|(_, p, _)| p.as_ref().is_some_and(|q| q == tp))
-            });
-            match existing {
-                Some((_, _, acc)) => acc.extend(edits),
-                None => merged.push((url, target_path, edits)),
-            }
-        }
-        let file_edits = merged;
+        let file_edits = merge_by_file(file_edits);
 
         // Active LSP workspace roots, for the out-of-root warning below.
         // When no server is tracked yet (`lsp_state` empty) fall back to the
@@ -465,7 +479,12 @@ impl App {
         // "{count} files changed", and a server that split one file across two
         // `TextDocumentEdit`s must not inflate it.
         let count = file_edits.len();
-        for (url, target_path, edits) in file_edits {
+        for FileEdits {
+            url,
+            path: target_path,
+            edits,
+        } in file_edits
+        {
             // A server may direct edits at files OUTSIDE every workspace root
             // (e.g. `~/.bashrc`). Still apply them — buffers are not saved
             // automatically and legitimate multi-root / out-of-tree setups
