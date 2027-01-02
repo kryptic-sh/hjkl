@@ -39,6 +39,7 @@ use std::collections::HashSet;
 mod anvil_jobs;
 mod banks;
 mod buffer_ops;
+mod buffer_slot;
 pub mod chord_routing;
 mod colorscheme;
 mod command_table;
@@ -89,7 +90,6 @@ mod sync;
 mod syntax_glue;
 #[cfg(test)]
 mod tests;
-mod types;
 mod viewport_sync;
 pub mod window;
 mod window_editors;
@@ -97,6 +97,11 @@ mod window_editors;
 use crate::completion::Completion;
 use hjkl_info_popup::InfoPopup;
 
+pub use buffer_slot::{
+    BufKind,
+    BufferFeatures,
+    BufferSlot,
+};
 pub use confirm_substitute::ConfirmingSubstitute;
 use diff_mode::DiffCacheEntry;
 pub use disk_change::{
@@ -133,11 +138,6 @@ use prompt::CmdLineWindow;
 pub use recovery::PendingRecovery;
 pub use scroll_anim::ScrollAnim;
 pub use startup::AppSession;
-pub use types::BufferFeatures;
-pub use types::{
-    BufKind,
-    BufferSlot,
-};
 
 /// Height reserved for the status line at the bottom of the screen.
 pub const STATUS_LINE_HEIGHT: u16 = 1;

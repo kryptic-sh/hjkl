@@ -196,7 +196,8 @@ impl App {
 
         // Find the newly focused slot (the split just opened) and attach ctx.
         let slot_idx = self.focused_slot_idx();
-        self.slots[slot_idx].commit_ctx = Some(crate::app::types::CommitCtx { root, msg_file });
+        self.slots[slot_idx].commit_ctx =
+            Some(crate::app::buffer_slot::CommitCtx { root, msg_file });
     }
 
     /// Route a key when `explorer_git_discard_confirm` is active.

@@ -1,4 +1,4 @@
-//! Shared types: the buffer slot.
+//! One open buffer's document-level state.
 
 use super::disk_baseline::{
     DiskBaseline,
