@@ -88,34 +88,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     // takeover (vim bottom-line behaviour). It never reaches this path.
     push_mode_segments(&mut bar, app, mode, &theme);
 
-    // Filename with tags.
-    let ro_tag = if app.active_editor().is_readonly() {
-        " [RO]"
-    } else {
-        ""
-    };
-    let new_tag = if app.active().is_new_file {
-        " [New File]"
-    } else {
-        ""
-    };
-    let disk_tag = match app.active().disk_state {
-        DiskState::DeletedOnDisk => " [deleted]",
-        DiskState::ChangedOnDisk => " [changed on disk]",
-        DiskState::Synced => "",
-    };
-    let untracked_tag = if app.active().is_untracked && !app.active().is_new_file {
-        " [Untracked]"
-    } else {
-        ""
-    };
-    let raw_filename: Cow<str> = app
-        .active()
-        .filename
-        .as_ref()
-        .and_then(|p| p.to_str())
-        .map_or(Cow::Borrowed("[No Name]"), Cow::Borrowed);
-    let suffix = format!("{ro_tag}{new_tag}{disk_tag}{untracked_tag}");
+    let (raw_filename, suffix) = filename_and_suffix(app);
 
     // Reserve space for all right-side blocks + filename padding + suffix
     // to determine how many chars the filename itself can occupy.
@@ -325,6 +298,39 @@ fn push_mode_segments(bar: &mut Bar, app: &App, mode: &str, theme: &StatusTheme)
             bar.left.push(seg);
         }
     }
+}
+
+/// The active buffer's file name, and the tags that follow it.
+fn filename_and_suffix(app: &App) -> (Cow<'_, str>, String) {
+    let ro_tag = if app.active_editor().is_readonly() {
+        " [RO]"
+    } else {
+        ""
+    };
+    let new_tag = if app.active().is_new_file {
+        " [New File]"
+    } else {
+        ""
+    };
+    let disk_tag = match app.active().disk_state {
+        DiskState::DeletedOnDisk => " [deleted]",
+        DiskState::ChangedOnDisk => " [changed on disk]",
+        DiskState::Synced => "",
+    };
+    let untracked_tag = if app.active().is_untracked && !app.active().is_new_file {
+        " [Untracked]"
+    } else {
+        ""
+    };
+    let raw_filename: Cow<str> = app
+        .active()
+        .filename
+        .as_ref()
+        .and_then(|p| p.to_str())
+        .map_or(Cow::Borrowed("[No Name]"), Cow::Borrowed);
+    let suffix = format!("{ro_tag}{new_tag}{disk_tag}{untracked_tag}");
+
+    (raw_filename, suffix)
 }
 
 /// Build a [`PromptTheme`] from the app's [`crate::theme::UiTheme`].
