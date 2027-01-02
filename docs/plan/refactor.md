@@ -104,7 +104,7 @@ large `.toml` and `.scm` files are data.
 | `crates/hjkl-vim/src/vim/motion.rs`          | 1370 / 0     | `motion/`: parse, execute, apply, screen, search, find bracket (E11)       |
 | `crates/hjkl-vim/src/vim/visual_ops.rs`      | 1338 / 0     | block operators and visual replace out (E12)                               |
 | `crates/hjkl-anvil/src/installer.rs`         | 1300 / 1174  | `installer/`: github, archive, package managers, finalize (L9)             |
-| `apps/hjkl/src/app/mouse.rs`                 | 1247 / 1403  | `mouse/`: coordinates, hit testing, clicks (A9)                            |
+| `apps/hjkl/src/app/mouse.rs`                 | 1247 / 1403  | `mouse/`: split borders, coordinates, hit testing, clicks (A9)             |
 | `apps/hjkl/src/app/quickfix.rs`              | 1239 / 246   | `quickfix/`: list sources and the dock view (A10)                          |
 | `apps/hjkl/src/app/prompt.rs`                | 1221 / 0     | `prompt/`: command, search, filter, command-line window (A11)              |
 | `crates/hjkl-vim/src/vim/insert_bridges.rs`  | 1139 / 0     | leave: one job, the insert-mode keys                                       |
