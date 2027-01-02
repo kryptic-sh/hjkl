@@ -34,6 +34,8 @@ use std::time::{
 
 use super::{
     App,
+    Origin,
+    run,
     window,
 };
 
@@ -1234,6 +1236,93 @@ pub fn hit_test_zone(app: &App, col: u16, row: u16) -> Zone {
 // ── App methods extracted from mod.rs ────────────────────────────────────────
 
 impl App {
+    /// Clear the LSP hover popup + its arming timer. Called by the
+    /// event loop at the top of every mouse-button-down arm so a click
+    /// obsoletes the rest-on-symbol state. Without this, a popup armed
+    /// at the previous mouse position can leak its cells over the
+    /// post-click render (e.g. clicking a menu's "Go to Definition"
+    /// item leaves a stale popup floating over the destination buffer).
+    pub(crate) fn dismiss_hover_popup_on_click(&mut self) {
+        self.hover_popup = None;
+        self.hover_timer = None;
+    }
+
+    /// Dispatch a middle mouse button down at terminal cell `(col, row)`
+    /// based on the zone it lands in:
+    ///
+    /// - Code / Gutter → X11/Wayland primary-selection paste at the click
+    ///   position (silent no-op on platforms without primary selection).
+    /// - TabBar → close that tab (vim parity: `:tabclose` on the clicked tab).
+    /// - BufferLine → close that buffer (`:bdelete` on the clicked slot —
+    ///   refuses with a status message when the buffer is dirty).
+    /// - None → no-op.
+    pub(crate) fn middle_click(&mut self, col: u16, row: u16) {
+        match hit_test_zone(self, col, row) {
+            Zone::TabBar { tab_idx } | Zone::TabBarClose { tab_idx } => {
+                // Switch to the clicked tab so the close targets it.
+                if tab_idx != self.active_tab {
+                    self.switch_tab(tab_idx);
+                }
+                // Internal origin: the close enters no history, and the seam
+                // settles the tab teardown.
+                let _ = self.run(run::Command::Ex("tabclose"), Origin::Internal);
+            }
+            Zone::BufferLine { slot_idx } | Zone::BufferLineClose { slot_idx } => {
+                // Switch to the clicked slot so the close targets it.
+                if slot_idx != self.focused_slot_idx() {
+                    self.switch_to(slot_idx);
+                }
+                // Internal origin: the close enters no history, and the seam
+                // settles the buffer teardown.
+                let _ = self.run(run::Command::Ex("bdelete"), Origin::Internal);
+            }
+            Zone::Code { .. } | Zone::Gutter { .. } => {
+                self.middle_click_paste_primary(col, row);
+            }
+            Zone::None | Zone::StatusLine | Zone::SplitBorder { .. } | Zone::PickerRow { .. } => {}
+        }
+    }
+
+    /// Focus the window under `(col, row)` and move its cursor to the
+    /// clicked doc-position. Used at the top of the right-click handler
+    /// so menu actions (Go to Definition, Rename, etc.) operate on the
+    /// symbol under the mouse — not on the keyboard cursor's previous
+    /// position.
+    ///
+    /// Preserves an active visual selection: when the user has a visual
+    /// range up and right-clicks, the selection stays intact so Cut /
+    /// Copy work on it. Without a selection, the cursor moves to the
+    /// clicked cell. Gutter clicks move to `(doc_row, 0)`.
+    pub(crate) fn move_cursor_for_right_click(&mut self, col: u16, row: u16) {
+        use hjkl_engine::VimMode;
+        let has_sel = matches!(
+            self.active_editor().vim_mode(),
+            VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
+        );
+        if has_sel {
+            return;
+        }
+        let zone = hit_test_zone(self, col, row);
+        let Some(win_id) = hit_test_window(self, col, row) else {
+            return;
+        };
+        let current_focus = self.focused_window();
+        if win_id != current_focus {
+            self.switch_focus(win_id);
+        }
+        let target = match zone {
+            Zone::Code {
+                doc_row, doc_col, ..
+            } => Some((doc_row, doc_col)),
+            Zone::Gutter { doc_row, .. } => Some((doc_row, 0)),
+            _ => None,
+        };
+        if let Some((doc_row, doc_col)) = target {
+            self.active_editor_mut().mouse_click_doc(doc_row, doc_col);
+            self.sync_after_engine_mutation();
+        }
+    }
+
     /// Primary-selection paste at terminal cell `(col, row)`. Pulled out
     /// of [`Self::middle_click`] so the Code-zone path is independently
     /// expressible (and so the X11/Wayland-only branch is grep-able).
