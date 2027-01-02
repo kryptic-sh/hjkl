@@ -15,3 +15,8 @@
   `path_escapes` (`hjkl-engine` `policy`) check the same thing with different
   contracts. Moving them onto `hjkl_fs::resolve_under`, which also catches a
   symlink in the prefix, is a behaviour change.
+- Comments in `apps/hjkl/src/app` that say something untrue (found 2027-01-02):
+  `handle_disk_change_key` claims to return `true` only once the prompt is
+  dismissed, but an unknown key returns `true` too; a comment in `window.rs`
+  cites `ExEffect::Quit` by a stale line of `ex_dispatch.rs`; the doc links to
+  `checktime_all` and `AppTheme` look unresolvable (rustdoc not run).
