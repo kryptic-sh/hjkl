@@ -18,6 +18,14 @@ struct ExplorerDiff {
     ops: Vec<super::reconcile::FsOp>,
 }
 
+/// What applying an explorer edit made.
+struct AppliedEdit {
+    /// Files to open a buffer for.
+    newly_created: Vec<PathBuf>,
+    /// Created, restored and renamed destinations.
+    result_paths: Vec<PathBuf>,
+}
+
 impl App {
     /// Rebuild the explorer buffer text (after expand/collapse). Keeps the
     /// cursor row on the same path when possible.
@@ -127,62 +135,10 @@ impl App {
             return;
         }
 
-        // Take the trashed registry out so we can mutate it, and copy the trash
-        // root out with it.
-        let (mut trashed, trash_root) = self.take_explorer_trash();
-
-        let (newly_created, applied, errors) =
-            super::apply::apply_ops(&ops, &mut trashed, &trash_root);
-
-        // Paths produced by this transaction (created / pasted-moved / renamed
-        // destinations) — used below to land the cursor on the result (the
-        // topmost when several), e.g. moving onto a pasted file.
-        let result_paths: Vec<PathBuf> = {
-            use super::apply::AppliedOp;
-            applied
-                .iter()
-                .filter_map(|op| match op {
-                    AppliedOp::Created(p) => Some(p.clone()),
-                    AppliedOp::Restored { to, .. } => Some(to.clone()),
-                    AppliedOp::Renamed { to, .. } => Some(to.clone()),
-                    AppliedOp::MadeDir(_) | AppliedOp::Trashed { .. } => None,
-                })
-                .collect()
-        };
-
-        // Put the trashed registry back.
-        self.explorer_trash = trashed;
-
-        // A create that took its content from the trash looks like any other,
-        // so say which did.
-        for op in &applied {
-            if let super::apply::AppliedOp::Restored { to, .. } = op
-                && let Some(name) = to.file_name()
-            {
-                self.bus.info(format!(
-                    "restored {} from the trash",
-                    name.to_string_lossy()
-                ));
-            }
-        }
-
-        // Toast any errors, after the restores: only the newest messages are on
-        // screen, and errors come last to stay visible.
-        for err in &errors {
-            self.bus.error(format!("explorer: {err}"));
-        }
-
-        // Keep open buffers consistent with what just happened on disk:
-        // renamed files/dirs retarget their slots, trashed files flag theirs.
-        self.retarget_slots_after_fs_ops(&applied);
-
-        // Push to undo stack if ops actually happened; clear redo stack.
-        if !applied.is_empty()
-            && let Some(ep) = self.tabs[self.active_tab].explorer.as_mut()
-        {
-            ep.undo_stack.push(applied);
-            ep.redo_stack.clear();
-        }
+        let AppliedEdit {
+            newly_created,
+            result_paths,
+        } = self.apply_explorer_edit(&ops);
 
         // Reveal newly-created nested items: expand the ancestor directories of
         // every result path so a multi-level create (`somedir/test.txt`) shows
@@ -320,6 +276,75 @@ impl App {
             self.explorer_rebuild_buffer(); // also syncs baseline + gen
         } else if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
             ep.last_reconcile_gen = cur_gen;
+        }
+    }
+
+    /// Carry the ops out on disk, and bring the messages, the open buffers and
+    /// the undo stack up to date with what was done.
+    fn apply_explorer_edit(&mut self, ops: &[super::reconcile::FsOp]) -> AppliedEdit {
+        // Take the trashed registry out so we can mutate it, and copy the trash
+        // root out with it.
+        let (mut trashed, trash_root) = self.take_explorer_trash();
+
+        let (newly_created, applied, errors) =
+            super::apply::apply_ops(ops, &mut trashed, &trash_root);
+
+        // Paths produced by this transaction (created / pasted-moved / renamed
+        // destinations) — the caller reveals them and lands the cursor on the
+        // result (the topmost when several), e.g. moving onto a pasted file.
+        let result_paths: Vec<PathBuf> = {
+            use super::apply::AppliedOp;
+            applied
+                .iter()
+                .filter_map(|op| match op {
+                    AppliedOp::Created(p) => Some(p.clone()),
+                    AppliedOp::Restored { to, .. } => Some(to.clone()),
+                    AppliedOp::Renamed { to, .. } => Some(to.clone()),
+                    AppliedOp::MadeDir(_) | AppliedOp::Trashed { .. } => None,
+                })
+                .collect()
+        };
+
+        // Put the trashed registry back.
+        self.explorer_trash = trashed;
+
+        self.report_explorer_edit(&applied, &errors);
+
+        // Keep open buffers consistent with what just happened on disk:
+        // renamed files/dirs retarget their slots, trashed files flag theirs.
+        self.retarget_slots_after_fs_ops(&applied);
+
+        // Push to undo stack if ops actually happened; clear redo stack.
+        if !applied.is_empty()
+            && let Some(ep) = self.tabs[self.active_tab].explorer.as_mut()
+        {
+            ep.undo_stack.push(applied);
+            ep.redo_stack.clear();
+        }
+        AppliedEdit {
+            newly_created,
+            result_paths,
+        }
+    }
+
+    fn report_explorer_edit(&mut self, applied: &[super::apply::AppliedOp], errors: &[String]) {
+        // A create that took its content from the trash looks like any other,
+        // so say which did.
+        for op in applied {
+            if let super::apply::AppliedOp::Restored { to, .. } = op
+                && let Some(name) = to.file_name()
+            {
+                self.bus.info(format!(
+                    "restored {} from the trash",
+                    name.to_string_lossy()
+                ));
+            }
+        }
+
+        // Toast any errors, after the restores: only the newest messages are on
+        // screen, and errors come last to stay visible.
+        for err in errors {
+            self.bus.error(format!("explorer: {err}"));
         }
     }
 
