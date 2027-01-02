@@ -500,28 +500,8 @@ impl App {
                 }
             }
             // Find or open the slot for this URI.
-            let mut opened = false;
-            let slot_idx = if let Some(ref tp) = target_path {
-                // Try to find an existing slot.
-                let existing = self.slots.iter().position(|s| {
-                    s.filename.as_ref().is_some_and(|p| {
-                        let abs = if p.is_absolute() {
-                            p.clone()
-                        } else {
-                            std::env::current_dir().unwrap_or_default().join(p)
-                        };
-                        &abs == tp
-                    })
-                });
-                match existing {
-                    Some(idx) => idx,
-                    None => {
-                        let idx = self.open_new_slot(tp.clone())?;
-                        self.check_and_arm_opened_slot(idx);
-                        opened = true;
-                        idx
-                    }
-                }
+            let (slot_idx, opened) = if let Some(ref tp) = target_path {
+                self.slot_for_edit(tp)?
             } else {
                 return Err(format!("non-file URI: {url}"));
             };
@@ -585,6 +565,34 @@ impl App {
             std::env::current_dir().ok().into_iter().collect()
         } else {
             self.lsp_state.keys().map(|k| k.root.clone()).collect()
+        }
+    }
+
+    /// The slot that holds `tp`, opening one when none does, and whether it
+    /// was opened now.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be opened.
+    fn slot_for_edit(&mut self, tp: &std::path::Path) -> Result<(usize, bool), String> {
+        // Try to find an existing slot.
+        let existing = self.slots.iter().position(|s| {
+            s.filename.as_ref().is_some_and(|p| {
+                let abs = if p.is_absolute() {
+                    p.clone()
+                } else {
+                    std::env::current_dir().unwrap_or_default().join(p)
+                };
+                abs == tp
+            })
+        });
+        match existing {
+            Some(idx) => Ok((idx, false)),
+            None => {
+                let idx = self.open_new_slot(tp.to_path_buf())?;
+                self.check_and_arm_opened_slot(idx);
+                Ok((idx, true))
+            }
         }
     }
 
