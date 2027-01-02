@@ -366,50 +366,7 @@ impl App {
         // Build the per-window view editor for the initial window (#151 Phase D).
         app.reconcile_window_editors();
 
-        // +N line jump / +/pattern initial search — now that the initial
-        // window's editor exists, drive it directly (#151 Stage 2b: this
-        // used to run on the slot bridge editor before any window existed,
-        // relying on `reconcile_window_editors` to copy the resulting
-        // cursor/scroll into the window; now it runs after reconcile, on
-        // the window editor itself, which is simpler and needs no copy).
-        //
-        // +N line jump — 1-based, clamp to buffer.
-        if let Some(n) = goto_line {
-            app.active_editor_mut().goto_line(n);
-        }
-        // +/pattern initial search — compile the pattern and set it.
-        if let Some(pat) = search_pattern {
-            match regex::Regex::new(&pat) {
-                Ok(re) => {
-                    app.active_editor_mut().set_search_pattern(Some(re));
-                    app.active_editor_mut().search_advance_forward(false);
-                    // search_advance_forward moves the cursor without
-                    // going through vim::step's end-of-step scrolloff
-                    // hook, so the editor's viewport stays at row 0.
-                    // Reveal the cursor here so the focused window's
-                    // initial top_row (read below) picks up the scroll.
-                    app.active_editor_mut().ensure_cursor_in_scrolloff();
-                    // Persist direction so a subsequent `n` repeats
-                    // forward; without this, vim.last_search_forward
-                    // stays at its bool default (false) and `n` jumps
-                    // backward as if `?pat<CR>` had been typed.
-                    app.active_editor_mut().set_last_search(Some(pat), true);
-                }
-                Err(e) => {
-                    eprintln!(
-                        "hjkl: bad search pattern: {}",
-                        crate::printable::message(&e.to_string())
-                    );
-                }
-            }
-        }
-
-        // Reveal the cursor on the initial window. `build_slot` may have
-        // restored a cross-session cursor that sits off-screen, and
-        // nothing above scrolled to it unless `+N` / `+/pat` ran. This is a
-        // no-op when the cursor is already visible (the default (0,0), or after
-        // a `+N` jump / initial search which reveal themselves).
-        app.active_editor_mut().ensure_cursor_in_scrolloff();
+        app.place_initial_cursor(goto_line, search_pattern);
 
         // Check for crash recovery on the initial file slot (#185).
         // If no recovery prompt is needed, arm the PID-lock swap immediately so
@@ -599,6 +556,54 @@ impl App {
             swap_recovery: session.swap_recovery,
             buffer_words_cache: None,
         }
+    }
+
+    /// Apply `+N` and `+/pattern` to the initial window and reveal its cursor.
+    fn place_initial_cursor(&mut self, goto_line: Option<usize>, search_pattern: Option<String>) {
+        // +N line jump / +/pattern initial search — now that the initial
+        // window's editor exists, drive it directly (#151 Stage 2b: this
+        // used to run on the slot bridge editor before any window existed,
+        // relying on `reconcile_window_editors` to copy the resulting
+        // cursor/scroll into the window; now it runs after reconcile, on
+        // the window editor itself, which is simpler and needs no copy).
+        //
+        // +N line jump — 1-based, clamp to buffer.
+        if let Some(n) = goto_line {
+            self.active_editor_mut().goto_line(n);
+        }
+        // +/pattern initial search — compile the pattern and set it.
+        if let Some(pat) = search_pattern {
+            match regex::Regex::new(&pat) {
+                Ok(re) => {
+                    self.active_editor_mut().set_search_pattern(Some(re));
+                    self.active_editor_mut().search_advance_forward(false);
+                    // search_advance_forward moves the cursor without
+                    // going through vim::step's end-of-step scrolloff
+                    // hook, so the editor's viewport stays at row 0.
+                    // Reveal the cursor here so the focused window's
+                    // initial top_row (read below) picks up the scroll.
+                    self.active_editor_mut().ensure_cursor_in_scrolloff();
+                    // Persist direction so a subsequent `n` repeats
+                    // forward; without this, vim.last_search_forward
+                    // stays at its bool default (false) and `n` jumps
+                    // backward as if `?pat<CR>` had been typed.
+                    self.active_editor_mut().set_last_search(Some(pat), true);
+                }
+                Err(e) => {
+                    eprintln!(
+                        "hjkl: bad search pattern: {}",
+                        crate::printable::message(&e.to_string())
+                    );
+                }
+            }
+        }
+
+        // Reveal the cursor on the initial window. `build_slot` may have
+        // restored a cross-session cursor that sits off-screen, and
+        // nothing above scrolled to it unless `+N` / `+/pat` ran. This is a
+        // no-op when the cursor is already visible (the default (0,0), or after
+        // a `+N` jump / initial search which reveal themselves).
+        self.active_editor_mut().ensure_cursor_in_scrolloff();
     }
 
     /// Set the resolved glyph set. `icons = "auto"` follows it, so the icon
