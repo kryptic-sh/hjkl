@@ -31,14 +31,14 @@ use crate::keymap_actions::AppAction;
 const REFUSAL: &str = "destination exists — refusing to overwrite";
 
 /// A directory to work in and, apart from it, a trash.
-struct Sandbox {
-    work: tempfile::TempDir,
+pub(super) struct Sandbox {
+    pub(super) work: tempfile::TempDir,
     _trash_dir: tempfile::TempDir,
-    trash: TrashRoot,
+    pub(super) trash: TrashRoot,
 }
 
 impl Sandbox {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let trash_dir = tempfile::tempdir().unwrap();
         Self {
             work: tempfile::tempdir().unwrap(),
@@ -47,22 +47,22 @@ impl Sandbox {
         }
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.work.path().join(name)
     }
 
-    fn file(&self, name: &str, content: &str) -> PathBuf {
+    pub(super) fn file(&self, name: &str, content: &str) -> PathBuf {
         let path = self.path(name);
         std::fs::write(&path, content).unwrap();
         path
     }
 }
 
-fn read(path: &Path) -> String {
+pub(super) fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
-fn assert_refused(errors: &[String]) {
+pub(super) fn assert_refused(errors: &[String]) {
     assert!(
         errors.len() == 1 && errors[0].contains(REFUSAL),
         "expected one refusal, got {errors:?}"
@@ -285,23 +285,55 @@ fn a_new_row_named_like_a_swapped_file_does_not_cost_either_content() {
 }
 
 #[test]
-fn a_parked_file_whose_old_name_was_taken_stays_parked() {
+fn a_chain_of_names_that_ends_at_a_taken_one_moves_nothing() {
     let sb = Sandbox::new();
     let a = sb.file("a.txt", "AAA");
     let b = sb.file("b.txt", "BBB");
     let c = sb.file("c.txt", "CCC");
     let d = sb.file("d.txt", "DDD");
-    // `a` waits for `b` to move, which is refused, while `d` takes `a`.
+    // `b` cannot become `c`, so `a` cannot become `b`, nor `d` become `a`.
     let ops = [rename(&a, &b), rename(&b, &c), rename(&d, &a)];
+    let (_, applied, errors) = apply_ops(&ops, &mut Vec::new(), &sb.trash);
+    assert_eq!(
+        [read(&a), read(&b), read(&c), read(&d)],
+        ["AAA", "BBB", "CCC", "DDD"]
+    );
+    assert!(applied.is_empty(), "{applied:?}");
+    assert!(
+        errors.len() == 3 && errors.iter().all(|e| e.contains(REFUSAL)),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_parked_file_whose_old_name_was_taken_stays_parked_is_named_and_can_be_undone() {
+    let sb = Sandbox::new();
+    let a = sb.file("a.txt", "AAA");
+    let b = sb.file("b.txt", "BBB");
+    let c = sb.file("c.txt", "CCC");
+    // `a` waits for `b`, which is to go inside `a`. `c` takes `a`'s name first,
+    // so `b` cannot, and then `a` can neither go on nor go back.
+    let ops = [rename(&a, &b), rename(&b, &a.join("x")), rename(&c, &a)];
     let mut trashed = Vec::new();
-    let (_, applied, _) = apply_ops(&ops, &mut trashed, &sb.trash);
-    assert_eq!(read(&a), "DDD");
-    assert_eq!(read(&b), "BBB");
-    assert_eq!(read(&c), "CCC");
+    let (_, applied, errors) = apply_ops(&ops, &mut trashed, &sb.trash);
+    assert_eq!([read(&a), read(&b)], ["CCC", "BBB"]);
+    let parked = snapshot(sb.work.path())
+        .into_iter()
+        .find(|(name, _)| name.starts_with(".hjkl-rename-"))
+        .expect("the entry keeps a name");
+    assert_eq!(parked.1.as_deref(), Some("AAA"));
+    assert!(errors.iter().any(|e| e.contains(&parked.0)), "{errors:?}");
+
     let (_, errors) = revert_ops(&applied, &mut trashed, &sb.trash);
     assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(read(&a), "AAA");
-    assert_eq!(read(&d), "DDD");
+    assert_eq!(
+        snapshot(sb.work.path()),
+        tree(&[
+            ("a.txt", Some("AAA")),
+            ("b.txt", Some("BBB")),
+            ("c.txt", Some("CCC")),
+        ])
+    );
 }
 
 #[test]
@@ -419,35 +451,34 @@ fn a_directory_and_its_child_can_change_case_together() {
 }
 
 #[test]
-fn a_parked_file_that_cannot_reach_its_new_name_goes_back_to_its_old_one() {
+fn a_parked_directory_that_cannot_reach_its_new_name_goes_back_to_its_old_one() {
     let sb = Sandbox::new();
-    let a = sb.file("a.txt", "AAA");
     let dir = sb.path("d");
     std::fs::create_dir(&dir).unwrap();
-    let x = sb.file("d/x.txt", "XXX");
-    // `a` waits for `d/x` to go, and then `d` goes too.
-    let ops = [rename(&a, &x), FsOp::Trash(x.clone()), FsOp::Trash(dir)];
-    let mut trashed = Vec::new();
-    let (_, applied, errors) = apply_ops(&ops, &mut trashed, &sb.trash);
-    assert_eq!(read(&a), "AAA");
-    let names: Vec<_> = snapshot(sb.work.path())
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    assert_eq!(names, ["a.txt"]);
+    sb.file("d/x.txt", "XXX");
+    // Into itself, so by way of a temporary name, and under a name too long
+    // for a filesystem.
+    let ops = [rename(&dir, &dir.join("n".repeat(300)))];
+    let (_, applied, errors) = apply_ops(&ops, &mut Vec::new(), &sb.trash);
+    assert_eq!(
+        snapshot(sb.work.path()),
+        tree(&[("d", None), ("d/x.txt", Some("XXX"))])
+    );
+    assert!(applied.is_empty(), "{applied:?}");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    let (_, errors) = revert_ops(&applied, &mut trashed, &sb.trash);
-    assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(read(&x), "XXX");
 }
 
 // ── Through the explorer ──────────────────────────────────────────────────────
 
 /// The content of every non-empty file in the trash.
-fn trash_contents(sb: &Sandbox) -> Vec<String> {
+pub(super) fn trash_contents(sb: &Sandbox) -> Vec<String> {
     let TrashRoot::At(dir) = &sb.trash else {
         panic!("the sandbox names its trash");
     };
+    // It is made by the first delete.
+    if !dir.exists() {
+        return Vec::new();
+    }
     snapshot(dir)
         .into_iter()
         .filter_map(|(_, content)| content)
@@ -577,7 +608,7 @@ fn a_refused_undo_keeps_the_file_and_leaves_nothing_to_redo() {
 }
 
 /// Every entry under `root`: its path, and a file's content.
-fn snapshot(root: &Path) -> Vec<(String, Option<String>)> {
+pub(super) fn snapshot(root: &Path) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -598,7 +629,7 @@ fn snapshot(root: &Path) -> Vec<(String, Option<String>)> {
 }
 
 /// A [`snapshot`] written out: `None` is a directory.
-fn tree(entries: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
+pub(super) fn tree(entries: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
     entries
         .iter()
         .map(|(name, content)| (name.to_string(), content.map(str::to_string)))

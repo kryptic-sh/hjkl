@@ -13,7 +13,9 @@ mod edit;
 mod fs_steps;
 mod git;
 mod keys;
+mod order;
 mod pane;
+mod paths;
 pub mod reconcile;
 mod render;
 #[cfg(test)]

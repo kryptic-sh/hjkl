@@ -1,8 +1,8 @@
 //! Pure reconcile engine for the oil.nvim-style editable file explorer.
 //!
 //! [`reconcile`] diffs an edited explorer buffer against a baseline snapshot
-//! and returns an ordered [`Vec<FsOp>`] that, when applied in order, makes the
-//! filesystem match the buffer.  **No filesystem access occurs here** — this is
+//! and returns the [`Vec<FsOp>`] that make the filesystem match the buffer, in
+//! the order `apply_ops` decides.  **No filesystem access occurs here** — this is
 //! a pure function suitable for exhaustive unit testing before the wiring phase.
 //!
 //! # View format
@@ -52,7 +52,9 @@ pub enum FsOp {
     /// `crate::app::trash`).  Never a physical delete.
     Trash(PathBuf),
     /// Rename / move `from` to `to`.  Only emitted when `from` and `to` are
-    /// the same node-type (both dirs or both files).
+    /// the same node-type (both dirs or both files). The two are equal for an
+    /// entry that keeps its path while a directory above it is renamed or
+    /// trashed: it leaves that directory for the one now at the path.
     Rename { from: PathBuf, to: PathBuf },
 }
 
@@ -202,6 +204,7 @@ fn component_count(p: &Path) -> usize {
 ///   After the walk: every baseline entry not seen → Trash.
 ///
 /// # Ordering
+/// The order of the ops is not the order they run in, which is `apply_ops`'s.
 /// 1. Renames, sorted by `from` component count **ascending** (shallow → deep).
 /// 2. Trashes, sorted by path component count **descending** (deep → shallow,
 ///    children before parents).
@@ -219,6 +222,8 @@ pub fn reconcile(baseline: &[(u64, PathBuf, bool)], buffer: &str, root: &Path) -
     let mut renames: Vec<FsOp> = Vec::new();
     let mut trashes: Vec<FsOp> = Vec::new();
     let mut creates: Vec<FsOp> = Vec::new();
+    // Matched entries whose path is the old one.
+    let mut same_path: Vec<&Path> = Vec::new();
 
     let mut seen: HashSet<u64> = HashSet::new();
 
@@ -250,8 +255,9 @@ pub fn reconcile(baseline: &[(u64, PathBuf, bool)], buffer: &str, root: &Path) -
                             from: bpath.clone(),
                             to: entry.path.clone(),
                         });
+                    } else {
+                        same_path.push(bpath);
                     }
-                    // else: unchanged — no op needed
                 } else {
                     // Type changed (file → dir or dir → file) → trash + create.
                     //
@@ -287,6 +293,31 @@ pub fn reconcile(baseline: &[(u64, PathBuf, bool)], buffer: &str, root: &Path) -
             trashes.push(FsOp::Trash(path.clone()));
         }
     }
+
+    // A path that reads as before is another place when a directory above it
+    // leaves: the entry must not go with that directory.
+    let left_behind: Vec<FsOp> = {
+        let leaving: HashSet<&Path> = renames
+            .iter()
+            .filter_map(|op| match op {
+                FsOp::Rename { from, .. } => Some(from.as_path()),
+                _ => None,
+            })
+            .chain(trashes.iter().filter_map(|op| match op {
+                FsOp::Trash(path) => Some(path.as_path()),
+                _ => None,
+            }))
+            .collect();
+        same_path
+            .into_iter()
+            .filter(|path| path.ancestors().skip(1).any(|dir| leaving.contains(dir)))
+            .map(|path| FsOp::Rename {
+                from: path.to_path_buf(),
+                to: path.to_path_buf(),
+            })
+            .collect()
+    };
+    renames.extend(left_behind);
 
     // ── Sort per ordering rules ───────────────────────────────────────────────
 

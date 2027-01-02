@@ -658,6 +658,7 @@ pub mod cmdline_window;
 pub mod diff;
 pub mod ex;
 pub mod explorer;
+mod explorer_nested_edits;
 pub mod explorer_no_overwrite;
 pub mod formatter;
 pub mod git_stash;

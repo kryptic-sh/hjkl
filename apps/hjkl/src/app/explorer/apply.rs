@@ -1,6 +1,5 @@
 //! Carrying out reconcile's ops on disk, with the journal that undo replays.
 
-use std::collections::HashSet;
 use std::path::{
     Path,
     PathBuf,
@@ -15,6 +14,12 @@ use super::fs_steps::{
     move_back,
     move_no_replace,
     trash_entry,
+};
+use super::order::{
+    Move,
+    Next,
+    Order,
+    Step,
 };
 use super::reconcile::FsOp;
 
@@ -112,13 +117,9 @@ fn temp_sibling_path(from: &Path) -> PathBuf {
         .expect("some counter yields a fresh temp name")
 }
 
-/// `create_dir_all`, noting each directory it had to make in `made` and, for
-/// undo to remove again, in `applied`.
-fn create_parents(
-    dir: &Path,
-    made: &mut HashSet<PathBuf>,
-    applied: &mut Vec<AppliedOp>,
-) -> std::io::Result<()> {
+/// `create_dir_all`, noting each directory it had to make, for undo to remove
+/// again, in `applied`.
+fn create_parents(dir: &Path, applied: &mut Vec<AppliedOp>) -> std::io::Result<()> {
     let missing: Vec<PathBuf> = dir
         .ancestors()
         .take_while(|d| d.symlink_metadata().is_err())
@@ -127,27 +128,9 @@ fn create_parents(
     let result = std::fs::create_dir_all(dir);
     // Outermost first, so that undo removes the innermost first.
     for dir in missing.into_iter().rev().filter(|d| is_real_dir(d)) {
-        applied.push(AppliedOp::MadeDir(dir.clone()));
-        made.insert(dir);
+        applied.push(AppliedOp::MadeDir(dir));
     }
     result
-}
-
-/// True when another rename of the batch, of a directory above `from`, takes
-/// this entry to `to` along with it, so that it needs no rename of its own.
-fn moves_with_parent(ops: &[FsOp], from: &Path, to: &Path) -> bool {
-    ops.iter().any(|op| {
-        let FsOp::Rename {
-            from: dir,
-            to: new_dir,
-        } = op
-        else {
-            return false;
-        };
-        from.strip_prefix(dir).is_ok_and(|rest| {
-            !rest.as_os_str().is_empty() && to.strip_prefix(new_dir).is_ok_and(|r| r == rest)
-        })
-    })
 }
 
 /// Move the trashed entry `trashed[idx]` to `to`. It leaves the registry only
@@ -177,48 +160,274 @@ fn restore_trashed(
     }
 }
 
-/// Finish the parked temp hops: the vacating op has run, so `to` should be
-/// free now. If it is not (the vacating op failed), or the entry cannot be
-/// moved there, put it back under its original name.
-fn finish_parked(
-    parked: &mut Vec<(PathBuf, PathBuf, PathBuf)>,
+/// Move a parked entry back to where it was. If that is taken too, it stays
+/// under the temp name, which the error gives, and the journal keeps the hop so
+/// that undo can reverse it. Returns true when it is back.
+fn unpark(
+    temp: &Path,
+    home: &Path,
     applied: &mut Vec<AppliedOp>,
     errors: &mut Vec<String>,
-) {
-    for (orig_from, temp, to) in parked.drain(..) {
-        if to.symlink_metadata().is_ok() {
-            errors.push(format!(
-                "rename {orig_from:?} → {to:?}: destination still exists — keeping original name"
-            ));
-        } else {
-            match move_no_replace(&temp, &to) {
-                Ok(()) => {
-                    applied.push(AppliedOp::Renamed { from: temp, to });
-                    continue;
-                }
-                Err(e) => errors.push(format!("rename {temp:?} → {to:?}: {e}")),
-            }
-        }
-        unpark(&orig_from, &temp, applied, errors);
+) -> bool {
+    if let Err(e) = move_no_replace(temp, home) {
+        errors.push(format!("restore {temp:?} → {home:?}: {e}"));
+        return false;
     }
+    let parked_last = matches!(
+        applied.last(),
+        Some(AppliedOp::Renamed { from, to }) if from == home && to == temp
+    );
+    if parked_last {
+        // Nothing was done since, so the disk is as before the park and the
+        // journal as if there had been none.
+        applied.pop();
+    } else {
+        // What ran in between can have put another directory at `home`: undo
+        // has to take the entry out of it again before reversing that.
+        applied.push(AppliedOp::Renamed {
+            from: temp.to_path_buf(),
+            to: home.to_path_buf(),
+        });
+    }
+    true
 }
 
-/// Move a parked entry back to `orig_from`. If that is taken too, it stays
-/// under the temp name, which the error gives, and the journal keeps the hop so
-/// that undo can reverse it.
-fn unpark(orig_from: &Path, temp: &Path, applied: &mut Vec<AppliedOp>, errors: &mut Vec<String>) {
-    match move_no_replace(temp, orig_from) {
-        Ok(()) => {
-            // Drop the park journal entry — the disk is back to where it
-            // started, so undo must not replay the hop.
-            if let Some(pos) = applied.iter().rposition(|a| {
-                matches!(a, AppliedOp::Renamed { from, to }
-                    if from == orig_from && to == temp)
-            }) {
-                applied.remove(pos);
+/// One [`apply_ops`] call as it runs.
+struct Run<'a> {
+    order: Order,
+    trashed: &'a mut Vec<(String, PathBuf)>,
+    trash_root: &'a hjkl_app::trash::TrashRoot,
+    created: Vec<PathBuf>,
+    applied: Vec<AppliedOp>,
+    errors: Vec<String>,
+}
+
+impl Run<'_> {
+    fn step(&mut self, step: Step) {
+        match step {
+            Step::Trash(path) => self.trash(path),
+            Step::Move(m) => self.move_to_target(m),
+            Step::CreateDir(path, restore) => self.create_dir(&path, restore),
+            Step::CreateFile(path, restore) => self.create_file(path, restore),
+        }
+    }
+
+    fn trash(&mut self, path: PathBuf) {
+        if let Some(held) = self.order.held_in(&path) {
+            let message = format!("trash {path:?}: {held:?} could not be moved out of it");
+            self.errors.push(message);
+            self.order.strand(path, None);
+            return;
+        }
+        match trash_entry(self.trash_root, &path) {
+            Ok(dest) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.trashed.push((name, dest.clone()));
+                self.applied.push(AppliedOp::Trashed {
+                    original: path,
+                    dest,
+                });
+            }
+            Err(e) => {
+                self.errors.push(format!("trash {path:?}: {e}"));
+                self.order.strand(path, None);
             }
         }
-        Err(e) => errors.push(format!("restore {temp:?} → {orig_from:?}: {e}")),
+    }
+
+    /// Give up on a move: back to its old place if it was parked, and nothing
+    /// that counts on it will run.
+    fn abandon(&mut self, mut m: Move) {
+        if m.parked && unpark(&m.src, &m.home, &mut self.applied, &mut self.errors) {
+            self.order.moved(&m.src, &m.home);
+            m.src = m.home;
+        }
+        self.order.strand(m.src, Some(m.to));
+    }
+
+    fn refuse(&mut self, m: Move, why: impl std::fmt::Display) {
+        self.errors
+            .push(format!("rename {:?} → {:?}: {why}", m.home, m.to));
+        self.abandon(m);
+    }
+
+    fn move_to_target(&mut self, m: Move) {
+        if self.order.stays_with_stranded(&m) {
+            self.abandon(m);
+            return;
+        }
+        if let Some(dir) = self.order.blocking_dir(&m.to) {
+            let why = format!("{dir:?} did not move as the edit asks");
+            self.refuse(m, why);
+            return;
+        }
+        let (from, to) = (&m.src, &m.to);
+        // Its directory took it there.
+        if from == to {
+            return;
+        }
+        // The same name in the same directory under another spelling of its
+        // path (a parent changed case, or is a symlink): the entry is where it
+        // should be.
+        if from.file_name() == to.file_name()
+            && let (Some(old), Some(new)) = (from.parent(), to.parent())
+            && is_same_file(old, new)
+        {
+            return;
+        }
+        // No parents are made for a move that cannot happen.
+        if from.symlink_metadata().is_err() {
+            self.refuse(m, "the source no longer exists");
+            return;
+        }
+        // Occupied destination (`symlink_metadata` also catches a dangling
+        // symlink squatting on the name). A pure case-change rename finds only
+        // itself there.
+        if to.symlink_metadata().is_ok() && !is_case_change(from, to) {
+            self.refuse(m, destination_exists());
+            return;
+        }
+        let journalled = self.applied.len();
+        let result = to
+            .parent()
+            .map_or(Ok(()), |dir| create_parents(dir, &mut self.applied))
+            .and_then(|()| move_no_replace(from, to));
+        match result {
+            Ok(()) => {
+                self.applied.push(AppliedOp::Renamed {
+                    from: from.clone(),
+                    to: to.clone(),
+                });
+                self.order.moved(from, to);
+            }
+            Err(e) => {
+                // The directories made for it can hold its old name.
+                for made in self.applied.drain(journalled..).rev() {
+                    if let AppliedOp::MadeDir(dir) = made {
+                        let _ = std::fs::remove_dir(dir);
+                    }
+                }
+                self.refuse(m, e);
+            }
+        }
+    }
+
+    /// Set a move aside under a temporary name, so that what waits for its
+    /// place can run. The hop is journalled like any rename, so undo and redo
+    /// replay it.
+    fn park(&mut self, mut m: Move) {
+        let name = m.src.file_name().unwrap_or_default();
+        let dir = self
+            .order
+            .staging_dir(&m.src)
+            .unwrap_or_else(|| Path::new("."));
+        let temp = temp_sibling_path(&dir.join(name));
+        if let Err(e) = move_no_replace(&m.src, &temp) {
+            self.refuse(m, format!("park at {temp:?} failed: {e}"));
+            return;
+        }
+        self.applied.push(AppliedOp::Renamed {
+            from: m.src.clone(),
+            to: temp.clone(),
+        });
+        self.order.moved(&m.src, &temp);
+        m.src = temp;
+        m.parked = true;
+        self.order.put_back(m);
+    }
+
+    /// Refuse a create under a directory that is not the one the edit means.
+    fn is_blocked(&mut self, path: &Path) -> bool {
+        let Some(dir) = self.order.blocking_dir(path) else {
+            return false;
+        };
+        let message = format!("create {path:?}: {dir:?} did not move as the edit asks");
+        self.errors.push(message);
+        true
+    }
+
+    /// The index of the most recent trashed entry called as `path` is, for a
+    /// create that may restore one.
+    fn trashed_like(&self, path: &Path, restore: bool) -> Option<usize> {
+        // `restore: false` (type change at an unchanged path) skips the trash
+        // lookup entirely and creates fresh: a restore would move the
+        // just-trashed entry of the same basename back over the path, silently
+        // undoing the type change. The entry stays in the registry so a later
+        // `p` can still restore it.
+        if !restore {
+            return None;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.trashed
+            .iter()
+            .rposition(|(trashed, _)| trashed == &name)
+    }
+
+    fn create_dir(&mut self, path: &Path, restore: bool) {
+        if self.is_blocked(path) {
+            return;
+        }
+        // Like a file, a directory takes back a trashed entry of the same name
+        // — restoring the WHOLE subtree. This is what makes moving a
+        // *collapsed* directory lossless: with the lazy explorer the dir's
+        // children aren't in the buffer, so `dd` emits only `Trash(dir)` and
+        // `p` only `CreateDir(dir)`; restoring the trashed dir wholesale brings
+        // its contents along.
+        let restore_idx = self.trashed_like(path, restore);
+        if let Some(parent) = path.parent()
+            && let Err(e) = create_parents(parent, &mut self.applied)
+        {
+            self.errors
+                .push(format!("create_dir: create_dir_all({parent:?}): {e}"));
+            return;
+        }
+        if let Some(idx) = restore_idx {
+            match restore_trashed(self.trashed, idx, path) {
+                Ok(op) => self.applied.push(op),
+                Err(e) => self.errors.push(format!("restore dir {e}")),
+            }
+        } else {
+            match create_new_dir(path) {
+                Ok(()) => self.applied.push(AppliedOp::Created(path.to_path_buf())),
+                Err(e) => self.errors.push(format!("create_dir({path:?}): {e}")),
+            }
+        }
+    }
+
+    fn create_file(&mut self, path: PathBuf, restore: bool) {
+        if self.is_blocked(&path) {
+            return;
+        }
+        // Check whether a trashed entry can be restored here.
+        let restore_idx = self.trashed_like(&path, restore);
+        if let Some(parent) = path.parent()
+            && let Err(e) = create_parents(parent, &mut self.applied)
+        {
+            self.errors
+                .push(format!("create_file: create_dir_all({parent:?}): {e}"));
+            return;
+        }
+        if let Some(idx) = restore_idx {
+            // Not a new file — do NOT add to `created`.
+            match restore_trashed(self.trashed, idx, &path) {
+                Ok(op) => self.applied.push(op),
+                Err(e) => self.errors.push(format!("restore {e}")),
+            }
+        } else {
+            match create_empty_file(&path) {
+                Ok(()) => {
+                    self.created.push(path.clone());
+                    self.applied.push(AppliedOp::Created(path));
+                }
+                Err(e) => self.errors.push(format!("create_file({path:?}): {e}")),
+            }
+        }
     }
 }
 
@@ -235,22 +444,26 @@ fn unpark(orig_from: &Path, temp: &Path, applied: &mut Vec<AppliedOp>, errors: &
 /// Nothing that exists is ever replaced or emptied. A create or a trash
 /// restore whose destination is taken is **refused** with an error, is not
 /// journalled, and leaves the trashed entry in the trash and the registry. A
-/// directory that exists is refused too, unless a rename earlier in the batch
-/// made it on the way. The parents a create or a rename has to make are
-/// journalled as [`AppliedOp::MadeDir`], and every entry trashed gets a slot no
-/// other will ever have.
+/// directory that exists is refused too. The parents a create or a rename has
+/// to make are journalled as [`AppliedOp::MadeDir`], and every entry trashed
+/// gets a slot no other will ever have.
 ///
 /// A `Rename` whose destination already exists (and is not the source in
 /// another letter case, so case-change renames still work) is **refused** with
-/// an error — never a silent clobber — unless a *later op in the same batch*
-/// vacates the destination (name swap `a↔b`, or rename-onto-trashed). Those are
-/// routed through a unique temp sibling name: `from → temp` now, `temp → to`
-/// once the renames and trashes are done, before any create can take `to`. The
-/// temp hop is journaled as two `Renamed` entries so undo/redo replay it
-/// without clobbering.
+/// an error — never a silent clobber — unless another step of the batch takes
+/// that entry away (name swap `a↔b`, or rename-onto-trashed), which then runs
+/// first. The order of the steps is `Order`'s, not that of `ops`: a rename's
+/// source is a path before the edit and its target one after it. Where steps
+/// wait on each other, an entry goes through a temporary name, journaled as two
+/// `Renamed` entries so undo/redo replay it without clobbering.
+///
+/// What counts on a step that failed does not run: nothing goes into a
+/// directory that did not arrive or leave, and no directory is trashed while it
+/// holds an entry that was to be moved out of it. Each entry keeps its content
+/// under some name, and an error names it.
 ///
 /// # Arguments
-/// - `ops`: output of [`reconcile`], already in renames→trashes→creates order.
+/// - `ops`: output of [`reconcile`].
 /// - `trashed`: mutable registry of `(original_file_name, trash_dest)` pairs
 ///   built up by this call and carried across reconcile cycles so that a
 ///   `Trash` on tick N and a `CreateFile` on tick N+1 correctly restores.
@@ -266,223 +479,31 @@ pub fn apply_ops(
     trashed: &mut Vec<(String, PathBuf)>,
     trash_root: &hjkl_app::trash::TrashRoot,
 ) -> (Vec<PathBuf>, Vec<AppliedOp>, Vec<String>) {
-    let mut created: Vec<PathBuf> = Vec::new();
-    let mut applied: Vec<AppliedOp> = Vec::new();
-    let mut errors: Vec<String> = Vec::new();
-
-    // Paths this batch will vacate later (rename sources + trash targets).
-    // A rename whose occupied destination is in this set is a same-batch
-    // swap/cycle — parked at a temp name and finalized after the loop.
-    let will_vacate: HashSet<&Path> = ops
-        .iter()
-        .filter_map(|op| match op {
-            FsOp::Rename { from, .. } => Some(from.as_path()),
-            FsOp::Trash(p) => Some(p.as_path()),
-            _ => None,
-        })
-        .collect();
-    // Parked temp hops: (original from, temp holding it, final destination).
-    let mut deferred: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
-    // Directories that renames had to make for their destinations.
-    let mut made_dirs: HashSet<PathBuf> = HashSet::new();
-
-    for op in ops {
-        // The creates come last: finish the renames first, so that no create
-        // takes a parked entry's destination or its old name.
-        if matches!(op, FsOp::CreateDir(..) | FsOp::CreateFile(..)) {
-            finish_parked(&mut deferred, &mut applied, &mut errors);
-        }
-        match op {
-            FsOp::Rename { from, to } => {
-                if moves_with_parent(ops, from, to) {
-                    continue;
-                }
-                // The same name in the same directory under another spelling
-                // of its path (a parent changed case, or is a symlink): the
-                // entry is where it should be.
-                if from.file_name() == to.file_name()
-                    && let (Some(old), Some(new)) = (from.parent(), to.parent())
-                    && is_same_file(old, new)
-                {
-                    continue;
-                }
-                // No parents are made for a move that cannot happen.
-                if from.symlink_metadata().is_err() {
-                    errors.push(format!(
-                        "rename {from:?} → {to:?}: the source no longer exists"
-                    ));
-                    continue;
-                }
-                // Occupied destination (`symlink_metadata` also catches a
-                // dangling symlink squatting on the name). A pure case-change
-                // rename finds only itself there — let it through.
-                if to.symlink_metadata().is_ok() && !is_case_change(from, to) {
-                    if will_vacate.contains(to.as_path()) {
-                        // Same-batch swap/cycle: a later op moves `to` away.
-                        // Park `from` under a temp sibling; `finish_parked`
-                        // completes it. Journal the hop so undo replays it.
-                        let temp = temp_sibling_path(from);
-                        match move_no_replace(from, &temp) {
-                            Ok(()) => {
-                                applied.push(AppliedOp::Renamed {
-                                    from: from.clone(),
-                                    to: temp.clone(),
-                                });
-                                deferred.push((from.clone(), temp, to.clone()));
-                            }
-                            Err(e) => {
-                                errors.push(format!(
-                                    "rename {from:?} → {to:?}: park at {temp:?} failed: {e}"
-                                ));
-                            }
-                        }
-                    } else {
-                        errors.push(format!(
-                            "rename {from:?} → {to:?}: {}",
-                            destination_exists()
-                        ));
-                    }
-                    continue;
-                }
-                if let Some(parent) = to.parent()
-                    && let Err(e) = create_parents(parent, &mut made_dirs, &mut applied)
-                {
-                    errors.push(format!("rename: create_dir_all({parent:?}): {e}"));
-                    continue;
-                }
-                match move_no_replace(from, to) {
-                    Ok(()) => {
-                        applied.push(AppliedOp::Renamed {
-                            from: from.clone(),
-                            to: to.clone(),
-                        });
-                    }
-                    Err(e) => {
-                        errors.push(format!("rename {from:?} → {to:?}: {e}"));
-                    }
-                }
-            }
-
-            FsOp::Trash(path) => match trash_entry(trash_root, path) {
-                Ok(dest) => {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    trashed.push((name, dest.clone()));
-                    applied.push(AppliedOp::Trashed {
-                        original: path.clone(),
-                        dest,
-                    });
-                }
-                Err(e) => {
-                    errors.push(format!("trash {path:?}: {e}"));
-                }
-            },
-
-            FsOp::CreateDir(path, restore) => {
-                // Like CreateFile, restore a trashed entry of the same name —
-                // restoring the WHOLE subtree. This is what makes moving a
-                // *collapsed* directory lossless: with the lazy explorer the
-                // dir's children aren't in the buffer, so `dd` emits only
-                // `Trash(dir)` and `p` only `CreateDir(dir)`; restoring the
-                // trashed dir wholesale brings its contents along.
-                let dir_name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                // `restore: false` (type change at an unchanged path) skips
-                // the trash lookup entirely and creates fresh: a restore would
-                // move the just-trashed entry of the same basename back over
-                // the path, silently undoing the type change. The entry stays
-                // in the registry so a later `p` can still restore it.
-                let restore_idx = if *restore {
-                    trashed
-                        .iter()
-                        .enumerate()
-                        .rev()
-                        .find(|(_, (name, _))| name == &dir_name)
-                        .map(|(i, _)| i)
-                } else {
-                    None
-                };
-
-                if let Some(parent) = path.parent()
-                    && let Err(e) = create_parents(parent, &mut made_dirs, &mut applied)
-                {
-                    errors.push(format!("create_dir: create_dir_all({parent:?}): {e}"));
-                    continue;
-                }
-
-                if let Some(idx) = restore_idx {
-                    match restore_trashed(trashed, idx, path) {
-                        Ok(op) => applied.push(op),
-                        Err(e) => errors.push(format!("restore dir {e}")),
-                    }
-                } else {
-                    match create_new_dir(path) {
-                        Ok(()) => applied.push(AppliedOp::Created(path.clone())),
-                        // A rename's parent, made and journalled already.
-                        Err(e)
-                            if e.kind() == std::io::ErrorKind::AlreadyExists
-                                && made_dirs.contains(path) => {}
-                        Err(e) => errors.push(format!("create_dir({path:?}): {e}")),
-                    }
-                }
-            }
-
-            FsOp::CreateFile(path, restore) => {
-                // Check whether a trashed entry can be restored here.
-                let file_name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-
-                // `restore: false` (type change at an unchanged path) skips
-                // the trash lookup entirely and creates fresh — see the
-                // CreateDir arm.
-                let restore_idx = if *restore {
-                    trashed
-                        .iter()
-                        .enumerate()
-                        .rev()
-                        .find(|(_, (name, _))| name == &file_name)
-                        .map(|(i, _)| i)
-                } else {
-                    None
-                };
-
-                if let Some(parent) = path.parent()
-                    && let Err(e) = create_parents(parent, &mut made_dirs, &mut applied)
-                {
-                    errors.push(format!("create_file: create_dir_all({parent:?}): {e}"));
-                    continue;
-                }
-
-                if let Some(idx) = restore_idx {
-                    // Not a new file — do NOT add to `created`.
-                    match restore_trashed(trashed, idx, path) {
-                        Ok(op) => applied.push(op),
-                        Err(e) => errors.push(format!("restore {e}")),
-                    }
-                } else {
-                    match create_empty_file(path) {
-                        Ok(()) => {
-                            created.push(path.clone());
-                            applied.push(AppliedOp::Created(path.clone()));
-                        }
-                        Err(e) => {
-                            errors.push(format!("create_file({path:?}): {e}"));
-                        }
-                    }
-                }
-            }
-        }
+    let (order, refused) = Order::new(ops);
+    let mut run = Run {
+        order,
+        trashed,
+        trash_root,
+        created: Vec::new(),
+        applied: Vec::new(),
+        errors: Vec::new(),
+    };
+    for m in refused {
+        run.refuse(m, destination_exists());
     }
 
-    finish_parked(&mut deferred, &mut applied, &mut errors);
+    while let Some(next) = run.order.next_step() {
+        match next {
+            Next::Run(step) => run.step(step),
+            Next::Park(m) => run.park(m),
+        }
+    }
+    // Every wait ends once the moves in it are parked.
+    for step in run.order.unfinished() {
+        run.errors.push(format!("not done: {step:?}"));
+    }
 
-    (created, applied, errors)
+    (run.created, run.applied, run.errors)
 }
 
 /// Reverse a slice of [`AppliedOp`]s **in reverse order** (last op undone first).
@@ -987,6 +1008,28 @@ mod tests {
             std::fs::read(newdir.join("child.txt")).unwrap(),
             b"C",
             "child moved with its dir"
+        );
+    }
+
+    #[test]
+    fn a_parked_entry_whose_old_name_was_taken_stays_under_the_temporary_one() {
+        let td = tempfile::tempdir().unwrap();
+        let home = td.path().join("a.txt");
+        let temp = td.path().join(".hjkl-rename-a.txt");
+        std::fs::write(&temp, b"AAA").unwrap();
+        std::fs::write(&home, b"DDD").unwrap();
+        let mut applied = vec![AppliedOp::Renamed {
+            from: home.clone(),
+            to: temp.clone(),
+        }];
+        let mut errors = Vec::new();
+        assert!(!unpark(&temp, &home, &mut applied, &mut errors));
+        assert_eq!(std::fs::read(&temp).unwrap(), b"AAA");
+        assert_eq!(std::fs::read(&home).unwrap(), b"DDD");
+        assert_eq!(applied.len(), 1, "undo can still reverse the hop");
+        assert!(
+            errors.len() == 1 && errors[0].contains(".hjkl-rename-a.txt"),
+            "{errors:?}"
         );
     }
 

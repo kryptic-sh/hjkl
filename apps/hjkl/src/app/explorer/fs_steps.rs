@@ -109,14 +109,30 @@ pub(super) fn is_case_change(src: &Path, dst: &Path) -> bool {
     else {
         return false;
     };
-    src.parent()
-        .is_some_and(|p| p == parent || is_same_file(p, parent))
-        && new != old
+    // The names first: the rest asks the file system.
+    new != old
         && new.to_string_lossy().to_lowercase() == old.to_string_lossy().to_lowercase()
+        && src
+            .parent()
+            .is_some_and(|p| p == parent || is_same_file(p, parent))
         && dst.symlink_metadata().is_ok()
         // No entry is listed under the new spelling, so it names `src`.
         && std::fs::read_dir(parent).is_ok_and(|mut entries| {
             entries.all(|entry| entry.is_ok_and(|entry| entry.file_name() != new))
+        })
+}
+
+/// True when `other` is `path` in other letter case, in every part that differs,
+/// on a file system that ignores it there.
+pub(super) fn names_in_other_case(path: &Path, other: &Path) -> bool {
+    let mut dir = PathBuf::new();
+    path != other
+        && path.components().count() == other.components().count()
+        && path.components().zip(other.components()).all(|(a, b)| {
+            let here = dir.join(a);
+            let same = a == b || is_case_change(&here, &dir.join(b));
+            dir = here;
+            same
         })
 }
 
