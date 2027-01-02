@@ -50,4 +50,7 @@
   does not read; the doc of `set_loclist` says it opens the popup, but it fills
   the list and closes the dock; other docs say "popup" for what is the dock now.
   In `app/prompt/completion.rs`, the doc of `accept_command_completion` sits on
-  `computed_command_accept_text`.
+  `computed_command_accept_text`. In `app/explorer/`: the module doc of `mod.rs`
+  calls the explorer a read-only buffer, but it is modifiable; the doc of
+  `ID_SEP` says it is re-exported, but it is only imported; the doc of
+  `FsOp::Trash` cites `crate::app::trash`, which is `hjkl_app::trash`.
