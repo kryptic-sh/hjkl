@@ -13,6 +13,7 @@ patch bumps.
 - `hjkl-lsp`: `ServerKey::for_file`, the key of the server a file attaches to.
 - `hjkl-app`: `git::stash_apply` and `git::stash_drop`.
 - `hjkl-ex`: `expand_command_args`, expansion of a command's argument.
+- `hjkl-ex`: `fits_command_line`, whether a name can be put on an ex line.
 
 ### Changed (BREAKING)
 
@@ -35,6 +36,8 @@ patch bumps.
   starts with `!`, and a glued `%` keeps the command as typed.
 - On the `:` line, completion is for the command the caret is in, and Tab
   expands `%`, `#` and `<cword>` only in an argument that takes them.
+- Completion and Tab put no name that holds `|` or a line break on the `:` line.
+- `nvim_set_keymap` and `nvim_del_keymap` keep a `|` as part of the mapping.
 - Git actions and the status preview act only on the file or directory named,
   whatever characters its name has.
 - A hunk is staged, unstaged or reverted in a file with an unusual name.

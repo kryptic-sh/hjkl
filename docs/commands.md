@@ -6,7 +6,9 @@ Done 2026-12-31; this is what the code does today, and the slice history is in
 ## Running a command
 
 `App::run(command, origin) -> Outcome` (`apps/hjkl/src/app/run.rs`) is the one
-way to run anything.
+way to run anything, but for the mappings that `nvim_set_keymap` and
+`nvim_del_keymap` set: `App::run_map_line` runs their line as one command, since
+a `|` from the client is a key.
 
 - **`Command`** is an ex line (`Command::Ex`), a key action with its count, a
   picker action or a menu action. All resolve to one table entry.
@@ -38,7 +40,9 @@ way to run anything.
   file follows from the typed argument: `hjkl_ex::expand_command_args` returns a
   file name that starts with `!` as `./!…`.
 - **Prompt:** Tab expands those tokens only where dispatch would, and completion
-  is for the command the caret is in, after any `|` that splits.
+  is for the command the caret is in, after any `|` that splits. A file, buffer
+  or colorscheme name that holds `|` or a line break is not completed, and Tab
+  leaves a token that expands to one as typed.
 
 ## Origin
 

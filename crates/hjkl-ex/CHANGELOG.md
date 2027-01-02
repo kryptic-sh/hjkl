@@ -13,6 +13,7 @@ patch bumps.
 - `:saveas!` / `:sav!`.
 - `expand_command_args`: `expand_args` for the argument of a named command,
   where `:read` keeps a file name that starts with `!` a file (`./!…`).
+- `fits_command_line`: whether a name can be put on an ex line.
 
 ### Changed (BREAKING)
 
@@ -22,6 +23,7 @@ patch bumps.
 ### Fixed
 
 - `:read` file completions that start with `!` are offered as `./!…`.
+- Names that hold `|` or a line break are no longer offered as completions.
 
 ## [0.50.1] - 2026-12-31
 

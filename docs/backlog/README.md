@@ -76,6 +76,7 @@ deletes its file and its line.
 - [A register outlives a command that does not use it](register-survives-commands.md)
 - [`bufnr('pattern')` over RPC matches substrings](rpc-bufnr-pattern.md)
 - [RPC key input misses some key-notation tags](rpc-input-key-notation.md)
+- [`nvim_set_keymap` builds a line that is split at blanks](rpc-keymap-arguments.md)
 - [Paths in the RPC modes: small gaps](rpc-path-gaps.md)
 - [Save commands: gaps against vim](save-command-gaps.md)
 - [Saving no longer guarantees a settled tree](save-settles-assumption.md)

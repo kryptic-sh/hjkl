@@ -65,6 +65,7 @@ pub use rules::{
     ExpandRule,
     bar_rule,
     expand_rule,
+    fits_command_line,
     split_commands,
 };
 

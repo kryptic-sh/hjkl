@@ -666,6 +666,35 @@ fn test_nvim_set_keymap_noremap_and_del() {
     assert_ok(del_resp);
 }
 
+/// A `|` in the arguments is a key of the mapping, not the end of a command.
+#[test]
+fn nvim_set_keymap_keeps_a_bar_in_the_mapping() {
+    let mut app = build_app(None).unwrap();
+
+    let resp = call(
+        &mut app,
+        "nvim_set_keymap",
+        vec![
+            Value::from("n"),
+            Value::from("g|"),
+            Value::from("a|set ts=3"),
+            Value::Map(vec![]),
+        ],
+    );
+    assert_ok(resp);
+    assert_ne!(app.active_editor().settings().tabstop, 3);
+    assert_eq!(app.user_keymap_records.len(), 1);
+    assert_eq!(app.user_keymap_records[0].rhs.len(), "a|set ts=3".len());
+
+    let resp = call(
+        &mut app,
+        "nvim_del_keymap",
+        vec![Value::from("n"), Value::from("g|")],
+    );
+    assert_ok(resp);
+    assert!(app.user_keymap_records.is_empty());
+}
+
 /// Deleting a mapping that does not exist reports the dispatcher's E31 error
 /// over RPC instead of answering success.
 #[test]

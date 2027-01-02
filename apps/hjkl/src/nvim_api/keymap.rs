@@ -26,8 +26,7 @@ pub(super) fn set_keymap(
     // nvim_set_keymap(mode: string, lhs: string, rhs: string, opts: dict|nil)
     //
     // Maps the nvim single-char mode to the hjkl ex-command prefix,
-    // then calls dispatch_ex_from("{prefix}{noremap|map} {lhs} {rhs}",
-    // Origin::Rpc).
+    // then runs "{prefix}{noremap|map} {lhs} {rhs}" as one command.
     //
     // Mode character → prefix mapping (confirmed from app/keymap.rs parse_mode_groups):
     //   "n"  → n   (nmap / nnoremap)
@@ -87,7 +86,7 @@ pub(super) fn set_keymap(
         format!("{prefix}map")
     };
     let cmd = format!("{verb} {lhs} {rhs}");
-    let outcome = app.dispatch_ex_from(&cmd, crate::app::Origin::Rpc);
+    let outcome = app.run_map_line(&cmd);
     settle(app);
     match outcome.error_text() {
         Some(msg) => err(stdout, msgid, msg),
@@ -102,7 +101,7 @@ pub(super) fn del_keymap(
     msgid: u32,
 ) -> Result<()> {
     // nvim_del_keymap(mode: string, lhs: string)
-    // Builds "{prefix}unmap {lhs}" and dispatches it.
+    // Builds "{prefix}unmap {lhs}" and runs it as one command.
     // Mode → unmap prefix mapping (from app/keymap.rs parse_mode_groups):
     //   "n" → nunmap, "i" → iunmap, "v" → vunmap, "x" → xunmap,
     //   "o" → ounmap, "" → unmap (Normal+Visual+OpPending+Insert+...)
@@ -128,7 +127,7 @@ pub(super) fn del_keymap(
     };
     let verb = format!("{prefix}unmap");
     let cmd = format!("{verb} {lhs}");
-    let outcome = app.dispatch_ex_from(&cmd, crate::app::Origin::Rpc);
+    let outcome = app.run_map_line(&cmd);
     settle(app);
     match outcome.error_text() {
         Some(msg) => err(stdout, msgid, msg),
