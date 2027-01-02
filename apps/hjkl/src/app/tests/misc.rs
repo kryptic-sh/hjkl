@@ -55,7 +55,7 @@ fn load_stdin_buffer_dismisses_start_screen() {
 
 // ── `-s <scriptin>` replay tests ─────────────────────────────────────────
 //
-// `main()`'s `-s` replay loop feeds `crate::scriptin_char_to_key`-decoded
+// The `-s` replay loop (`scriptin::replay`) feeds `scriptin_char_to_key`-decoded
 // keys through `App::handle_keypress`, falling through to
 // `App::dispatch_fallthrough_key` exactly like `App::run_event_loop`'s primary
 // key-read arm does. This proves that wiring actually drives an edit
@@ -69,7 +69,7 @@ fn scriptin_replay_ihello_esc_inserts_text_and_returns_to_normal() {
 
     let mut app = App::new(None, false, None, None).unwrap();
     for c in "ihello\u{1b}".chars() {
-        let key = crate::scriptin_char_to_key(c);
+        let key = crate::scriptin::scriptin_char_to_key(c);
         match app.handle_keypress(key.clone()) {
             KeyOutcome::FallThrough => app.dispatch_fallthrough_key(key),
             KeyOutcome::Continue | KeyOutcome::Break => {}

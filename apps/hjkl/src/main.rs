@@ -47,13 +47,13 @@ use cli::{
     write_man,
 };
 use ratatui::Terminal;
-use scriptin::scriptin_char_to_key;
 use std::io::{
     self,
     Stdout,
     Write as _,
     stdout,
 };
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use swap_list::list_swap_files;
 use tracing_subscriber::EnvFilter;
@@ -173,64 +173,27 @@ fn main() -> Result<()> {
     }
     open_files(&mut app, args.files, args.file_layout, read_stdin);
     finish_opening(&mut app, args.picker, args.quickfix.as_deref());
-    // Run any +cmd / -c CMD tokens before entering raw mode. Errors surface
-    // as toasts on the notification bus and become visible on the first frame.
-    // Matches vim/nvim: `nvim +vsp file.txt` opens the file then runs `:vsp`.
-    for cmd in &args.commands {
-        if app.dispatch_ex_from(cmd, crate::app::Origin::Script).exit {
-            // A `+wq` / `+q!` style command requested exit before the loop
-            // even runs — honour it without entering the alternate screen.
-            // `with_lsp` may already have attached a manager above, so it
-            // still needs a clean shutdown here.
-            app.shutdown();
-            return Ok(());
-        }
+    if run_startup_commands(&mut app, &args.commands).is_break() {
+        // A `+wq` / `+q!` style command requested exit before the loop
+        // even runs — honour it without entering the alternate screen.
+        // `build_app` may already have attached an LSP manager, so it still
+        // needs a clean shutdown here.
+        app.shutdown();
+        return Ok(());
     }
 
     // `-s <SCRIPTIN>`: replay the file's characters as startup keystrokes,
     // as if the user had typed them interactively. Runs AFTER `-c`/`+cmd`
     // (so those set up state first — e.g. `-c 'set ...'` before a script
     // that depends on it) and BEFORE raw mode, so a script ending in `:wq`
-    // can exit cleanly without ever opening the alternate screen. Threaded
-    // through `App::handle_keypress` — the SAME app-level input path
-    // `App::run_event_loop`'s event loop below drives every interactive keystroke
-    // through — rather than the lower-level `hjkl_engine`/`hjkl_vim`
-    // dispatch, because that engine-level path does not execute `:` ex
-    // commands, and scriptin files routinely end in one (`:wq`, `:x`, …).
-    // A missing/unreadable scriptin file is a warning, not a fatal error —
-    // matches vim's tolerant behavior for a bad `-s` path.
-    if let Some(path) = &args.script_in {
-        match std::fs::read_to_string(path) {
-            Ok(script) => {
-                for c in script.chars() {
-                    let key = scriptin_char_to_key(c);
-                    // Mirror `App::run_event_loop`'s primary key-read arm: `handle_keypress`
-                    // consumes overlay/prefix/`:`-command keys inline, but
-                    // Insert-mode text and Normal/Visual-mode motions return
-                    // `FallThrough` and must be driven through
-                    // `dispatch_fallthrough_key` the same way `run()` does —
-                    // otherwise scripted inserts would never actually reach
-                    // the buffer.
-                    match app.handle_keypress(key.clone()) {
-                        app::event_loop::KeyOutcome::FallThrough => {
-                            app.dispatch_fallthrough_key(key);
-                        }
-                        app::event_loop::KeyOutcome::Continue
-                        | app::event_loop::KeyOutcome::Break => {}
-                    }
-                    if app.exit_requested {
-                        // A scripted `:wq` / `:q!` requested exit — honour it
-                        // before entering the alternate screen, same as the
-                        // `-c`/`+cmd` loop above.
-                        app.shutdown();
-                        return Ok(());
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("hjkl: -s {}: {e}", path.display());
-            }
-        }
+    // can exit cleanly without ever opening the alternate screen.
+    if let Some(path) = &args.script_in
+        && scriptin::replay(&mut app, path).is_break()
+    {
+        // A scripted `:wq` / `:q!` requested exit — honour it before
+        // entering the alternate screen, as for `-c`/`+cmd` above.
+        app.shutdown();
+        return Ok(());
     }
 
     // The one reader of the terminal's input: it reads `/dev/tty` on Unix
@@ -525,6 +488,19 @@ fn finish_opening(app: &mut app::App, picker: bool, quickfix: Option<&str>) {
     if let Some(errfile) = quickfix {
         app.dispatch_ex_from(&format!("cfile {errfile}"), crate::app::Origin::Script);
     }
+}
+
+/// Run the `+cmd` / `-c` commands in order. Breaks when one asks to exit.
+fn run_startup_commands(app: &mut app::App, commands: &[String]) -> ControlFlow<()> {
+    // Run any +cmd / -c CMD tokens before entering raw mode. Errors surface
+    // as toasts on the notification bus and become visible on the first frame.
+    // Matches vim/nvim: `nvim +vsp file.txt` opens the file then runs `:vsp`.
+    for cmd in commands {
+        if app.dispatch_ex_from(cmd, crate::app::Origin::Script).exit {
+            return ControlFlow::Break(());
+        }
+    }
+    ControlFlow::Continue(())
 }
 
 /// Puts the terminal in the state the editor runs in: raw mode, the

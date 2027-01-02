@@ -1,5 +1,9 @@
-//! The keys of a `-s <SCRIPTIN>` file.
+//! The `-s <SCRIPTIN>` file: its keys, decoded and replayed.
 
+use crate::app::App;
+use crate::app::event_loop::KeyOutcome;
+use std::ops::ControlFlow;
+use std::path::Path;
 use ttyr::event::{
     KeyCode,
     KeyEvent,
@@ -42,6 +46,46 @@ pub fn scriptin_char_to_key(c: char) -> KeyEvent {
         }
         c2 => KeyEvent::new(KeyCode::Char(c2), KeyModifiers::NONE),
     }
+}
+
+/// Replay the characters of the file at `path` as keystrokes. Breaks when
+/// they ask to exit.
+///
+/// Threaded through `App::handle_keypress` — the SAME app-level input path
+/// `App::run_event_loop`'s event loop drives every interactive keystroke
+/// through — rather than the lower-level `hjkl_engine`/`hjkl_vim` dispatch,
+/// because that engine-level path does not execute `:` ex commands, and
+/// scriptin files routinely end in one (`:wq`, `:x`, …). A
+/// missing/unreadable scriptin file is a warning, not a fatal error —
+/// matches vim's tolerant behavior for a bad `-s` path.
+pub fn replay(app: &mut App, path: &Path) -> ControlFlow<()> {
+    match std::fs::read_to_string(path) {
+        Ok(script) => {
+            for c in script.chars() {
+                let key = scriptin_char_to_key(c);
+                // Mirror `App::run_event_loop`'s primary key-read arm: `handle_keypress`
+                // consumes overlay/prefix/`:`-command keys inline, but
+                // Insert-mode text and Normal/Visual-mode motions return
+                // `FallThrough` and must be driven through
+                // `dispatch_fallthrough_key` the same way `run()` does —
+                // otherwise scripted inserts would never actually reach
+                // the buffer.
+                match app.handle_keypress(key.clone()) {
+                    KeyOutcome::FallThrough => {
+                        app.dispatch_fallthrough_key(key);
+                    }
+                    KeyOutcome::Continue | KeyOutcome::Break => {}
+                }
+                if app.exit_requested {
+                    return ControlFlow::Break(());
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("hjkl: -s {}: {e}", path.display());
+        }
+    }
+    ControlFlow::Continue(())
 }
 
 #[cfg(test)]
