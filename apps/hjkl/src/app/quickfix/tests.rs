@@ -1,6 +1,6 @@
 //! Tests for the quickfix integration.
 
-use super::resolve_make_argv;
+use super::sources::resolve_make_argv;
 use crate::app::App;
 use hjkl_quickfix::{
     QfEntry,
