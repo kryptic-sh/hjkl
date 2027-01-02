@@ -20,4 +20,6 @@
   dismissed, but an unknown key returns `true` too; the doc links to
   `checktime_all` and `AppTheme` look unresolvable (rustdoc not run); a comment
   in `mod.rs` puts the readonly dual write in `check_recovery_on_open`, but it
-  is in `check_recovery_locked`.
+  is in `check_recovery_locked`; the doc of `indent_flash_bg` in `theme.rs` says
+  150 ms, but `INDENT_FLASH_DURATION` is 75 ms; three doc links to `HOVER_DELAY`
+  do not resolve, since it is private to `event_loop.rs`.
