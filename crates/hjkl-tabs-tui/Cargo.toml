@@ -14,7 +14,7 @@ readme = "README.md"
 
 [dependencies]
 hjkl-tabs.workspace = true
-ratatui = { version = "0.30", default-features = false, features = ["std", "layout-cache", "underline-color"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["std", "layout-cache", "underline-color"] }
 
 [package.metadata.docs.rs]
 all-features = true

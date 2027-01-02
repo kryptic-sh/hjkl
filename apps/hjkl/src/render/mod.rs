@@ -51,6 +51,10 @@ pub use gutter::{
     stable_gutter_extra,
 };
 use picker::picker_overlay;
+pub use picker::{
+    open_picker_areas,
+    picker_rows,
+};
 use popups::{
     command_completion_popup,
     completion_popup,
@@ -65,6 +69,10 @@ pub use status_line::{
     status_line_text,
 };
 use top_bar::top_bar;
+pub use top_bar::{
+    BarEntry,
+    top_bar_line,
+};
 use window_view::render_layout;
 
 /// Convert a `ratatui::style::Color::Rgb` to `hjkl_statusline::Color`.

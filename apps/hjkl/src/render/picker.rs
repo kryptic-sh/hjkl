@@ -1,5 +1,7 @@
 //! The picker overlay.
 
+use std::ops::Range;
+
 use ratatui::{
     Frame,
     layout::{
@@ -27,28 +29,31 @@ use ratatui::{
     },
 };
 
-use super::cursor_line_bg;
+use super::{
+    cursor_line_bg,
+    frame_rows,
+};
 use crate::app::App;
 
-/// Centered popup containing the picker's query input + scrollable
-/// result list. Drawn on top of the buffer pane via `Clear` so the
-/// editor content beneath is masked.
-pub(super) fn picker_overlay(frame: &mut Frame, app: &mut App, buf_area: Rect) {
+/// Where the parts of the picker are: the drawing and the clicks both ask
+/// [`picker_areas`].
+pub struct PickerAreas {
+    /// The whole popup.
+    pub area: Rect,
+    /// The box of the query.
+    pub input: Rect,
+    /// The box of the result list, borders included.
+    pub list: Rect,
+    /// The preview pane, when the source has one and there is room.
+    pub preview: Option<Rect>,
+}
+
+/// The parts of the picker drawn over `buf_area`.
+fn picker_areas(buf_area: Rect, has_preview: bool) -> PickerAreas {
     let area = centered_rect(80, 70, buf_area);
-    frame.render_widget(Clear, area);
-
-    let Some(p) = app.picker.as_mut() else { return };
-
-    // Tick debounce for Spawn sources.
-    p.tick(std::time::Instant::now());
-
-    p.refresh();
-    p.refresh_preview();
 
     const PREVIEW_MIN_WIDTH: u16 = 80;
-    let with_preview = p.has_preview() && area.width >= PREVIEW_MIN_WIDTH;
-
-    let (left_area, preview_area) = if with_preview {
+    let (left_area, preview) = if has_preview && area.width >= PREVIEW_MIN_WIDTH {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
@@ -58,7 +63,63 @@ pub(super) fn picker_overlay(frame: &mut Frame, app: &mut App, buf_area: Rect) {
         (area, None)
     };
 
-    render_picker_input_and_list(frame, p, &app.theme.ui, left_area);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(1)])
+        .split(left_area);
+    PickerAreas {
+        area,
+        input: rows[0],
+        list: rows[1],
+        preview,
+    }
+}
+
+/// Where the picker is on the screen, while one is open.
+pub fn open_picker_areas(app: &App) -> Option<PickerAreas> {
+    let picker = app.picker.as_ref()?;
+    // Same counter as `render::draw` — see the note there.
+    let show_top_bar = app.tabs.len() > 1 || app.real_slot_count() > 1;
+    let buf_area = frame_rows(app.screen_rect(), show_top_bar).buf_area;
+    Some(picker_areas(buf_area, picker.has_preview()))
+}
+
+/// The filtered rows a list `height` rows tall shows. It paints only the rows
+/// its scroll window shows: the `height` rows ending at `selected`, or the top
+/// rows while the selection is still among them. Every row is one line, so this
+/// matches the `List` widget's own `get_items_bounds`.
+pub fn picker_rows(selected: usize, matched: usize, height: usize) -> Range<usize> {
+    let selected = selected.min(matched.saturating_sub(1));
+    if matched == 0 || height == 0 {
+        0..0
+    } else if selected >= height.min(matched) {
+        selected + 1 - height..selected + 1
+    } else {
+        0..height.min(matched)
+    }
+}
+
+/// Centered popup containing the picker's query input + scrollable
+/// result list. Drawn on top of the buffer pane via `Clear` so the
+/// editor content beneath is masked.
+pub(super) fn picker_overlay(frame: &mut Frame, app: &mut App, buf_area: Rect) {
+    let Some(p) = app.picker.as_mut() else { return };
+
+    // Tick debounce for Spawn sources.
+    p.tick(std::time::Instant::now());
+
+    p.refresh();
+    p.refresh_preview();
+
+    let PickerAreas {
+        area,
+        input,
+        list,
+        preview: preview_area,
+    } = picker_areas(buf_area, p.has_preview());
+    frame.render_widget(Clear, area);
+
+    render_picker_input_and_list(frame, p, &app.theme.ui, input, list);
     // p (mut borrow on app.picker) ends here; below re-borrows app immutably
     // both as the picker handle and as the `PreviewHighlighter` impl.
 
@@ -84,15 +145,9 @@ fn render_picker_input_and_list(
     frame: &mut Frame,
     picker: &mut crate::picker::Picker,
     theme: &crate::theme::UiTheme,
-    left_area: Rect,
+    input_area: Rect,
+    list_area: Rect,
 ) {
-    let layout = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(1)])
-        .split(left_area);
-    let input_area = layout[0];
-    let list_area = layout[1];
-
     let total = picker.total();
     let matched = picker.matched();
     let scan_tag = if picker.scan_done() {
@@ -126,25 +181,16 @@ fn render_picker_input_and_list(
     let match_style = Style::default()
         .fg(theme.search_bg)
         .add_modifier(Modifier::BOLD);
-    // The ratatui `List` only paints the rows its scroll window shows, so
-    // only those rows need `ListItem`s. Every row here is a single `Line`
-    // (height 1), so the window is exactly the `list_height` rows ending at
-    // `selected` — or the top rows while the selection is still among them —
-    // matching the widget's own `get_items_bounds` for unit-height items.
+    // Only the rows the `List` paints need `ListItem`s (see [`picker_rows`]).
     // `visible_rows` fetches each visible label once, instead of
     // `visible_entries` + `visible_entry_styles` fetching every label twice
     // for all 500 filtered rows on every draw.
     let filtered_count = picker.matched();
     let list_height = list_area.height.saturating_sub(2) as usize; // block borders
     let selected = picker.selected.min(filtered_count.saturating_sub(1));
-    let (first, last) = if filtered_count == 0 || list_height == 0 {
-        (0, 0)
-    } else if selected >= list_height.min(filtered_count) {
-        (selected + 1 - list_height, selected + 1)
-    } else {
-        (0, list_height.min(filtered_count))
-    };
-    let rows = picker.visible_rows(first..last);
+    let shown = picker_rows(picker.selected, filtered_count, list_height);
+    let first = shown.start;
+    let rows = picker.visible_rows(shown);
     let items: Vec<ListItem> = rows
         .iter()
         .map(|(label, matches, styles)| {

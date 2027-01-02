@@ -1,12 +1,15 @@
 //! The top bar of buffer and tab entries.
 
+use std::ops::Range;
+
 use hjkl_tabs::TabBar;
 use hjkl_tabs_tui::{
     TabBarTheme,
-    build_line as build_tab_line,
+    build_line_with,
 };
 use ratatui::{
     Frame,
+    buffer::CellWidth,
     layout::Rect,
     style::{
         Modifier,
@@ -21,30 +24,57 @@ use ratatui::{
 
 use crate::app::App;
 
+/// What an entry of the top bar stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarEntry {
+    /// An entry of the buffer line, on the left.
+    Buffer { slot_idx: usize },
+    /// An entry of the tab list, on the right.
+    Tab { tab_idx: usize },
+}
+
+/// The entry of the top bar under a column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BarHit {
+    pub entry: BarEntry,
+    /// The columns the whole entry fills. It ends past the bar when the entry
+    /// is cut off at the right edge.
+    pub cols: Range<usize>,
+}
+
 /// Render the unified top bar into a single row.
+///
+/// Show the row whenever EITHER side has content. When neither does, this
+/// function is not called (see `render::draw`).
+pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
+    let (line, _) = top_bar_line(app, area.width, None);
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+/// The top bar as it is drawn `width` columns wide, and the entry under the
+/// column `pointer`. Drawing and clicks both come here, so a click is resolved
+/// against the very line that is drawn.
 ///
 /// Left side: buffer-line entries (one per slot that is not a special pane),
 /// only when there is more than one.
 /// Format: ` name ✕ ` or ` name+ ✕ ` (dirty), separated by `│`.
 ///
 /// Right side: tab entries (one per layout tab), only when `app.tabs.len() > 1`.
-/// Rendered via [`hjkl_tabs_tui::build_line`] so tab-bar behaviour (active
+/// Rendered via [`hjkl_tabs_tui::build_line_with`] so tab-bar behaviour (active
 /// highlight, dirty marker `●`, overflow `<`/`>`) is owned by `hjkl-tabs-tui`.
 ///
-/// If both sides overflow the row width, the left (buffer) side is truncated
-/// from the right with `…`. If buffers still don't fit even after truncation,
-/// they are dropped entirely.
-///
-/// Show the row whenever EITHER side has content. When neither does, this
-/// function is not called (see `render::draw`).
-pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
+/// The tabs take the width they need; the buffers get the rest and are cut off
+/// from the right with `…`.
+pub fn top_bar_line(
+    app: &App,
+    width: u16,
+    pointer: Option<u16>,
+) -> (Line<'static>, Option<BarHit>) {
     let show_tabs = app.tabs.len() > 1;
     // Count only real (non-special-pane) slots for the buffer-line visibility check.
-    let real_slot_count = (0..app.slots().len())
-        .filter(|&idx| !app.slot_is_special(idx))
-        .count();
-    let show_buffers = real_slot_count > 1;
-    let total_width = area.width as usize;
+    let show_buffers = app.real_slot_count() > 1;
+    let total_width = usize::from(width);
+    let pointer = pointer.map(usize::from);
 
     let tab_bar = if show_tabs {
         layout_tab_bar(app)
@@ -52,15 +82,10 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
         TabBar::new()
     };
 
-    let tab_line = tab_bar_line(app, &tab_bar, show_tabs, area.width);
-    let tabs_total_len: usize = tab_line
-        .spans
-        .iter()
-        .map(|s| s.content.chars().count())
-        .sum();
+    let tab_line = tab_bar_line(app, &tab_bar, width, |_, _| {});
+    let tabs_total_len: usize = tab_line.spans.iter().map(columns).sum();
 
     // ── Left side: compute how much width buffers can use ────────────────────
-    // Tabs are right-aligned and never truncated; buffers get the remainder.
     let buf_budget = if show_buffers {
         total_width.saturating_sub(tabs_total_len)
     } else {
@@ -70,7 +95,8 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
     let BufferEntries {
         spans: buf_spans,
         used: buf_used,
-    } = buffer_entries(app, show_buffers, buf_budget);
+        mut hit,
+    } = buffer_entries(app, show_buffers, buf_budget, pointer);
 
     // ── Assemble the full line ────────────────────────────────────────────────
     // Layout: [buf_spans ... padding ... tab_spans]
@@ -80,18 +106,36 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
 
     if show_tabs {
         // Pad between left and right sides.
-        let used_left = buf_used;
-        let pad_width = total_width.saturating_sub(used_left + tabs_total_len);
+        let pad_width = total_width.saturating_sub(buf_used + tabs_total_len);
         if pad_width > 0 {
             all_spans.push(Span::raw(" ".repeat(pad_width)));
+        }
+
+        // A click builds the tab list once more, to be told where its tabs are.
+        let tabs_start = buf_used + pad_width;
+        if let Some(col) = pointer.and_then(|col| col.checked_sub(tabs_start)) {
+            tab_bar_line(app, &tab_bar, width, |tab_idx, cols| {
+                if cols.contains(&col) {
+                    hit = Some(BarHit {
+                        entry: BarEntry::Tab { tab_idx },
+                        cols: tabs_start + cols.start..tabs_start + cols.end,
+                    });
+                }
+            });
         }
 
         // Emit tab spans from hjkl-tabs-tui.
         all_spans.extend(tab_line.spans);
     }
 
-    let paragraph = Paragraph::new(Line::from(all_spans));
-    frame.render_widget(paragraph, area);
+    (Line::from(all_spans), hit)
+}
+
+/// The columns `span` fills, measured as ratatui draws it.
+fn columns(span: &Span<'_>) -> usize {
+    span.styled_graphemes(Style::default())
+        .map(|g| usize::from(g.symbol.cell_width()))
+        .sum()
 }
 
 /// Right side: build a [`TabBar`] from the layout tabs.
@@ -147,7 +191,12 @@ fn layout_tab_bar(app: &App) -> TabBar<usize> {
 
 /// Build the tab line via hjkl-tabs-tui so active/dirty/overflow logic
 /// is owned by that crate.
-fn tab_bar_line(app: &App, tab_bar: &TabBar<usize>, show_tabs: bool, width: u16) -> Line<'static> {
+fn tab_bar_line(
+    app: &App,
+    tab_bar: &TabBar<usize>,
+    width: u16,
+    on_tab: impl FnMut(usize, Range<usize>),
+) -> Line<'static> {
     let ui = &app.theme.ui;
     let tab_theme = TabBarTheme::new(
         ui.on_accent,
@@ -157,22 +206,24 @@ fn tab_bar_line(app: &App, tab_bar: &TabBar<usize>, show_tabs: bool, width: u16)
         ui.border,
         ui.border,
     );
-    if show_tabs {
-        build_tab_line(width, tab_bar, &tab_theme)
-    } else {
-        hjkl_tabs_tui::build_line(0, tab_bar, &tab_theme)
-    }
+    build_line_with(width, tab_bar, &tab_theme, on_tab)
 }
 
-/// The left side of the top bar, and the columns its entries fill, without the
-/// `…` of a list that is cut off.
+/// The left side of the top bar: the columns it fills, `…` included, and its
+/// entry under the pointer.
 struct BufferEntries {
     spans: Vec<Span<'static>>,
     used: usize,
+    hit: Option<BarHit>,
 }
 
 /// Build buffer spans within the budget.
-fn buffer_entries(app: &App, show_buffers: bool, buf_budget: usize) -> BufferEntries {
+fn buffer_entries(
+    app: &App,
+    show_buffers: bool,
+    buf_budget: usize,
+    pointer: Option<usize>,
+) -> BufferEntries {
     let ui = &app.theme.ui;
     let active_style = Style::default()
         .fg(ui.on_accent)
@@ -183,6 +234,7 @@ fn buffer_entries(app: &App, show_buffers: bool, buf_budget: usize) -> BufferEnt
 
     let mut buf_spans: Vec<Span<'static>> = Vec::new();
     let mut buf_used = 0usize;
+    let mut hit = None;
 
     if show_buffers && buf_budget > 0 {
         let mut first = true;
@@ -204,13 +256,20 @@ fn buffer_entries(app: &App, show_buffers: bool, buf_budget: usize) -> BufferEnt
             } else {
                 format!(" {} {} ", base_name, crate::app::TAB_CLOSE_GLYPH)
             };
+            let style = if i == app.active_index() {
+                active_style
+            } else {
+                inactive_style
+            };
+            let label = Span::styled(label, style);
             let sep_len = if first { 0 } else { 1 };
-            let entry_width = sep_len + label.chars().count();
+            let entry_width = sep_len + columns(&label);
 
             if buf_used + entry_width > buf_budget {
                 // Truncate with ellipsis if space remains.
                 if buf_used < buf_budget {
                     buf_spans.push(Span::styled("…".to_string(), sep_style));
+                    buf_used += 1;
                 }
                 break;
             }
@@ -218,12 +277,14 @@ fn buffer_entries(app: &App, show_buffers: bool, buf_budget: usize) -> BufferEnt
             if !first {
                 buf_spans.push(Span::styled("│".to_string(), sep_style));
             }
-            let style = if i == app.active_index() {
-                active_style
-            } else {
-                inactive_style
-            };
-            buf_spans.push(Span::styled(label, style));
+            buf_spans.push(label);
+            let cols = buf_used + sep_len..buf_used + entry_width;
+            if pointer.is_some_and(|col| cols.contains(&col)) {
+                hit = Some(BarHit {
+                    entry: BarEntry::Buffer { slot_idx: i },
+                    cols,
+                });
+            }
             buf_used += entry_width;
             first = false;
         }
@@ -232,5 +293,6 @@ fn buffer_entries(app: &App, show_buffers: bool, buf_budget: usize) -> BufferEnt
     BufferEntries {
         spans: buf_spans,
         used: buf_used,
+        hit,
     }
 }

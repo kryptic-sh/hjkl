@@ -1458,3 +1458,328 @@ fn handle_mouse_picker_scroll_moves_selection() {
         "ScrollDown over an open picker should move selection to the next row"
     );
 }
+
+// ── What is under the pointer is what gets clicked ───────────────────────
+
+/// An app with a file of each name open, in this order.
+fn app_with_files(dir: &std::path::Path, names: &[&str]) -> App {
+    let paths: Vec<_> = names.iter().map(|n| dir.join(n)).collect();
+    for p in &paths {
+        std::fs::write(p, "content\n").unwrap();
+    }
+    let mut app = App::new(Some(paths[0].clone()), false, None, None).unwrap();
+    app.disable_swapfiles();
+    app.config.editor.undofile = false;
+    app.config.editor.restore_cursor = false;
+    for p in &paths[1..] {
+        app.dispatch_ex(&format!("e {}", p.display()));
+    }
+    app
+}
+
+fn tabnew_file(app: &mut App, dir: &std::path::Path, name: &str) {
+    let path = dir.join(name);
+    std::fs::write(&path, "content\n").unwrap();
+    app.dispatch_ex(&format!("tabnew {}", path.display()));
+}
+
+/// Draw `app` on a `w` by `h` terminal.
+fn draw(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
+    use ratatui::{
+        Terminal,
+        backend::TestBackend,
+    };
+    let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+    // Twice: the first frame settles window rects / viewports.
+    terminal.draw(|f| crate::render::frame(f, app)).unwrap();
+    terminal.draw(|f| crate::render::frame(f, app)).unwrap();
+    terminal.backend().buffer().clone()
+}
+
+/// The characters of row `y` with their first column, and the zone of it. Both
+/// cells of a wide character must be the same zone.
+fn row_zones(app: &App, buf: &ratatui::buffer::Buffer, w: u16, y: u16) -> Vec<(u16, String, Zone)> {
+    let mut cells = Vec::new();
+    let mut x = 0;
+    while x < w {
+        let symbol = buf[(x, y)].symbol().to_string();
+        let width = ratatui::text::Span::raw(symbol.as_str()).width().max(1) as u16;
+        let zone = hit_test_zone(app, x, y);
+        for next in x + 1..(x + width).min(w) {
+            assert_eq!(hit_test_zone(app, next, y), zone, "column {next}, row {y}");
+        }
+        cells.push((x, symbol, zone));
+        x += width;
+    }
+    cells
+}
+
+/// A top bar entry: `(true, tab index)` or `(false, slot index)`.
+type Entry = (bool, usize);
+
+/// The text the top bar has to show for `entry`.
+fn entry_label(app: &App, (is_tab, idx): Entry) -> String {
+    let slot_idx = if is_tab {
+        app.windows[app.tabs[idx].focused_window]
+            .as_ref()
+            .unwrap()
+            .slot
+    } else {
+        idx
+    };
+    let path = app.slots()[slot_idx].filename.as_deref();
+    let name = path
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("[No Name]");
+    let close = crate::app::TAB_CLOSE_GLYPH;
+    if !is_tab {
+        let dirty = if app.is_dirty(idx) { "+" } else { "" };
+        return format!(" {name}{dirty} {close} ");
+    }
+    let icon = if app.active_editor().settings().tabline_icons {
+        let glyph = match path {
+            Some(p) => hjkl_icons::file_icon_for_path(p, app.icon_mode),
+            None => hjkl_icons::file_icon(None, app.icon_mode),
+        };
+        format!("{glyph} ")
+    } else {
+        String::new()
+    };
+    let dirty = app.tabs[idx].layout.leaves().iter().any(|&wid| {
+        app.windows[wid]
+            .as_ref()
+            .is_some_and(|w| app.is_dirty(w.slot))
+    });
+    let mark = if dirty { "\u{25cf} " } else { "" };
+    format!(" {icon}{mark}{}: {name} {close} ", idx + 1)
+}
+
+/// Draw `app`, click every column of the top bar and compare the zone with
+/// what is drawn there. Returns the text of the bar.
+fn assert_top_bar_clicks_what_is_drawn(app: &mut App, w: u16) -> String {
+    let buf = draw(app, w, 24);
+    let mut row = String::new();
+    // Each entry as drawn: its text and the column after it.
+    let mut runs: Vec<(Entry, String, u16)> = Vec::new();
+    for (x, symbol, zone) in row_zones(app, &buf, w, 0) {
+        row.push_str(&symbol);
+        let end = x + ratatui::text::Span::raw(symbol.as_str()).width().max(1) as u16;
+        let (entry, close) = match zone {
+            Zone::TabBar { tab_idx } => ((true, tab_idx), false),
+            Zone::TabBarClose { tab_idx } => ((true, tab_idx), true),
+            Zone::BufferLine { slot_idx } => ((false, slot_idx), false),
+            Zone::BufferLineClose { slot_idx } => ((false, slot_idx), true),
+            Zone::None => {
+                assert!(
+                    [" ", "│", "…", "<", ">"].contains(&symbol.as_str()),
+                    "column {x} shows {symbol:?} and no click reaches it"
+                );
+                continue;
+            }
+            other => panic!("column {x} of the top bar is {other:?}"),
+        };
+        assert_eq!(close, symbol == "✕", "column {x} shows {symbol:?}");
+        match runs.last_mut() {
+            Some((last, text, last_end)) if *last == entry && *last_end == x => {
+                text.push_str(&symbol);
+                *last_end = end;
+            }
+            _ => {
+                assert!(
+                    runs.iter().all(|r| r.0 != entry),
+                    "{entry:?} is in two places"
+                );
+                runs.push((entry, symbol, end));
+            }
+        }
+    }
+    assert!(!runs.is_empty(), "no entry on the bar: {row:?}");
+    for (entry, text, end) in runs {
+        let label = entry_label(app, entry);
+        if end >= w {
+            // Cut off at the right edge.
+            assert!(label.starts_with(text.trim_end()), "{text:?} in {row:?}");
+        } else {
+            assert_eq!(text, label, "{entry:?} in {row:?}");
+        }
+    }
+    row
+}
+
+#[test]
+fn a_top_bar_click_hits_what_is_drawn_whatever_the_windows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = app_with_files(tmp.path(), &["a.rs", "b.md", "c.txt"]);
+    assert_top_bar_clicks_what_is_drawn(&mut app, 80);
+
+    tabnew_file(&mut app, tmp.path(), "d.toml");
+    assert_top_bar_clicks_what_is_drawn(&mut app, 80);
+
+    app.dispatch_ex("vsp");
+    assert_top_bar_clicks_what_is_drawn(&mut app, 80);
+
+    app.dispatch_action(crate::keymap_actions::AppAction::ToggleExplorer, 1);
+    assert_top_bar_clicks_what_is_drawn(&mut app, 80);
+    app.dispatch_action(crate::keymap_actions::AppAction::FocusRight, 1);
+    assert_top_bar_clicks_what_is_drawn(&mut app, 80);
+}
+
+#[test]
+fn a_top_bar_click_hits_what_is_drawn_when_buffers_are_cut_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = app_with_files(tmp.path(), &["one.txt", "two.txt", "three.txt", "four.txt"]);
+    let row = assert_top_bar_clicks_what_is_drawn(&mut app, 30);
+    assert!(row.contains('…'), "{row:?}");
+
+    tabnew_file(&mut app, tmp.path(), "tab.txt");
+    let row = assert_top_bar_clicks_what_is_drawn(&mut app, 60);
+    assert!(row.contains('…') && row.ends_with("✕ "), "{row:?}");
+}
+
+#[test]
+fn a_top_bar_click_hits_what_is_drawn_when_tabs_are_hidden() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = app_with_files(tmp.path(), &["a.txt"]);
+    for name in ["b.txt", "c.txt", "d.txt", "e.txt", "f.txt"] {
+        tabnew_file(&mut app, tmp.path(), name);
+    }
+    let row = assert_top_bar_clicks_what_is_drawn(&mut app, 40);
+    assert!(row.contains('<'), "{row:?}");
+
+    app.dispatch_ex("tabfirst");
+    let row = assert_top_bar_clicks_what_is_drawn(&mut app, 40);
+    assert!(row.contains('>'), "{row:?}");
+}
+
+#[test]
+fn a_top_bar_click_hits_what_is_drawn_with_wide_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = app_with_files(tmp.path(), &["世界.txt", "ひらがな.rs"]);
+    tabnew_file(&mut app, tmp.path(), "漢字.md");
+    hjkl_engine::BufferEdit::replace_all(app.active_editor_mut().buffer_mut(), "edited");
+    assert_top_bar_clicks_what_is_drawn(&mut app, 80);
+    assert_top_bar_clicks_what_is_drawn(&mut app, 50);
+
+    app.active_editor_mut().settings_mut().tabline_icons = false;
+    assert_top_bar_clicks_what_is_drawn(&mut app, 80);
+}
+
+/// A source of `StubSource`'s items that asks for a preview pane.
+struct PreviewStub(StubSource);
+impl hjkl_picker::PickerLogic for PreviewStub {
+    fn title(&self) -> &str {
+        self.0.title()
+    }
+    fn item_count(&self) -> usize {
+        self.0.item_count()
+    }
+    fn label(&self, i: usize) -> String {
+        self.0.label(i)
+    }
+    fn match_text(&self, i: usize) -> String {
+        self.0.match_text(i)
+    }
+    fn has_preview(&self) -> bool {
+        true
+    }
+    fn select(&self, i: usize) -> hjkl_picker::PickerAction {
+        self.0.select(i)
+    }
+    fn requery_mode(&self) -> hjkl_picker::RequeryMode {
+        self.0.requery_mode()
+    }
+    fn enumerate(
+        &mut self,
+        q: Option<&str>,
+        c: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        self.0.enumerate(q, c)
+    }
+}
+
+/// Draw `app` with its picker, click every cell and compare the zone with the
+/// row drawn there. Returns the rows that can be clicked.
+fn assert_picker_clicks_what_is_drawn(
+    app: &mut App,
+    labels: &[String],
+    w: u16,
+    h: u16,
+) -> Vec<usize> {
+    let buf = draw(app, w, h);
+    let mut seen = Vec::new();
+    let mut screen = String::new();
+    for y in 0..h {
+        let mut row: Option<(usize, String)> = None;
+        for (x, symbol, zone) in row_zones(app, &buf, w, y) {
+            screen.push_str(&symbol);
+            match zone {
+                Zone::PickerRow { row_idx } => {
+                    let (idx, text) = row.get_or_insert((row_idx, String::new()));
+                    assert_eq!(*idx, row_idx, "column {x}, row {y}");
+                    text.push_str(&symbol);
+                }
+                Zone::None => {}
+                other => panic!("column {x}, row {y} is {other:?}"),
+            }
+        }
+        if let Some((idx, text)) = row {
+            assert_eq!(text.trim_end(), labels[idx], "row {y}");
+            seen.push(idx);
+        }
+    }
+    assert_eq!(
+        screen.matches("item-").count(),
+        seen.len(),
+        "a drawn row cannot be clicked"
+    );
+    seen
+}
+
+#[test]
+fn a_picker_click_hits_the_row_that_is_drawn() {
+    use crate::picker::Picker;
+
+    let labels: Vec<String> = (0..30)
+        .map(|i| {
+            let wide = if i % 3 == 0 { " 世界" } else { "" };
+            format!("item-{i:02}{wide}")
+        })
+        .collect();
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = app_with_files(tmp.path(), &["a.txt", "b.txt"]);
+    app.dispatch_ex("vsp");
+
+    for preview in [false, true] {
+        let stub = StubSource(labels.clone());
+        app.picker = Some(if preview {
+            Picker::new(Box::new(PreviewStub(stub)))
+        } else {
+            Picker::new(Box::new(stub))
+        });
+        let seen = assert_picker_clicks_what_is_drawn(&mut app, &labels, 120, 24);
+        assert_eq!(seen.first(), Some(&0));
+
+        // Scrolled: the first row drawn is not the first item.
+        app.picker.as_mut().unwrap().selected = 25;
+        let seen = assert_picker_clicks_what_is_drawn(&mut app, &labels, 120, 24);
+        assert!(seen[0] > 0 && seen.last() == Some(&25), "{seen:?}");
+    }
+}
+
+/// Soft wrap draws a doc row on several screen rows; the gutter beside them
+/// belongs to that doc row, as the text does.
+#[test]
+fn a_gutter_click_on_a_wrapped_line_names_that_line() {
+    let mut app = make_app_with_content("abcdefghijkl\nline2", Rect::new(0, 0, 80, 24));
+    set_win0_wrap(&mut app, hjkl_buffer::Wrap::Char, 4);
+
+    for (screen_row, doc_row) in [(0, 0), (1, 0), (2, 0), (3, 1)] {
+        assert_eq!(
+            hit_test_zone(&app, 0, screen_row),
+            Zone::Gutter { win_id: 0, doc_row },
+            "screen row {screen_row}"
+        );
+        assert_eq!(blame_hover_doc_row(&app, 0, screen_row), Some(doc_row));
+    }
+}

@@ -104,12 +104,11 @@ pub fn blame_hover_doc_row(app: &App, col: u16, row: u16) -> Option<usize> {
     let vp = ed.host().viewport();
     let rel_y = row.saturating_sub(rect.y) as usize;
     let buf = ed.buffer();
-    let line_count = buf.line_count() as usize;
 
-    // Non-box BLAME (soft-wrap): no virtual rows — use the plain content row.
+    // Non-box BLAME (soft-wrap): no virtual rows — the row of the text there.
     if !matches!(vp.wrap, hjkl_buffer::Wrap::None) {
-        let d = doc_row_at_screen_offset(buf, vp.top_row, rel_y);
-        return (d < line_count).then_some(d);
+        let gw = crate::render::rendered_gutter_width(app, win_id);
+        return cell_to_doc(app, win_id, rect.x + gw, row).map(|(d, _)| d);
     }
 
     let plan = crate::app::git_hunks::build_blame_box_plan(

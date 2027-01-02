@@ -19,9 +19,12 @@
 
 #![forbid(unsafe_code)]
 
+use std::ops::Range;
+
 use hjkl_tabs::TabBar;
 use ratatui::{
     Frame,
+    buffer::CellWidth,
     layout::Rect,
     style::{
         Color,
@@ -162,6 +165,35 @@ pub fn build_line<Id: Eq + Clone>(
     bar: &TabBar<Id>,
     theme: &TabBarTheme,
 ) -> Line<'static> {
+    build_line_with(width, bar, theme, |_, _| {})
+}
+
+/// [`build_line`], telling `on_tab` where each tab it shows is.
+///
+/// `on_tab` gets the tab's index in `bar.tabs` and the columns its padded cell
+/// fills, counted from the start of the line. Separators and the `<` / `>`
+/// indicators belong to no tab, and hidden tabs are not reported. A line wider
+/// than `width` reports columns past it.
+///
+/// ```
+/// use hjkl_tabs::TabBar;
+/// use hjkl_tabs_tui::{TabBarTheme, build_line_with};
+///
+/// let mut bar: TabBar<u32> = TabBar::new();
+/// bar.open(1, "a".to_string());
+/// bar.open(2, "b".to_string());
+/// let mut tabs = Vec::new();
+/// build_line_with(40, &bar, &TabBarTheme::default(), |i, cols| {
+///     tabs.push((i, cols));
+/// });
+/// assert_eq!(tabs, [(0, 0..3), (1, 4..7)]);
+/// ```
+pub fn build_line_with<Id: Eq + Clone>(
+    width: u16,
+    bar: &TabBar<Id>,
+    theme: &TabBarTheme,
+    mut on_tab: impl FnMut(usize, Range<usize>),
+) -> Line<'static> {
     if bar.is_empty() {
         return Line::from(vec![]);
     }
@@ -179,9 +211,11 @@ pub fn build_line<Id: Eq + Clone>(
     let (visible_tabs, left_overflow, right_overflow) = bar.visible(width);
 
     let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut col = 0;
 
     if left_overflow {
         spans.push(Span::styled("<".to_string(), overflow_style));
+        col += 1;
     }
 
     let active_idx = bar.active_index();
@@ -198,7 +232,9 @@ pub fn build_line<Id: Eq + Clone>(
     for (i, tab) in visible_tabs.iter().enumerate() {
         if i > 0 || left_overflow {
             spans.push(Span::styled("│".to_string(), sep_style));
+            col += 1;
         }
+        let first_span = spans.len();
 
         // Resolve the absolute index in `bar.tabs` to decide if this tab is active.
         let abs_idx = tabs_slice_start + i;
@@ -228,6 +264,10 @@ pub fn build_line<Id: Eq + Clone>(
 
         // Label + trailing padding.
         spans.push(Span::styled(format!("{} ", tab.display_label()), style));
+
+        let start = col;
+        col += spans[first_span..].iter().map(columns).sum::<usize>();
+        on_tab(abs_idx, start..col);
     }
 
     if right_overflow {
@@ -235,6 +275,13 @@ pub fn build_line<Id: Eq + Clone>(
     }
 
     Line::from(spans)
+}
+
+/// The columns `span` fills, measured as ratatui draws it.
+fn columns(span: &Span<'_>) -> usize {
+    span.styled_graphemes(Style::default())
+        .map(|g| usize::from(g.symbol.cell_width()))
+        .sum()
 }
 
 #[cfg(test)]
@@ -445,6 +492,43 @@ mod tests {
                 render(frame, area, &bar, &TabBarTheme::default());
             })
             .expect("draw");
+    }
+
+    #[test]
+    fn a_reported_tab_is_drawn_in_its_columns() {
+        let mut bar = make_bar(&[(1, "one"), (2, "世界"), (3, "three"), (4, "four")]);
+        if let Some(t) = bar.tabs.get_mut(1) {
+            t.icon = Some("R".to_string());
+            t.dirty = true;
+        }
+        for (active, width) in [(1, 60), (2, 20), (4, 20)] {
+            bar.focus(&active);
+            let mut tabs = Vec::new();
+            build_line_with(width, &bar, &TabBarTheme::default(), |i, cols| {
+                tabs.push((i, cols));
+            });
+            let line = build_line(width, &bar, &TabBarTheme::default());
+            let mut terminal = Terminal::new(TestBackend::new(80, 1)).expect("test terminal");
+            terminal
+                .draw(|f| f.render_widget(Paragraph::new(line), f.area()))
+                .expect("draw");
+            let buf = terminal.backend().buffer();
+            let cells: Vec<&str> = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
+            let text = cells.concat();
+            assert!(!tabs.is_empty());
+            for (i, cols) in tabs {
+                // The second cell of a wide character reads as a space.
+                let drawn: String = cells[cols].iter().filter(|c| **c != " ").copied().collect();
+                let tab = &bar.tabs[i];
+                let label: String = tab
+                    .icon
+                    .iter()
+                    .cloned()
+                    .chain([tab.display_label()])
+                    .collect();
+                assert_eq!(drawn, label.replace(' ', ""), "width {width}: {text:?}");
+            }
+        }
     }
 
     #[test]
