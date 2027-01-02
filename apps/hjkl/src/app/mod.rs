@@ -58,6 +58,7 @@ pub mod explorer;
 mod focus;
 mod format;
 mod fs_watch;
+mod g_chord;
 mod git_confirm;
 pub mod git_hunks;
 mod git_refresh;
