@@ -2,11 +2,8 @@
 
 use super::{
     annotations::{
-        build_diag_overlays,
-        diag_severity_fg,
-        diag_severity_rank,
-        row_in_viewport,
-        truncate_chars,
+        RowMarks,
+        row_marks,
     },
     buffer_background_style,
     cursor_line_bg,
@@ -27,7 +24,6 @@ use super::{
 };
 use crate::app::{
     App,
-    DiagSeverity,
     window,
 };
 use hjkl_buffer::{
@@ -210,8 +206,6 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
         indent_guide_char,
         indent_guide_shiftwidth,
         indent_guide_tabstop,
-        diagnostics_inline_mode,
-        blame_inline,
         fold_enabled,
         ..
     } = state;
@@ -290,45 +284,6 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
         || app.search_field.is_some()
         || app.picker.is_some()
         || app.explorer_git_discard_confirm.is_some();
-
-    // Merge diagnostic + LSP diag + git signs, filtered to the visible viewport.
-    let vp_bot = vp_top + area.height as usize;
-    // Per-window, per-frame viewport-filtered diagnostic list. Shared by the
-    // two `lsp_diags` consumers below — the overlay pass and the eol-hint
-    // builder — so neither re-scans the uncapped `slot.lsp_diags` list per
-    // frame (they used to each filter it independently: two scans + two
-    // fresh Vecs per window per frame). The sign column reads the
-    // precomputed per-slot `diag_signs_lsp` (already derived + viewport
-    // filtered in the merge below), not this list.
-    // Kept in `lsp_diags` order (NOT sorted by row): the overlay pass paints
-    // in list order, and reordering would change which of two overlapping
-    // same-row diags wins the shared cells.
-    let visible_diags: Vec<&crate::app::LspDiag> = app.slots()[slot_idx]
-        .lsp_diags
-        .iter()
-        .filter(|d| row_in_viewport(d.start_row, vp_top, vp_bot))
-        .collect();
-    let mut visible_signs: Vec<hjkl_buffer_tui::Sign> = app.slots()[slot_idx]
-        .diag_signs
-        .iter()
-        .copied()
-        .filter(|s| s.row >= vp_top && s.row < vp_bot)
-        .chain(
-            app.slots()[slot_idx]
-                .diag_signs_lsp
-                .iter()
-                .copied()
-                .filter(|s| s.row >= vp_top && s.row < vp_bot),
-        )
-        .chain(
-            app.slots()[slot_idx]
-                .git_signs
-                .iter()
-                .copied()
-                .filter(|s| s.row >= vp_top && s.row < vp_bot),
-        )
-        .collect();
-    visible_signs.sort_by_key(|s| s.row);
 
     // Visual selection belongs to the focused window only. The selection is
     // editor state shared by every window on the same slot, so an unfocused
@@ -453,88 +408,11 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
             None
         };
 
-    let diag_overlays = build_diag_overlays(&visible_diags, &app.theme.ui);
-
-    // Inline end-of-line ghost text, rendered comment-style (`// …` in
-    // Rust/JS, `# …` in Python, …) so it reads like a trailing comment, with
-    // per-hint colors. Two sources:
-    //   1. LSP diagnostics — `// message` in the severity color. Mode is
-    //      `:set diagnostics_inline=off|current|all` (default `all`): `all`
-    //      annotates every diagnostic line, `current` only the cursor line.
-    //      One hint per line (most-severe diagnostic wins).
-    //   2. Inline git blame — `// author · summary` dimmed on the cursor line,
-    //      idle-gated so it doesn't flicker while moving (#202 P5). Shown only
-    //      when the cursor line has no diagnostic hint.
-    use hjkl_engine::types::DiagInlineMode;
-    const BLAME_IDLE_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
-    use hjkl_buffer_tui::render::EolHint;
-    let comment_lead = app.active_comment_lead();
-    let eol_hints: Vec<EolHint> = {
-        let slot = &app.slots()[slot_idx];
-        let cursor_row = w_cursor_row;
-        let diag_mode = diagnostics_inline_mode;
-
-        let mut hints: Vec<EolHint> = Vec::new();
-
-        // 1. Diagnostics — pick the most-severe diagnostic per (start) line.
-        if is_focused && diag_mode != DiagInlineMode::Off {
-            let mut by_row: std::collections::HashMap<usize, (DiagSeverity, &str)> =
-                std::collections::HashMap::new();
-            for d in &visible_diags {
-                // `visible_diags` is already clipped to `[vp_top, vp_bot)`
-                // (audit D2) — no per-diag viewport check needed here. Safe
-                // for `Current` mode too: the focused cursor row is always
-                // inside `[vp_top, vp_bot)`.
-                if diag_mode == DiagInlineMode::Current && d.start_row != cursor_row {
-                    continue;
-                }
-                let msg = d.message.lines().next().unwrap_or("");
-                by_row
-                    .entry(d.start_row)
-                    .and_modify(|cur| {
-                        if diag_severity_rank(d.severity) < diag_severity_rank(cur.0) {
-                            *cur = (d.severity, msg);
-                        }
-                    })
-                    .or_insert((d.severity, msg));
-            }
-            for (row, (severity, msg)) in by_row {
-                hints.push(EolHint {
-                    row,
-                    text: format!("{comment_lead} {}", truncate_chars(msg, 80)),
-                    style: Style::default()
-                        .fg(diag_severity_fg(severity))
-                        .add_modifier(Modifier::ITALIC),
-                });
-            }
-        }
-
-        // 2. Inline blame on the cursor line, unless a diagnostic already
-        //    annotates it (errors take precedence over blame).
-        let blame_show = blame_inline
-            && !w_is_blame
-            && is_focused
-            && app.blame_cursor_moved_at.elapsed() >= BLAME_IDLE_DELAY
-            && !hints.iter().any(|h| h.row == cursor_row);
-        if blame_show && let Some(Some(info)) = slot.blame.get(cursor_row) {
-            let body = if info.is_uncommitted {
-                "You \u{00b7} Not Committed Yet".to_string()
-            } else {
-                format!(
-                    "{} \u{00b7} {}",
-                    info.author,
-                    truncate_chars(&info.summary, 50)
-                )
-            };
-            hints.push(EolHint {
-                row: cursor_row,
-                text: format!("{comment_lead} {body}"),
-                style: Style::default().fg(app.theme.ui.non_text),
-            });
-        }
-
-        hints
-    };
+    let RowMarks {
+        visible_signs,
+        diag_overlays,
+        eol_hints,
+    } = row_marks(app, slot_idx, is_focused, &state, vp_top, area);
 
     // Boxed-blame layout: when the blame view is on (Wrap::None), build a
     // render plan that frames each commit run in a box (titled top border,

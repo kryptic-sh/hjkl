@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::app::App;
 
-/// Inline-blame ghost idle gate, mirroring `render/window_view.rs::render_window`'s
+/// Inline-blame ghost idle gate, mirroring `render/annotations.rs::eol_hints`'s
 /// `BLAME_IDLE_DELAY`: the ghost appears once the cursor has been still for
 /// this long. The event loop keeps repainting within the window after each
 /// cursor move so the ghost's first appearance isn't skipped by the
