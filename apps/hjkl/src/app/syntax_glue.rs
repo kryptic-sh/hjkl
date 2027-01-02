@@ -165,7 +165,7 @@ impl App {
     }
 
     /// Run `render_viewport` for the active buffer and install the result.
-    /// Returns empty spans when no grammar is attached or grammar is loading.
+    /// Clears the slot's spans when no grammar is attached or it is still loading.
     pub(crate) fn recompute_and_install(&mut self) {
         if !self.syntax_enabled || !self.active().features.syntax {
             return;
@@ -270,8 +270,8 @@ impl App {
     fn apply_auto_folds(&mut self, active_idx: usize, buffer_id: BufferId) {
         // --- Auto-folds (foldmethod=expr / marker) ---
         // After render_viewport triggers a reparse, extract fold ranges and
-        // apply them to the buffer. Runs only when dirty_gen has advanced
-        // since the last fold pass — once per edit, never per-frame.
+        // apply them to the buffer. Runs only when dirty_gen or `'foldmethod'`
+        // differs from the last fold pass — never per-frame.
         let (fdm, fen, fls) = {
             // Settings are per-window (#151 Phase D): read the focused window's
             // editor, where `:set foldmethod=…` lands.
