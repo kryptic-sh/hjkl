@@ -82,9 +82,9 @@ fn syn_abbrev_resolves_to_syntax() {
 /// recompute so newly exposed rows (from a grow) get spans on the very next
 /// frame instead of staying unhighlighted until an unrelated keypress
 /// happens to set `pending_recompute`. Both `Event::Resize` arms, in
-/// `App::dispatch_event` and in `App::run_event_loop`'s drain loop, now share
-/// `App::handle_resize`, which this test drives directly (the drain loop needs
-/// a terminal reader and isn't reachable from a unit test).
+/// `App::dispatch_event` and `App::drain_ready_events`, now share
+/// `App::handle_resize`, which this test drives directly (the drain needs a
+/// terminal reader and isn't reachable from a unit test).
 #[test]
 fn resize_sets_pending_recompute() {
     let mut app = App::new(None, false, None, None).unwrap();
