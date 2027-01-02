@@ -4,18 +4,9 @@ use hjkl_ex::ExEffect;
 use hjkl_info_popup::InfoPopup;
 use std::path::PathBuf;
 
-// Used when handling SubstituteConfirm to compute char-column from byte offset.
-use hjkl_buffer::rope_line_str;
-
 use super::super::App;
 use super::super::Origin;
 use super::ex_error_text;
-
-/// The refusal for a `:s///c` whose origin cannot show a prompt
-/// ([`Origin::can_prompt`]): an unanswerable prompt would hang the session, so
-/// the command reports this and leaves the buffer unchanged.
-const SUBSTITUTE_CONFIRM_NEEDS_PROMPT: &str =
-    ":s///c needs a prompt, which this caller cannot show";
 
 impl App {
     /// Apply the side-effects encoded in an [`ExEffect`] value.
@@ -127,48 +118,7 @@ impl App {
                 self.handle_loclist_command(cmd);
             }
             ExEffect::SubstituteConfirm { matches } => {
-                if matches.is_empty() {
-                    self.bus.warn("Pattern not found");
-                    return;
-                }
-                // A caller that cannot answer a prompt gets an error instead
-                // of a prompt nobody can show, and the buffer stays untouched.
-                if !origin.can_prompt() {
-                    self.bus
-                        .error(ex_error_text(SUBSTITUTE_CONFIRM_NEEDS_PROMPT));
-                    return;
-                }
-                let len = matches.len();
-                // Jump cursor to the first match so it is visible.
-                //
-                // `row` / `byte_start` were recorded when the match set was
-                // collected, and nothing structurally prevents the buffer from
-                // having changed since. A stale row would panic in
-                // `rope.line()` and a stale (or non-boundary) byte offset would
-                // panic slicing the line, so both are treated as untrusted:
-                // clamp the row, and fall back to the line's char count when
-                // the offset does not name a real prefix. Landing the cursor in
-                // the wrong place is recoverable; taking down the editor over a
-                // `:s///c` prompt is not.
-                let (first_row, first_col) = {
-                    let rope = hjkl_engine::Query::rope(self.active_editor().buffer());
-                    let row = (matches[0].row as usize).min(rope.len_lines().saturating_sub(1));
-                    let line = rope_line_str(&rope, row);
-                    let col = line
-                        .get(..matches[0].byte_start as usize)
-                        .map_or_else(|| line.chars().count(), |p| p.chars().count());
-                    (row, col)
-                };
-                self.active_editor_mut().jump_cursor(first_row, first_col);
-                self.sync_after_engine_mutation();
-
-                self.confirming_substitute = Some(crate::app::ConfirmingSubstitute {
-                    buffer_id: self.active().buffer_id,
-                    matches,
-                    accepted: vec![false; len],
-                    idx: 0,
-                });
-                // Status line renders the prompt by reading confirming_substitute directly.
+                self.start_confirm_substitute(matches, origin);
             }
         }
     }
