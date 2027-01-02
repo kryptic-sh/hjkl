@@ -5,6 +5,7 @@ use hjkl_engine::{
     VimMode,
 };
 use hjkl_engine_tui::EditorRatatuiExt;
+use hjkl_vim::VimEditorExt;
 use std::time::{
     Duration,
     Instant,

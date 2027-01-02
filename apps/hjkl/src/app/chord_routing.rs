@@ -2,13 +2,18 @@
 //! engine key events, driving the pending-state FSM and keymap trie.
 //!
 //! Owns: [`hjkl_keymap_tui::to_ttyr`], [`App::replay_to_engine`],
-//! [`App::route_chord_key`], [`App::route_chord_key_inner`].
+//! [`App::route_chord_key`], [`App::route_chord_key_inner`], and the chord and
+//! which-key state.
 
 use super::App;
 use super::Origin;
 use super::event_loop::KeyOutcome;
+use super::keymap;
 use super::keymap_build::engine_input_to_key_event;
+use hjkl_keymap::Keymap;
 use hjkl_vim::VimEditorExt;
+
+use crate::keymap_actions::AppAction;
 
 /// Maximum nested `@{reg}` expansion depth during a single macro replay.
 /// Mirrors vim's `'maxmapdepth'`-style guard: a register that (transitively)
@@ -880,7 +885,7 @@ impl App {
         if self.pending_state.is_none()
             && self.active_editor().vim_mode() != hjkl_engine::VimMode::Normal
             && let Some(km_ev) = crate::keymap_translate::from_ttyr(&key)
-            && let Some(km_mode) = super::current_km_mode(self)
+            && let Some(km_mode) = current_km_mode(self)
         {
             // Visual-mode count prefix: the digit buffer is populated in
             // event_loop's visual-mode arm. Pass it as the dispatch count so
@@ -974,4 +979,103 @@ impl App {
 
         false
     }
+
+    /// Call whenever a chord prefix first enters the `app_keymap` pending buffer.
+    /// Records the timestamp used to drive the which-key idle timeout.
+    pub fn note_prefix_set(&mut self) {
+        self.pending_prefix_at = Some(std::time::Instant::now());
+        self.which_key_active = false;
+    }
+
+    /// Call whenever a prefix is resolved or cleared (second key arrived,
+    /// Escape pressed, mode change, etc.). Resets all which-key state.
+    pub fn clear_prefix_state(&mut self) {
+        self.pending_prefix_at = None;
+        self.which_key_active = false;
+        self.keymap_chord_origin = Origin::Typed;
+    }
+
+    /// Drop a resolved `PendingState` chord together with the which-key prefix
+    /// timer. The timer belongs to the pending chord and is dropped with it;
+    /// any stale timestamp is ignored by `compute_poll_timeout`'s pending-chord
+    /// guard.
+    pub(crate) fn finish_pending_state(&mut self) {
+        self.pending_state = None;
+        self.clear_prefix_state();
+    }
+
+    /// True when a chord is mid-flight across any of the three pending owners:
+    /// the app keymap trie, the app-side `pending_state` FSM, or the engine's
+    /// own pending chord.
+    pub(crate) fn any_chord_pending(&self) -> bool {
+        self.pending_state.is_some()
+            || self.active_editor().is_chord_pending()
+            || !self.ctx_keymap().pending(hjkl_vim::Mode::Normal).is_empty()
+    }
+
+    /// Cancel every in-flight chord (trie, app `pending_state`, engine pending)
+    /// and reset the count prefix + which-key prefix timer. Does not touch
+    /// `chord_history` (callers manage that).
+    pub(crate) fn cancel_all_pending(&mut self) {
+        self.app_keymap.reset(hjkl_vim::Mode::Normal);
+        self.explorer_keymap.reset(hjkl_vim::Mode::Normal);
+        self.pending_count.reset();
+        self.pending_state = None;
+        let _ = self.active_editor_mut().take_pending();
+        self.clear_prefix_state();
+    }
+
+    /// Return a shared reference to the keymap that owns chord state and
+    /// which-key entries for the current focus context.
+    ///
+    /// When the file-explorer sidebar is focused the explorer-specific keymap
+    /// is returned; otherwise the global `app_keymap`.
+    pub(crate) fn ctx_keymap(&self) -> &Keymap<AppAction, hjkl_vim::Mode> {
+        if self.explorer_buf_focused() {
+            &self.explorer_keymap
+        } else {
+            &self.app_keymap
+        }
+    }
+
+    /// Return the currently-pending chord buffer for Normal mode, or an empty
+    /// `Vec` when no prefix is active.
+    ///
+    /// The caller uses this to drive `hjkl_which_key::entries_for` directly —
+    /// the static `Prefix` enum is no longer needed.
+    ///
+    /// **Popup-mode note:** this intentionally reads only the Normal pending
+    /// buffer.  When the editor is in Visual or Insert mode the Normal buffer
+    /// is empty, so callers see an empty `Vec` and suppress the popup.  See
+    /// the comment in `render.rs::which_key_popup` for the full rationale.
+    pub fn active_which_key_prefix(&self) -> Vec<hjkl_keymap::KeyEvent> {
+        let trie = self.ctx_keymap().pending(hjkl_vim::Mode::Normal);
+        if !trie.is_empty() {
+            return trie.to_vec();
+        }
+        // Engine-FSM chords (g/z/op-pending) don't surface through app_keymap
+        // — synthesize a prefix so descriptors::children_for can list entries.
+        // (These are never active when the explorer is focused, so reading
+        // pending_state here is always correct for non-explorer context.)
+        if let Some(state) = self.pending_state {
+            use hjkl_vim::PendingState;
+            let ch = match state {
+                PendingState::AfterG { .. } => Some('g'),
+                PendingState::AfterZ { .. } => Some('z'),
+                PendingState::AfterOp { op, .. } => Some(op.double_char()),
+                _ => None,
+            };
+            if let Some(c) = ch {
+                return vec![hjkl_keymap::KeyEvent::char(c)];
+            }
+        }
+        Vec::new()
+    }
+}
+
+/// Return the current `Mode` based on the active editor's vim mode.
+/// Returns `None` for modes with no keymap equivalent (currently none, but
+/// Terminal mode would be `None` if ever added here).
+pub fn current_km_mode(app: &App) -> Option<hjkl_vim::Mode> {
+    keymap::map_mode_to_km_mode(keymap::map_mode_for_vim(app.active_editor().vim_mode())?)
 }
