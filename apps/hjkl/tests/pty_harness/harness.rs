@@ -16,6 +16,7 @@
 use portable_pty::{
     Child,
     CommandBuilder,
+    ExitStatus,
     MasterPty,
     NativePtySystem,
     PtySize,
@@ -696,6 +697,21 @@ impl TerminalSession {
         self.wait_settle();
     }
 
+    /// Wait up to `timeout` for `hjkl` to exit on its own. `None` means it is
+    /// still running.
+    pub fn wait_exit(&mut self, timeout: Duration) -> Option<ExitStatus> {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.child.try_wait().expect("try_wait") {
+                return Some(status);
+            }
+            if std::time::Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
     /// Path to the config file this session's `hjkl` reads/writes —
     /// `$XDG_CONFIG_HOME/hjkl/config.toml` under this session's isolated
     /// `config_dir`. The file may not exist yet if nothing has written to
@@ -922,8 +938,10 @@ impl TerminalSession {
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
-        // Best-effort kill — process may already be gone.
-        let _ = self.child.kill();
+        // Once it is reaped, its pid may belong to another process.
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+        }
     }
 }
 

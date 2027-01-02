@@ -38,6 +38,8 @@ patch bumps.
   expands `%`, `#` and `<cword>` only in an argument that takes them.
 - Completion and Tab put no name that holds `|` or a line break on the `:` line.
 - `nvim_set_keymap` and `nvim_del_keymap` keep a `|` as part of the mapping.
+- A binding that quits when its chord times out now leaves the editor at once,
+  not on the next input.
 - Git actions and the status preview act only on the file or directory named,
   whatever characters its name has.
 - A hunk is staged, unstaged or reverted in a file with an unusual name.
