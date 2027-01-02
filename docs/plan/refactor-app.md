@@ -1,8 +1,7 @@
 # Refactor: the editor
 
-**Status: planned, not started (2026-12-23).** Part of
-[the refactor](./refactor.md), which holds the rules, checks and silent
-breakage.
+**Status: in progress (2027-01-02).** Part of [the refactor](./refactor.md),
+which holds the rules, checks and silent breakage.
 
 Covers `apps/hjkl`. It is a binary only, so no item here is public API. Paths
 under `app/` mean `apps/hjkl/src/app/`.
@@ -11,7 +10,8 @@ under `app/` mean `apps/hjkl/src/app/`.
 
 | Slice | Source                               | Modules                                                                                                                                                                                                                              | Watch                                                                                                |
 | ----- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| A1    | `app/ex_dispatch.rs`                 | what is not ex dispatch, directly under `app/`: `swap_files` (swap writing, cleanup, orphans), `recovery` (with its key handler), `disk_change` (key handler, reload, checktime), `lsp_info`, `colorscheme` (the theme functions)    |                                                                                                      |
+| A1    | `app/ex_dispatch.rs`                 | directly under `app/`: `disk_change` (key handler, reload, checktime), `lsp_info`, `colorscheme` (the theme functions); swaps already live in `swap_owner.rs`                                                                        | done 2027-01-02                                                                                      |
+| A1b   | `app/swap_owner.rs`                  | `recovery`: the recovery checks, prompt key handler, orphan recovery, `:recover` and installing recovered content, joined with `recovery_queue.rs`                                                                                   | not done                                                                                             |
 | A2    | `app/ex_dispatch.rs`                 | `ex_dispatch/`: `mod.rs` keeps `dispatch_ex`; `effects`, `set_host`, `put` (`do_put_register`), `splits`, `tabs`, `write` (with `quit_all`), `edit`, `expand` (`build_expand_context`, `cursor_word_tokens`), `diagnostics`, `anvil` | after A1                                                                                             |
 | A3    | `app/mod.rs`                         | `load`, `focus`, `window_editors`, `sync`, `format`, `menu_actions`, `indent_flash`, `scroll_anim`; each state type to its owner (below)                                                                                             | `App` and its fields stay in `mod.rs`                                                                |
 | A4    | `render.rs`                          | `render/`: `status_line`, `window_view`, `gutter`, `top_bar`, `picker`, `popups`, `tests.rs`                                                                                                                                         | not `window`: the file imports `app::window`. The glyph pass stays at the end of `frame`             |
@@ -29,8 +29,8 @@ under `app/` mean `apps/hjkl/src/app/`.
 | A16   | `app/picker_glue.rs`                 | `picker_glue/`: `git.rs`                                                                                                                                                                                                             |                                                                                                      |
 | A17   | `app/buffer_ops.rs`, `app/window.rs` | `nvim_access.rs`: the `nvim_*` accessors as one `impl App` block                                                                                                                                                                     | before AC1a. They use private fields of `App` (`slots`, `next_buffer_id`), so they stay under `app/` |
 
-**State types (A3).** No `states` module. `PendingRecovery` goes to `recovery`,
-`PendingDiskChange` to `disk_change`, `ConfirmingSubstitute` to
+**State types (A3).** No `states` module. `PendingRecovery` goes to `recovery`
+(A1b), `PendingDiskChange` to `disk_change`, `ConfirmingSubstitute` to
 `confirm_substitute.rs`, `DiffCacheEntry` to `diff_mode.rs`, `SearchCountCache`
 to `render.rs`, `HoverTimer` to `lsp_glue.rs` (A5 moves it to `hover`),
 `BorderDrag` and the `SPLIT_MIN_SIZE_*` constants to `mouse.rs`, `CmdLineKind`

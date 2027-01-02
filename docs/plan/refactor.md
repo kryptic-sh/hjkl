@@ -1,9 +1,9 @@
 # Refactor: file sizes, seams, names and Rust idiom
 
-**Status: in progress (2026-12-30).** The owner asked for a plan that brings all
+**Status: in progress (2027-01-02).** The owner asked for a plan that brings all
 the code in line with the organisation rules in `AGENTS.md`, and gave the
 go-ahead on 2026-12-26. Test files (T1–T6), engine and vim (E1a–E17, EC1–EC18)
-and libraries (L1–L15, LC1–LC14) done.
+and libraries (L1–L15, LC1–LC14) done, editor in progress.
 
 This file holds the rules, the survey, the names, the idiom changes, the checks
 and the decisions. The slices for each area are in their own files:
@@ -71,7 +71,7 @@ large `.toml` and `.scm` files are data.
 | ----------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `crates/hjkl-engine/src/editor.rs`                    | 5793 / 1954  | `editor/`: content edits, settings, marks, registers, search, jumps, changes, history, viewport, cursor, folds, content, discipline and others (E1a, E1b)                |
 | `crates/hjkl-ex/src/builtins.rs`                      | 3651 / 1659  | `builtins/`: one module per command family (L1)                                                                                                                          |
-| `apps/hjkl/src/app/ex_dispatch.rs`                    | 3409 / 0     | swap, recovery, disk changes, LSP info and theme to `app/` (A1); `ex_dispatch/`: effects, set, put, splits, tabs, write, edit, expand, diagnostics, anvil (A2)           |
+| `apps/hjkl/src/app/ex_dispatch.rs`                    | 3409 / 0     | disk changes, LSP info and theme to `app/` (A1); `ex_dispatch/`: effects, set, put, splits, tabs, write, edit, expand, diagnostics, anvil (A2)                           |
 | `apps/hjkl/src/app/mod.rs`                            | 3188 / 43    | load, focus, window editors, sync, format, menu actions, two animations; state types to their owners (A3)                                                                |
 | `apps/hjkl/src/render.rs`                             | 3100 / 1533  | `render/`: status line, window view, gutter, top bar, picker, popups (A4)                                                                                                |
 | `apps/hjkl/src/app/lsp_glue.rs`                       | 2855 / 501   | `lsp_glue/`: position, language, events, notify, goto, completion, hover, edits (A5)                                                                                     |
