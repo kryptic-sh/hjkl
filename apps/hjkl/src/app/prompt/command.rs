@@ -70,48 +70,8 @@ impl App {
         // ── Tab / S-Tab ──────────────────────────────────────────────────────
         if key.key == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::CONTROL) {
             // Tab-time inline expansion (%, #, <cword>) takes priority.
-            if self.command_field.is_some() {
-                let field = self
-                    .command_field
-                    .as_ref()
-                    .expect("guarded by command_field.is_some() above");
-                let line = field.text();
-                // Expand at the REAL caret, not end-of-line — `cursor()`
-                // reports the column in chars, and the token slice / splice
-                // below index by bytes.
-                let caret = field_caret_byte(field);
-                let token_start = find_token_start(&line, caret);
-                let token = &line[token_start..caret];
-                // Only where dispatch would expand it: elsewhere a file name
-                // would become part of the range or the command.
-                if (token.starts_with('%')
-                    || token.starts_with('#')
-                    || token.starts_with("<cword>")
-                    || token.starts_with("<cWORD>")
-                    || token.starts_with("<cfile>"))
-                    && let Some((command, starts_argument)) =
-                        crate::app::ex_dispatch::expanding_argument(&line[..token_start])
-                {
-                    let ctx = crate::app::ex_dispatch::build_expand_context(self);
-                    // A name that does not fit the line stays as typed:
-                    // dispatch expands it after splitting.
-                    if let Some(mut expanded) = hjkl_ex::expand_filename(&ctx, token)
-                        && hjkl_ex::fits_command_line(&expanded)
-                    {
-                        if starts_argument {
-                            expanded = hjkl_ex::expand_command_args(&ctx, command, token);
-                        }
-                        let new_text =
-                            format!("{}{}{}", &line[..token_start], expanded, &line[caret..]);
-                        let field = self
-                            .command_field
-                            .as_mut()
-                            .expect("guarded by command_field.is_some() above");
-                        set_field_text(field, &new_text);
-                        self.refresh_command_completion();
-                        return;
-                    }
-                }
+            if self.expand_command_token() {
+                return;
             }
             if let Some(ref mut popup) = self.completion {
                 popup.cycle_down();
@@ -301,5 +261,54 @@ impl App {
         if text_changed {
             self.refresh_command_completion();
         }
+    }
+
+    /// Expand the `%`, `#` or `<cword>` token at the caret in place, where
+    /// dispatch would. `false` leaves the line as it is.
+    fn expand_command_token(&mut self) -> bool {
+        if self.command_field.is_some() {
+            let field = self
+                .command_field
+                .as_ref()
+                .expect("guarded by command_field.is_some() above");
+            let line = field.text();
+            // Expand at the REAL caret, not end-of-line — `cursor()`
+            // reports the column in chars, and the token slice / splice
+            // below index by bytes.
+            let caret = field_caret_byte(field);
+            let token_start = find_token_start(&line, caret);
+            let token = &line[token_start..caret];
+            // Only where dispatch would expand it: elsewhere a file name
+            // would become part of the range or the command.
+            if (token.starts_with('%')
+                || token.starts_with('#')
+                || token.starts_with("<cword>")
+                || token.starts_with("<cWORD>")
+                || token.starts_with("<cfile>"))
+                && let Some((command, starts_argument)) =
+                    crate::app::ex_dispatch::expanding_argument(&line[..token_start])
+            {
+                let ctx = crate::app::ex_dispatch::build_expand_context(self);
+                // A name that does not fit the line stays as typed:
+                // dispatch expands it after splitting.
+                if let Some(mut expanded) = hjkl_ex::expand_filename(&ctx, token)
+                    && hjkl_ex::fits_command_line(&expanded)
+                {
+                    if starts_argument {
+                        expanded = hjkl_ex::expand_command_args(&ctx, command, token);
+                    }
+                    let new_text =
+                        format!("{}{}{}", &line[..token_start], expanded, &line[caret..]);
+                    let field = self
+                        .command_field
+                        .as_mut()
+                        .expect("guarded by command_field.is_some() above");
+                    set_field_text(field, &new_text);
+                    self.refresh_command_completion();
+                    return true;
+                }
+            }
+        }
+        false
     }
 }
