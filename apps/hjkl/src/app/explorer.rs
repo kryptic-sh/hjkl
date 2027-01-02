@@ -15,6 +15,10 @@ use std::path::{
     Path,
     PathBuf,
 };
+use std::sync::atomic::{
+    AtomicU64,
+    Ordering,
+};
 
 // ── Tree model ─────────────────────────────────────────────────────────────────
 
@@ -35,6 +39,11 @@ pub struct ExplorerNode {
     /// path is clean or the explorer root is outside a git repo.
     pub git: Option<hjkl_app::git::ExplorerGit>,
 }
+
+/// The first row id of the next tree build. One counter for the process: a row
+/// yanked or cut before a rebuild, in this explorer, in another tab's or in one
+/// since closed, then carries an id no buffer has, and pasting it is a create.
+static NEXT_ROW_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Pure tree model. Owned by `ExplorerPane` on `App`.
 #[derive(Debug, Clone)]
@@ -74,6 +83,8 @@ pub struct ExplorerTree {
     /// rebuild). Gates `retag_git` so no git syscalls occur per keystroke
     /// outside a repo.
     pub(crate) repo_present: bool,
+    /// The id of `nodes[0]` in this build; the rest count up from it.
+    first_id: u64,
 }
 
 impl ExplorerTree {
@@ -87,6 +98,7 @@ impl ExplorerTree {
             root,
             expanded,
             nodes: Vec::new(),
+            first_id: 0,
             show_hidden: true,
             respect_gitignore: true,
             git_base: HashMap::new(),
@@ -234,6 +246,7 @@ impl ExplorerTree {
         // dirs) is added to `nodes`. Fold state is managed via `compute_folds`.
         self.push_children(&root, 1, &[], &mut out, &status);
         roll_up_dir_status(&mut out);
+        self.first_id = NEXT_ROW_ID.fetch_add(out.len() as u64, Ordering::Relaxed);
         self.nodes = out;
         self.refresh_git_map();
     }
@@ -376,19 +389,34 @@ impl ExplorerTree {
         self.nodes.iter().position(|n| n.path == target)
     }
 
+    /// The id row `row` carries. No other row of any build has it.
+    fn row_id(&self, row: usize) -> u64 {
+        self.first_id + row as u64
+    }
+
+    /// `(id, path, is_dir)` for every row of [`Self::render_text`], which is
+    /// what `reconcile` diffs an edited buffer against.
+    fn baseline(&self) -> Vec<(u64, PathBuf, bool)> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(row, n)| (self.row_id(row), n.path.clone(), n.is_dir))
+            .collect()
+    }
+
     /// Build the buffer text and line→node map for the current tree state.
     ///
     /// Each line in the returned `String` corresponds to `nodes[i]`, so
     /// `cursor_row` in the editor maps directly to `nodes[cursor_row]`.
     ///
     /// The buffer contains indentation spaces + the bare name + a hidden id
-    /// tail (`<US><idx>`) for all non-root lines.  The root line (index 0) has
+    /// tail (`<US><id>`, see [`Self::row_id`]) for all non-root lines.  The root line (index 0) has
     /// no id tail.  All glyphs are painted as a render overlay in `render/window_view.rs`.
     ///
     /// Column layout (identical to what was emitted before; the overlay paints
     /// the leading cells):
     ///   depth 0  : `"  " + name`               (no id tail)
-    ///   depth ≥ 1: `" ".repeat(depth*2+2) + name[/] + US + idx`
+    ///   depth ≥ 1: `" ".repeat(depth*2+2) + name[/] + US + id`
     pub(crate) fn render_text(&self) -> String {
         use super::explorer_reconcile::ID_SEP;
         let mut out = String::new();
@@ -416,10 +444,10 @@ impl ExplorerTree {
             };
             out.push_str(&" ".repeat(name_col));
             out.push_str(&name);
-            // Non-root lines carry the stable id so reconcile can key on it.
+            // Non-root lines carry an id so reconcile can key on it.
             if node.depth > 0 {
                 out.push(ID_SEP);
-                out.push_str(&i.to_string());
+                out.push_str(&self.row_id(i).to_string());
             }
         }
         out
@@ -438,17 +466,12 @@ pub struct ExplorerPane {
     /// The `dirty_gen` of the explorer buffer at the last successful reconcile.
     /// Prevents re-running the diff on an unchanged buffer.
     pub last_reconcile_gen: u64,
-    /// Registry of files moved to trash during this pane's lifetime.
-    /// Each entry is `(original_file_name, trash_destination_path)`.
-    /// Used to restore ("un-trash") when a `CreateFile` op targets a name
-    /// matching a trashed entry — making `dd` + `p` a lossless move.
-    pub trashed: Vec<(String, std::path::PathBuf)>,
     /// The last-reconciled buffer state: `(id, absolute_path, is_dir)` per
-    /// line, index 0 = root (id=0). This is the baseline for `reconcile()`.
+    /// line, index 0 = root. This is the baseline for `reconcile()`.
     /// Kept in sync with every reconcile cycle and every
     /// `explorer_rebuild_buffer` call so the diff always starts from the
-    /// correct "last-known-good" state. The `id` is the node's index in
-    /// `tree.nodes` at the time the buffer was last rendered.
+    /// correct "last-known-good" state. The `id` is the one the row was
+    /// rendered with.
     pub baseline: Vec<(u64, PathBuf, bool)>,
     /// Undo stack: each entry is one reconcile transaction
     /// (`Vec<AppliedOp>`) that can be reverted by [`App::explorer_undo`].
@@ -939,13 +962,7 @@ impl super::App {
         self.sync_viewport_to_editor();
 
         // Build the initial baseline from the freshly-built tree nodes.
-        // Each entry gets its sequence id = its index in tree.nodes.
-        let initial_baseline: Vec<(u64, PathBuf, bool)> = tree
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(idx, n)| (idx as u64, n.path.clone(), n.is_dir))
-            .collect();
+        let initial_baseline = tree.baseline();
 
         // Record the dirty_gen AFTER set_content so the first reconcile check
         // starts from the correct generation and doesn't fire immediately.
@@ -955,7 +972,6 @@ impl super::App {
             win_id: new_win_id,
             tree,
             last_reconcile_gen: initial_gen,
-            trashed: Vec::new(),
             baseline: initial_baseline,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -1050,17 +1066,10 @@ impl super::App {
         // reconcile diffs against the post-toggle state. Also update
         // last_reconcile_gen to the new dirty_gen so the structural reset
         // doesn't trigger a spurious reconcile.
-        let new_baseline: Vec<(u64, PathBuf, bool)> = self.tabs[self.active_tab]
+        let new_baseline = self.tabs[self.active_tab]
             .explorer
             .as_ref()
-            .map(|ep| {
-                ep.tree
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, n)| (idx as u64, n.path.clone(), n.is_dir))
-                    .collect()
-            })
+            .map(|ep| ep.tree.baseline())
             .unwrap_or_default();
         let new_gen = self.slots[slot_idx].buffer().dirty_gen();
         if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
@@ -1087,12 +1096,14 @@ impl super::App {
         self.set_explorer_window_cursor(clamped, 0, None);
     }
 
+    /// Take the app's trash registry, with the active pane's trash root.
     fn take_explorer_trash(&mut self) -> (Vec<(String, PathBuf)>, hjkl_app::trash::TrashRoot) {
-        self.tabs[self.active_tab]
+        let trash_root = self.tabs[self.active_tab]
             .explorer
-            .as_mut()
-            .map(|ep| (std::mem::take(&mut ep.trashed), ep.trash_root.clone()))
-            .unwrap_or_default()
+            .as_ref()
+            .map(|ep| ep.trash_root.clone())
+            .unwrap_or_default();
+        (std::mem::take(&mut self.explorer_trash), trash_root)
     }
 
     /// When the explorer is open and in Normal mode and the buffer has changed
@@ -1179,8 +1190,8 @@ impl super::App {
             return;
         }
 
-        // Take the trashed registry out of the pane so we can mutate it, and
-        // copy the trash root out with it (the pane is borrowed again below).
+        // Take the trashed registry out so we can mutate it, and copy the trash
+        // root out with it.
         let (mut trashed, trash_root) = self.take_explorer_trash();
 
         let (newly_created, applied, errors) =
@@ -1203,11 +1214,23 @@ impl super::App {
         };
 
         // Put the trashed registry back.
-        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
-            ep.trashed = trashed;
+        self.explorer_trash = trashed;
+
+        // A create that took its content from the trash looks like any other,
+        // so say which did.
+        for op in &applied {
+            if let super::explorer_reconcile::AppliedOp::Restored { to, .. } = op
+                && let Some(name) = to.file_name()
+            {
+                self.bus.info(format!(
+                    "restored {} from the trash",
+                    name.to_string_lossy()
+                ));
+            }
         }
 
-        // Toast any errors.
+        // Toast any errors, after the restores: only the newest messages are on
+        // screen, and errors come last to stay visible.
         for err in &errors {
             self.bus.error(format!("explorer: {err}"));
         }
@@ -1444,11 +1467,11 @@ impl super::App {
             super::explorer_reconcile::revert_ops(&txn, &mut trashed, &trash_root);
 
         // Put the trashed registry back and push to redo stack.
-        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
-            ep.trashed = trashed;
-            if !redo_journal.is_empty() {
-                ep.redo_stack.push(redo_journal);
-            }
+        self.explorer_trash = trashed;
+        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut()
+            && !redo_journal.is_empty()
+        {
+            ep.redo_stack.push(redo_journal);
         }
 
         for err in &errors {
@@ -1485,11 +1508,11 @@ impl super::App {
             super::explorer_reconcile::apply_applied(&redo_txn, &mut trashed, &trash_root);
 
         // Put the trashed registry back and push to undo stack.
-        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
-            ep.trashed = trashed;
-            if !new_applied.is_empty() {
-                ep.undo_stack.push(new_applied);
-            }
+        self.explorer_trash = trashed;
+        if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut()
+            && !new_applied.is_empty()
+        {
+            ep.undo_stack.push(new_applied);
         }
 
         for err in &errors {

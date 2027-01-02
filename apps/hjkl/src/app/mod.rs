@@ -320,6 +320,11 @@ pub struct App {
     /// Carries the absolute path of the node whose worktree changes will be
     /// discarded when the user presses `y`.
     pub(crate) explorer_git_discard_confirm: Option<std::path::PathBuf>,
+    /// Entries the explorers moved to the trash, as `(original_file_name,
+    /// trash_path)`. A create of that name restores the newest, which makes
+    /// `dd` + `p` a move. One for the app, so that a cut can be pasted into
+    /// another tab's explorer, or into one opened again.
+    pub(crate) explorer_trash: Vec<(String, std::path::PathBuf)>,
     /// Resolved icon set for the explorer and the tabline (Nerd / Unicode /
     /// Ascii), from the `icons` config setting; `auto` follows [`Self::glyphs`].
     pub(crate) icon_mode: hjkl_icons::IconMode,

@@ -299,6 +299,7 @@ impl App {
             explorer_render_cache: explorer::ExplorerRenderCache::default(),
             config_path: None,
             explorer_git_discard_confirm: None,
+            explorer_trash: Vec::new(),
             icon_mode: hjkl_icons::IconMode::default(),
             glyphs: capr::Glyphs::Unicode,
             pending_count: hjkl_vim::CountAccumulator::new(),

@@ -443,6 +443,18 @@ fn a_parked_file_that_cannot_reach_its_new_name_goes_back_to_its_old_one() {
 
 // ── Through the explorer ──────────────────────────────────────────────────────
 
+/// The content of every non-empty file in the trash.
+fn trash_contents(sb: &Sandbox) -> Vec<String> {
+    let TrashRoot::At(dir) = &sb.trash else {
+        panic!("the sandbox names its trash");
+    };
+    snapshot(dir)
+        .into_iter()
+        .filter_map(|(_, content)| content)
+        .filter(|content| !content.is_empty())
+        .collect()
+}
+
 /// An app with the explorer open on the current directory, its trash apart.
 fn open_explorer(sb: &Sandbox) -> App {
     let mut app = App::new(None, false, None, None).unwrap();
@@ -559,9 +571,8 @@ fn a_refused_undo_keeps_the_file_and_leaves_nothing_to_redo() {
 
     assert_eq!(read(&victim), "new");
     assert!(was_refused(&app));
+    assert_eq!(trash_contents(&sb), ["old"]);
     let pane = app.tabs[app.active_tab].explorer.as_ref().unwrap();
-    assert_eq!(pane.trashed.len(), 1);
-    assert_eq!(read(&pane.trashed[0].1), "old");
     assert!(pane.redo_stack.is_empty(), "nothing was undone");
 }
 
@@ -697,4 +708,145 @@ fn swapping_two_open_directories_can_be_undone_and_redone() {
     assert_eq!(snapshot(sb.work.path()), before);
     redo(&mut app);
     assert_eq!(snapshot(sb.work.path()), after);
+}
+
+// ── Pasted rows carry ids from before the rebuild ────────────────────────────
+
+const FOUR: [(&str, Option<&str>); 4] = [
+    ("a", Some("A")),
+    ("b", Some("B")),
+    ("c", Some("C")),
+    ("d", Some("D")),
+];
+
+/// The files of [`FOUR`], and the explorer open on them.
+fn four_files(sb: &Sandbox) -> (crate::test_cwd::CwdGuard, App) {
+    for (name, content) in FOUR {
+        sb.file(name, content.unwrap());
+    }
+    let cwd = crate::test_cwd::CwdGuard::enter(sb.work.path());
+    (cwd, open_explorer(sb))
+}
+
+fn keys(app: &mut App, keys: &str) {
+    for c in keys.chars() {
+        press(app, c);
+    }
+}
+
+#[test]
+fn a_cut_row_pasted_below_another_file_comes_back() {
+    let sb = Sandbox::new();
+    let (_cwd, mut app) = four_files(&sb);
+    // `dd` on `c`, up to `a`, `p`.
+    keys(&mut app, "jjjddkkp");
+    assert_eq!(snapshot(sb.work.path()), tree(&FOUR));
+}
+
+#[test]
+fn a_cut_row_pasted_above_another_file_comes_back() {
+    let sb = Sandbox::new();
+    let (_cwd, mut app) = four_files(&sb);
+    keys(&mut app, "jjjddP");
+    assert_eq!(snapshot(sb.work.path()), tree(&FOUR));
+}
+
+#[test]
+fn several_cut_rows_come_back_together() {
+    let sb = Sandbox::new();
+    let (_cwd, mut app) = four_files(&sb);
+    // `dj` on `b` cuts `b` and `c`.
+    keys(&mut app, "jjdjkp");
+    assert_eq!(snapshot(sb.work.path()), tree(&FOUR));
+}
+
+#[test]
+fn a_row_copied_above_its_original_leaves_the_original_in_place() {
+    let sb = Sandbox::new();
+    for (dir, file, content) in [("d", "d/x", "X"), ("e", "e/y", "Y")] {
+        std::fs::create_dir(sb.path(dir)).unwrap();
+        sb.file(file, content);
+    }
+    let _cwd = crate::test_cwd::CwdGuard::enter(sb.work.path());
+    let mut app = open_explorer(&sb);
+    let pane = app.tabs[app.active_tab].explorer.as_mut().unwrap();
+    for dir in ["d", "e"] {
+        let dir = pane.tree.root.join(dir);
+        pane.tree.set_expanded(&dir, true);
+    }
+    pane.tree.rebuild();
+    app.explorer_rebuild_buffer();
+
+    // `yy` on `e/y`, up to `d/x`, `p`: the copy lands in `d`.
+    keys(&mut app, "jjjjyykkp");
+
+    // There is no copy: the new row is an empty file, as for a typed one.
+    let expected = [
+        ("d", None),
+        ("d/x", Some("X")),
+        ("d/y", Some("")),
+        ("e", None),
+        ("e/y", Some("Y")),
+    ];
+    assert_eq!(snapshot(sb.work.path()), tree(&expected));
+}
+
+#[test]
+fn a_cut_row_can_be_pasted_into_another_tabs_explorer() {
+    let sb = Sandbox::new();
+    let (_cwd, mut app) = four_files(&sb);
+    keys(&mut app, "jdd");
+
+    app.dispatch_ex("tabnew");
+    app.dispatch_action(AppAction::ToggleExplorer, 1);
+    app.tabs[app.active_tab]
+        .explorer
+        .as_mut()
+        .expect("explorer open in the new tab")
+        .trash_root = sb.trash.clone();
+    keys(&mut app, "jp");
+
+    assert_eq!(snapshot(sb.work.path()), tree(&FOUR));
+}
+
+#[test]
+fn a_cut_row_can_be_pasted_after_reopening_the_explorer() {
+    let sb = Sandbox::new();
+    let (_cwd, mut app) = four_files(&sb);
+    keys(&mut app, "jdd");
+
+    app.dispatch_action(AppAction::ToggleExplorer, 1);
+    app.dispatch_action(AppAction::ToggleExplorer, 1);
+    app.tabs[app.active_tab]
+        .explorer
+        .as_mut()
+        .expect("explorer open again")
+        .trash_root = sb.trash.clone();
+    keys(&mut app, "jp");
+
+    assert_eq!(snapshot(sb.work.path()), tree(&FOUR));
+}
+
+#[test]
+fn a_create_that_restores_from_the_trash_says_so() {
+    let sb = Sandbox::new();
+    let (_cwd, mut app) = four_files(&sb);
+    // `dd` on `c`, then `p`.
+    keys(&mut app, "jjjddp");
+    assert!(
+        app.bus
+            .history()
+            .any(|h| h.body == "restored c from the trash")
+    );
+}
+
+#[test]
+fn a_create_that_restores_nothing_does_not_mention_the_trash() {
+    let sb = Sandbox::new();
+    let (_cwd, mut app) = four_files(&sb);
+
+    type_row(&mut app, "new.txt");
+
+    assert_eq!(read(&sb.path("new.txt")), "");
+    assert!(!app.bus.history().any(|h| h.body.contains("from the trash")));
 }

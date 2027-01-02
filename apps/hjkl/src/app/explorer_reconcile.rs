@@ -7,10 +7,11 @@
 //!
 //! # View format
 //! Each non-root line is `<indent spaces><name><US><id>` where `US` = U+001F
-//! (Unit Separator) and `id` is the node's decimal index in `tree.nodes` at
-//! render time.  Line 0 is the root directory (no id, not an editable target).
-//! Directories MAY be written with a trailing `/`.  Names may contain internal
-//! slashes for nested creation (e.g. `a/b.rs`).
+//! (Unit Separator) and `id` is a decimal number that names that row of that
+//! tree build and is never given out again.  Line 0 is the root directory (no
+//! id, not an editable target).  Directories MAY be written with a trailing
+//! `/`.  Names may contain internal slashes for nested creation (e.g.
+//! `a/b.rs`).
 //!
 //! # Baseline
 //! An ordered `Vec<(u64, PathBuf, bool)>` — `(id, absolute path, is_dir)` per
@@ -71,7 +72,7 @@ pub enum FsOp {
 /// One parsed entry from the buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BufEntry {
-    /// The stable id carried in the line (`<US><id>` tail), or `None` when the
+    /// The id carried in the line (`<US><id>` tail), or `None` when the
     /// line is new (no id tail) or the id couldn't be parsed.
     id: Option<u64>,
     path: PathBuf,
@@ -198,14 +199,15 @@ fn component_count(p: &Path) -> usize {
 ///
 /// # Arguments
 /// - `baseline`: `(id, abs_path, is_dir)` per line; index 0 = root (ignored by
-///   the diff).  `id` is the sequence number assigned during `render_text`.
+///   the diff).  `id` is the one `render_text` wrote on the row.
 /// - `buffer`:   current buffer text (line 0 = root header).
 /// - `root`:     explorer root == `baseline[0].1`.
 ///
 /// # Algorithm
 /// Walk buffer entries keyed by their embedded id:
 /// - `id` in baseline and not yet seen → match: rename if path changed, else
-///   no-op.  Mark id "seen".
+///   no-op.  Mark id "seen". Where an id is on several lines (`yy` then `p`),
+///   the line still at its baseline path is the match, wherever it is.
 /// - `id` is `None`, unknown, or already seen (duplicate, e.g. `yy`+`p`) →
 ///   CreateDir / CreateFile.
 ///   After the walk: every baseline entry not seen → Trash.
@@ -231,9 +233,25 @@ pub fn reconcile(baseline: &[(u64, PathBuf, bool)], buffer: &str, root: &Path) -
 
     let mut seen: HashSet<u64> = HashSet::new();
 
-    for entry in &current {
+    // A copy pasted above its original must not be taken for it: that would
+    // move the original to the copy's place and leave an empty file behind.
+    let unchanged: HashMap<u64, usize> = current
+        .iter()
+        .enumerate()
+        .filter_map(|(line, entry)| {
+            let id = entry.id?;
+            let (path, is_dir) = base_by_id.get(&id)?;
+            (**path == entry.path && *is_dir == entry.is_dir).then_some((id, line))
+        })
+        .collect();
+
+    for (line, entry) in current.iter().enumerate() {
         match entry.id {
-            Some(id) if base_by_id.contains_key(&id) && !seen.contains(&id) => {
+            Some(id)
+                if base_by_id.contains_key(&id)
+                    && !seen.contains(&id)
+                    && unchanged.get(&id).is_none_or(|&at| at == line) =>
+            {
                 seen.insert(id);
                 let (bpath, b_is_dir) = base_by_id[&id];
                 if b_is_dir == entry.is_dir {
@@ -788,7 +806,7 @@ pub fn apply_ops(
 /// A step whose destination is taken is refused with an error and left out of
 /// the returned journal; a trashed entry then stays in the trash.
 ///
-/// `trashed` is the pane's trash registry; it is updated as new trash
+/// `trashed` is the app's trash registry; it is updated as new trash
 /// destinations are created during the reversal. `trash_root` is where new
 /// trash destinations are reserved — see [`apply_ops`].
 pub fn revert_ops(

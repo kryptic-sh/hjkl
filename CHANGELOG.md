@@ -25,6 +25,10 @@ patch bumps.
 - `hjkl`: explorer undo now removes the directories a change had made, puts a
   symlink to a directory back after deleting it, and no longer brings back
   another file of the same name.
+- `hjkl`: pasting a cut or yanked row in the explorer could rename another file
+  over to its name and leave that one empty, without a message. A cut row can
+  now be pasted in another tab's explorer, or after reopening it, with its
+  content, and the explorer says when it restores a file from the trash.
 
 ## [0.50.1] - 2026-12-31
 
