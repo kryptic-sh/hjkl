@@ -91,6 +91,14 @@ struct SaveTarget {
     typed: bool,
 }
 
+/// What a write put on the disk.
+struct Written {
+    line_count: usize,
+    byte_count: usize,
+    /// A newline was added after the text.
+    trailing_nl: bool,
+}
+
 impl App {
     /// Write buffer content to `path` (or `self.active().filename` if `path` is `None`).
     /// `force` corresponds to `:w!` — overrides the guards of
@@ -126,79 +134,51 @@ impl App {
         // edits); settle at the end of the ex command fans those
         // changes into the syntax tree before the next render.
 
-        // Reuse the per-dirty_gen Arc<String> from content_joined() so
-        // saves share the same allocation that LSP / git / syntax paths
-        // already paid for. Was View::lines().join() which re-cloned
-        // every line (162k allocs on a 162k-row buffer).
-        // Write in two pieces so the trailing newline doesn't force a
-        // full-buffer clone just to push a byte.
-        use hjkl_engine::Query;
-        let joined = self.slots[idx].buffer().content_joined();
-        let body: &[u8] = joined.as_bytes();
-        // vim `'endofline'`/`'fixendofline'` — see
-        // `save::EolState::trailing_newline` for the full rule (and
-        // the one documented divergence from nvim).
-        let fixendofline = self.slot_fixendofline(idx);
-        let needs_trailing_nl = self.slots[idx].eol.trailing_newline(&joined, fixendofline);
-        let line_count = self.slots[idx].buffer().line_count() as usize;
-        let byte_count = body.len() + usize::from(needs_trailing_nl);
-        // Create parent dir(s) if missing so writing into a fresh
-        // path like ~/.config/hjkl/config.toml works first try.
-        if let Some(parent) = dest.parent()
-            && !parent.as_os_str().is_empty()
-            && !parent.exists()
-            && let Err(e) = std::fs::create_dir_all(parent)
-        {
-            self.bus.error(format!("E: {}: {e}", parent.display()));
+        let Some(Written {
+            line_count,
+            byte_count,
+            trailing_nl: needs_trailing_nl,
+        }) = self.write_to_disk(idx, &target)
+        else {
             return false;
+        };
+        self.bus.info(format!(
+            "\"{}\" {}L, {}B written",
+            p.display(),
+            line_count,
+            byte_count,
+        ));
+        // Record disk metadata so checktime knows the new baseline.
+        self.slots[idx].disk = DiskBaseline::record(p, dest);
+        self.slots[idx].disk_state = DiskState::Synced;
+        self.slots[idx].filename = Some(p.clone());
+        self.slots[idx].git_repo_present = None; // re-probe for new path
+        // Keep `"%` in sync when the buffer gets a (new) filename.
+        self.registers
+            .lock()
+            .unwrap()
+            .set_filename(Some(p.to_string_lossy().into_owned()));
+        self.slots[idx].is_new_file = false;
+        self.slots[idx].eol.newline_on_disk = needs_trailing_nl;
+        self.slots[idx].snapshot_saved();
+        // Persist the last-moved cursor for cross-session
+        // restore. Best-effort, keyed on the path
+        // just written (slot.filename updated above).
+        self.persist_slot_cursor(idx);
+        // Persist the undo tree for cross-session undo/redo
+        // Best-effort; the buffer IS the tree's
+        // current node at save time, so the persisted `current`
+        // matches the file just written.
+        self.persist_slot_undofile(idx);
+        // Update swap ownership for the saved file.
+        self.swap_on_save(idx, p);
+        if idx == self.focused_slot_idx() {
+            self.refresh_git_signs_force();
         }
-        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-        let write_result = save_file_durable(dest, body, needs_trailing_nl, &cwd);
-        match write_result {
-            Ok(()) => {
-                self.bus.info(format!(
-                    "\"{}\" {}L, {}B written",
-                    p.display(),
-                    line_count,
-                    byte_count,
-                ));
-                // Record disk metadata so checktime knows the new baseline.
-                self.slots[idx].disk = DiskBaseline::record(p, dest);
-                self.slots[idx].disk_state = DiskState::Synced;
-                self.slots[idx].filename = Some(p.clone());
-                self.slots[idx].git_repo_present = None; // re-probe for new path
-                // Keep `"%` in sync when the buffer gets a (new) filename.
-                self.registers
-                    .lock()
-                    .unwrap()
-                    .set_filename(Some(p.to_string_lossy().into_owned()));
-                self.slots[idx].is_new_file = false;
-                self.slots[idx].eol.newline_on_disk = needs_trailing_nl;
-                self.slots[idx].snapshot_saved();
-                // Persist the last-moved cursor for cross-session
-                // restore. Best-effort, keyed on the path
-                // just written (slot.filename updated above).
-                self.persist_slot_cursor(idx);
-                // Persist the undo tree for cross-session undo/redo
-                // Best-effort; the buffer IS the tree's
-                // current node at save time, so the persisted `current`
-                // matches the file just written.
-                self.persist_slot_undofile(idx);
-                // Update swap ownership for the saved file.
-                self.swap_on_save(idx, p);
-                if idx == self.focused_slot_idx() {
-                    self.refresh_git_signs_force();
-                }
-                // Tell the language server the file was saved so its
-                // on-save flycheck (e.g. rust-analyzer clippy) re-runs.
-                self.lsp_notify_save_slot(idx);
-                true
-            }
-            Err(e) => {
-                self.bus.error(format!("E: {}: {e}", p.display()));
-                false
-            }
-        }
+        // Tell the language server the file was saved so its
+        // on-save flycheck (e.g. rust-analyzer clippy) re-runs.
+        self.lsp_notify_save_slot(idx);
+        true
     }
 
     /// Name the file a write of slot `idx` goes to, or report why there is
@@ -343,6 +323,51 @@ impl App {
             // fall-through (save proceeds unformatted).
         }
         true
+    }
+
+    /// Write slot `idx`'s buffer to `target`, creating missing parent
+    /// directories. Reports a failure.
+    fn write_to_disk(&mut self, idx: usize, target: &SaveTarget) -> Option<Written> {
+        let SaveTarget { name: p, dest, .. } = target;
+        // Reuse the per-dirty_gen Arc<String> from content_joined() so
+        // saves share the same allocation that LSP / git / syntax paths
+        // already paid for. Was View::lines().join() which re-cloned
+        // every line (162k allocs on a 162k-row buffer).
+        // Write in two pieces so the trailing newline doesn't force a
+        // full-buffer clone just to push a byte.
+        use hjkl_engine::Query;
+        let joined = self.slots[idx].buffer().content_joined();
+        let body: &[u8] = joined.as_bytes();
+        // vim `'endofline'`/`'fixendofline'` — see
+        // `save::EolState::trailing_newline` for the full rule (and
+        // the one documented divergence from nvim).
+        let fixendofline = self.slot_fixendofline(idx);
+        let needs_trailing_nl = self.slots[idx].eol.trailing_newline(&joined, fixendofline);
+        let line_count = self.slots[idx].buffer().line_count() as usize;
+        let byte_count = body.len() + usize::from(needs_trailing_nl);
+        // Create parent dir(s) if missing so writing into a fresh
+        // path like ~/.config/hjkl/config.toml works first try.
+        if let Some(parent) = dest.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+            && let Err(e) = std::fs::create_dir_all(parent)
+        {
+            self.bus.error(format!("E: {}: {e}", parent.display()));
+            return None;
+        }
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let write_result = save_file_durable(dest, body, needs_trailing_nl, &cwd);
+        match write_result {
+            Ok(()) => Some(Written {
+                line_count,
+                byte_count,
+                trailing_nl: needs_trailing_nl,
+            }),
+            Err(e) => {
+                self.bus.error(format!("E: {}: {e}", p.display()));
+                None
+            }
+        }
     }
 
     /// `:wa[!]` — write every changed buffer; `force` writes past the guards of
