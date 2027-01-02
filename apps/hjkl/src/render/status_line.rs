@@ -95,38 +95,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     // We use char counts to stay consistent with Bar::layout.
     let position = position_text(app);
 
-    // Build loading label (used both for reservation + actual segment).
-    let loading_label: String = if !app.lsp_pending.is_empty() {
-        let label = app
-            .lsp_pending
-            .values()
-            .next()
-            .map_or("request", |p| match p {
-                crate::app::LspPendingRequest::GotoDefinition { .. } => "definition",
-                crate::app::LspPendingRequest::GotoDeclaration { .. } => "declaration",
-                crate::app::LspPendingRequest::GotoTypeDefinition { .. } => "type definition",
-                crate::app::LspPendingRequest::GotoImplementation { .. } => "implementation",
-                crate::app::LspPendingRequest::GotoReferences { .. } => "references",
-                crate::app::LspPendingRequest::Hover { .. } => "hover",
-                crate::app::LspPendingRequest::Completion { .. } => "completion",
-                crate::app::LspPendingRequest::CodeAction { .. } => "code action",
-                crate::app::LspPendingRequest::Rename { .. } => "rename",
-                _ => "request",
-            });
-        format!("{} LSP:{label}", hjkl_editor_tui::spinner::frame())
-    } else {
-        let names = app.directory.in_flight_names();
-        match names.len() {
-            0 => String::new(),
-            1 => format!("{} grammar:{}", hjkl_editor_tui::spinner::frame(), names[0]),
-            n => format!(
-                "{} grammar:{} +{}",
-                hjkl_editor_tui::spinner::frame(),
-                names[0],
-                n - 1
-            ),
-        }
-    };
+    let loading_label = loading_label(app);
 
     // Diag count content + segment color, computed in ONE pass over the
     // active slot's diagnostics. The two used to scan the whole list
@@ -346,6 +315,42 @@ fn position_text(app: &App) -> PositionText {
     PositionText {
         pos_content,
         pct_content,
+    }
+}
+
+/// The label of the loading block, empty when nothing is loading. Its length
+/// is reserved before the block is built.
+fn loading_label(app: &App) -> String {
+    if !app.lsp_pending.is_empty() {
+        let label = app
+            .lsp_pending
+            .values()
+            .next()
+            .map_or("request", |p| match p {
+                crate::app::LspPendingRequest::GotoDefinition { .. } => "definition",
+                crate::app::LspPendingRequest::GotoDeclaration { .. } => "declaration",
+                crate::app::LspPendingRequest::GotoTypeDefinition { .. } => "type definition",
+                crate::app::LspPendingRequest::GotoImplementation { .. } => "implementation",
+                crate::app::LspPendingRequest::GotoReferences { .. } => "references",
+                crate::app::LspPendingRequest::Hover { .. } => "hover",
+                crate::app::LspPendingRequest::Completion { .. } => "completion",
+                crate::app::LspPendingRequest::CodeAction { .. } => "code action",
+                crate::app::LspPendingRequest::Rename { .. } => "rename",
+                _ => "request",
+            });
+        format!("{} LSP:{label}", hjkl_editor_tui::spinner::frame())
+    } else {
+        let names = app.directory.in_flight_names();
+        match names.len() {
+            0 => String::new(),
+            1 => format!("{} grammar:{}", hjkl_editor_tui::spinner::frame(), names[0]),
+            n => format!(
+                "{} grammar:{} +{}",
+                hjkl_editor_tui::spinner::frame(),
+                names[0],
+                n - 1
+            ),
+        }
     }
 }
 
