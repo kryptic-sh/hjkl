@@ -16,7 +16,8 @@ pub enum EngineCmd {
         count: usize,
     },
     /// Emitted by `PendingState::AfterG` when the user completes `g<x>`. The
-    /// host calls `Editor::after_g(ch, count)`.
+    /// host calls `Editor::after_g(ch, count)`. `ch` is `'\u{1}'` or
+    /// `'\u{18}'` for `g<C-a>` / `g<C-x>`.
     AfterGChord {
         ch: char,
         count: usize,
@@ -30,7 +31,8 @@ pub enum EngineCmd {
     /// `d<motion>` / `y<motion>` / `c<motion>` / `><motion>` / `<<motion>` —
     /// apply operator over a single-key motion. `motion_key` is the raw key
     /// char (e.g. `'w'`, `'$'`, `'G'`). Engine parses via `parse_motion` and
-    /// applies. `total_count = count1 * inner_count`.
+    /// applies. `total_count = count1 * inner_count`. `'\u{8}'` is the `<BS>`
+    /// motion, which has no character of its own.
     ApplyOpMotion {
         op: crate::operator::OperatorKind,
         motion_key: char,

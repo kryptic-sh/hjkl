@@ -392,6 +392,31 @@ pub fn replace_char<H: hjkl_engine::types::Host>(
         remember_cursor_column(ed);
         return;
     }
+    // `r<Tab>` with `'expandtab'`: vim types `count` Tabs in place of the
+    // characters, so they become spaces up to a tab stop.
+    if ch == '\t' && ed.settings().expandtab {
+        let settings = ed.settings();
+        let tabstop = settings.tabstop;
+        let stop = match settings.softtabstop {
+            0 => tabstop.max(1),
+            sts => sts,
+        };
+        let line = buf_line(ed.buffer(), start.row).unwrap_or_default();
+        let column = hjkl_buffer::char_col_to_visual_col(&line, start.col, tabstop);
+        let width = stop - column % stop + stop * (count - 1);
+        ed.mutate_edit(Edit::DeleteRange {
+            start,
+            end: Position::new(start.row, start.col + count),
+            kind: MotionKind::Char,
+        });
+        ed.mutate_edit(Edit::InsertStr {
+            at: start,
+            text: " ".repeat(width),
+        });
+        ed.jump_cursor(start.row, start.col + width - 1);
+        remember_cursor_column(ed);
+        return;
+    }
     for _ in 0..count {
         let cursor = buf_cursor_pos(ed.buffer());
         let line_chars = buf_line_chars(ed.buffer(), cursor.row);

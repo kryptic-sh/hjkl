@@ -44,9 +44,24 @@ pub struct Input {
 pub fn encode_macro(inputs: &[Input]) -> String {
     let mut out = String::new();
     for input in inputs {
+        // A modifier on these keys can change what they do, so a recording
+        // keeps it.
+        if (input.ctrl || input.shift || input.alt)
+            && let Some(name) = modified_key_name(input.key)
+        {
+            out.push('<');
+            for (held, prefix) in [(input.ctrl, "C-"), (input.shift, "S-"), (input.alt, "M-")] {
+                if held {
+                    out.push_str(prefix);
+                }
+            }
+            out.push_str(name);
+            out.push('>');
+            continue;
+        }
         match input.key {
             Key::Char(c) if input.ctrl => {
-                out.push_str("<C-");
+                out.push_str(if input.alt { "<C-M-" } else { "<C-" });
                 out.push(c);
                 out.push('>');
             }
@@ -76,10 +91,10 @@ pub fn encode_macro(inputs: &[Input]) -> String {
     out
 }
 
-/// The longest tag body [`decode_macro`] recognises (`PageDown`). A `>`
-/// further away than this cannot close a known tag, so the search for it
-/// stops here and decoding stays linear in the input.
-const LONGEST_TAG: usize = "PageDown".len();
+/// The longest tag body [`decode_macro`] recognises. A `>` further away than
+/// this cannot close a known tag, so the search for it stops here and decoding
+/// stays linear in the input.
+const LONGEST_TAG: usize = "C-S-M-Right".len();
 
 /// Reverse of [`encode_macro`] — parse the textual form back into
 /// `Input` events for replay. A `<` that does not open a known `<…>` tag is
@@ -113,6 +128,68 @@ pub fn decode_macro(s: &str) -> Vec<Input> {
     out
 }
 
+/// The name of a key whose tag takes modifiers, as in `<C-S-Left>`.
+fn modified_key_name(key: Key) -> Option<&'static str> {
+    match key {
+        Key::Up => Some("Up"),
+        Key::Down => Some("Down"),
+        Key::Left => Some("Left"),
+        Key::Right => Some("Right"),
+        Key::Home => Some("Home"),
+        Key::End => Some("End"),
+        Key::Enter => Some("CR"),
+        Key::Backspace => Some("BS"),
+        Key::Tab => Some("Tab"),
+        _ => None,
+    }
+}
+
+/// A tag body with modifiers: `C-`, `S-` and `M-` in that order, then a key
+/// [`modified_key_name`] names, or one character, which takes no `S-`.
+fn modified_key_from_tag(tag: &str) -> Option<Input> {
+    fn strip<'a>(tag: &'a str, prefix: &str) -> (bool, &'a str) {
+        match tag.strip_prefix(prefix) {
+            Some(rest) => (true, rest),
+            None => (false, tag),
+        }
+    }
+    let (ctrl, rest) = strip(tag, "C-");
+    let (shift, rest) = strip(rest, "S-");
+    let (alt, rest) = strip(rest, "M-");
+    if !(ctrl || shift || alt) {
+        return None;
+    }
+    let named = [
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Home,
+        Key::End,
+        Key::Enter,
+        Key::Backspace,
+        Key::Tab,
+    ]
+    .into_iter()
+    .find(|&key| modified_key_name(key) == Some(rest));
+    let key = match named {
+        Some(key) => key,
+        None => {
+            let mut chars = rest.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if !shift => Key::Char(c),
+                _ => return None,
+            }
+        }
+    };
+    Some(Input {
+        key,
+        ctrl,
+        alt,
+        shift,
+    })
+}
+
 /// The key a `<tag>` body names, or `None` when it names none.
 fn key_from_tag(tag: &str) -> Option<Input> {
     let key = match tag {
@@ -131,26 +208,7 @@ fn key_from_tag(tag: &str) -> Option<Input> {
         "PageUp" => Key::PageUp,
         "PageDown" => Key::PageDown,
         "lt" => Key::Char('<'),
-        t => {
-            let mut parts = t.chars();
-            let (modifier, dash, ch) = (parts.next()?, parts.next()?, parts.next()?);
-            if dash != '-' || parts.next().is_some() {
-                return None;
-            }
-            return match modifier {
-                'C' => Some(Input {
-                    key: Key::Char(ch),
-                    ctrl: true,
-                    ..Input::default()
-                }),
-                'M' => Some(Input {
-                    key: Key::Char(ch),
-                    alt: true,
-                    ..Input::default()
-                }),
-                _ => None,
-            };
-        }
+        t => return modified_key_from_tag(t),
     };
     Some(Input {
         key,
@@ -270,6 +328,47 @@ mod tests {
         ];
         let text = encode_macro(&keys);
         assert_eq!(text, "iX<Esc><C-d>");
+        assert_eq!(decode_macro(&text), keys);
+    }
+
+    #[test]
+    fn a_shifted_or_ctrl_cursor_key_survives_a_recording() {
+        let keys = vec![
+            Input {
+                key: Key::Right,
+                ctrl: true,
+                ..Input::default()
+            },
+            Input {
+                key: Key::Home,
+                shift: true,
+                ..Input::default()
+            },
+        ];
+        let text = encode_macro(&keys);
+        assert_eq!(text, "<C-Right><S-Home>");
+        assert_eq!(decode_macro(&text), keys);
+    }
+
+    #[test]
+    fn every_modifier_that_changes_a_key_survives_a_recording() {
+        let input = |key, ctrl, alt, shift| Input {
+            key,
+            ctrl,
+            alt,
+            shift,
+        };
+        let keys = vec![
+            input(Key::Left, true, false, true),
+            input(Key::Right, false, true, false),
+            input(Key::Enter, false, false, true),
+            input(Key::Enter, true, false, false),
+            input(Key::Backspace, true, false, false),
+            input(Key::Tab, true, false, false),
+            input(Key::Char('x'), true, true, false),
+        ];
+        let text = encode_macro(&keys);
+        assert_eq!(text, "<C-S-Left><M-Right><S-CR><C-CR><C-BS><C-Tab><C-M-x>");
         assert_eq!(decode_macro(&text), keys);
     }
 

@@ -98,6 +98,9 @@ enum Stroke {
     /// typed.
     Symbol(char, char),
     Enter,
+    /// A character typed with AltGr, which the Windows shape reports as the
+    /// presses of left Ctrl and right Alt before the bare character.
+    AltGr(char),
     /// A lock key tapped on its own (Caps Lock, Num Lock, Scroll Lock),
     /// which only the Windows shape reports.
     Lock(KeyCode),
@@ -117,6 +120,21 @@ fn run_script(text: &str, script: &[Stroke], windows: bool) -> (String, (usize, 
         match *stroke {
             Stroke::Key(c) => tap(&mut app, KeyCode::Char(c)),
             Stroke::Enter => tap(&mut app, KeyCode::Enter),
+            Stroke::AltGr(c) => {
+                let held = [ModifierKeyCode::LeftControl, ModifierKeyCode::RightAlt]
+                    .map(KeyCode::Modifier);
+                if windows {
+                    for code in held {
+                        app.handle_key_event(with_kind(code, KeyEventKind::Press));
+                    }
+                }
+                tap(&mut app, KeyCode::Char(c));
+                if windows {
+                    for code in held {
+                        app.handle_key_event(with_kind(code, KeyEventKind::Release));
+                    }
+                }
+            }
             Stroke::Lock(code) => {
                 if windows {
                     tap(&mut app, code);
@@ -161,6 +179,7 @@ fn run_script(text: &str, script: &[Stroke], windows: bool) -> (String, (usize, 
 #[test]
 fn lone_modifier_presses_change_nothing() {
     use Stroke::{
+        AltGr,
         Enter,
         Key,
         Lock,
@@ -173,6 +192,7 @@ fn lone_modifier_presses_change_nothing() {
         ("abc", &[Key('i'), Lock(KeyCode::ScrollLock), Key('z')]),
         ("abXcd", &[Key('f'), Shifted('X'), Key('x')]),
         ("abc", &[Key('i'), Shifted('Q'), Key('z')]),
+        ("ab@cd", &[Key('f'), AltGr('@'), Key('x')]),
         ("abc", &[Key('r'), Shifted('Z')]),
         (
             "abc",

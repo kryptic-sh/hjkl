@@ -14,11 +14,6 @@ use hjkl_vim_types::{
     RangeKind,
 };
 
-use hjkl_engine::input::{
-    Input,
-    Key,
-};
-
 use super::*;
 use crate::vim_state::{
     vim,
@@ -50,13 +45,7 @@ pub fn apply_op_motion_key<H: hjkl_engine::types::Host>(
     motion_key: char,
     total_count: usize,
 ) {
-    let input = Input {
-        key: Key::Char(motion_key),
-        ctrl: false,
-        alt: false,
-        shift: false,
-    };
-    let Some(motion) = parse_motion(&input) else {
+    let Some(motion) = parse_motion(&motion_key_input(motion_key)) else {
         return;
     };
     let cursor_on_nonblank = {
@@ -493,6 +482,17 @@ fn apply_after_g_other<H: hjkl_engine::types::Host>(
         // pure indirection, and that wrapper now lives on
         // `hjkl_vim::VimEditorExt` (#267).
         'v' => reenter_last_visual_bridge(ed),
+        // `g<C-a>` / `g<C-x>` — sequential increment over the selection.
+        '\u{1}' | '\u{18}'
+            if matches!(
+                vim(ed).mode,
+                Mode::Visual | Mode::VisualLine | Mode::VisualBlock
+            ) =>
+        {
+            let step = count.max(1) as i64;
+            let delta = if ch == '\u{1}' { step } else { -step };
+            crate::vim::adjust_number_visual(ed, delta, true);
+        }
         'J' => {
             // `gJ` — join line below without inserting a space. `[count]gJ`
             // joins `count` lines (`count - 1` joins), like `J`.

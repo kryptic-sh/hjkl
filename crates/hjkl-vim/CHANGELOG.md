@@ -8,6 +8,24 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- `pending::Key` is `#[non_exhaustive]` and has new variants for cursor keys,
+  Ctrl and Alt. Build it from `hjkl_engine::Input` with `From`.
+- `EngineCmd::ApplyOpMotion` may carry `'\u{8}'`, the `<BS>` motion, and
+  `AfterGChord` `'\u{1}'` / `'\u{18}'` for `g<C-a>` / `g<C-x>`.
+
+### Fixed
+
+- A pending chord no longer reads a Ctrl key as its plain letter. It cancels, or
+  takes the control character after `r`, `f` and `t`, in both the reducer and
+  the engine's own FSM.
+- A cancelled chord drops the count and register typed before it.
+- Operators take `<S-Left>`, `<S-Right>`, `<C-Left>`, `<C-Right>`, `<C-Home>`,
+  `<C-n>`, `<C-p>` and `<C-Space>` as motions, and the reducer the other cursor
+  keys and `<CR>` too.
+- `r<Tab>` replaces with a tab, or with spaces under `'expandtab'`.
+
 ## [0.49.0] - 2026-12-27
 
 ### Changed

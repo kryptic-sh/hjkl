@@ -187,7 +187,7 @@ impl App {
         }
 
         // (2) Non-Normal trie dispatch — gated on pending_state.is_none().
-        // Step (1) returns early only for a key it takes: an arrow or function
+        // Step (1) returns early only for a key it takes: a modifier or lock
         // key leaves the chord pending and must not fire the trie. The second
         // key of a chord (e.g. second `g` of `gg` in VisualLine) must reach
         // the reducer's commit arm through `take_pending_state_key`

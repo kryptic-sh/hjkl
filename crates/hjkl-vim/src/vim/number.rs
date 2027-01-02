@@ -3,10 +3,7 @@
 use hjkl_vim_types::Mode;
 
 use super::*;
-use crate::vim_state::{
-    vim,
-    vim_mut,
-};
+use crate::vim_state::vim;
 use hjkl_engine::Editor;
 use hjkl_engine::buf_helpers::{
     buf_cursor_pos,
@@ -198,6 +195,9 @@ pub fn adjust_number_visual<H: hjkl_engine::types::Host>(
     };
 
     ed.push_undo();
+    // Leave Visual before editing, while the cursor still ends the selection:
+    // this sets `'<`, `'>` and what `gv` reselects.
+    crate::vim::exit_visual_to_normal_bridge(ed);
     let mut found_count: i64 = 0;
     for row in top..=bot {
         let start_col = match block_left {
@@ -247,6 +247,5 @@ pub fn adjust_number_visual<H: hjkl_engine::types::Host>(
     }
     // Vim leaves the cursor at the start of the selection.
     buf_set_cursor_rc(ed.buffer_mut(), top, block_left.unwrap_or(0));
-    vim_mut(ed).mode = Mode::Normal;
     remember_cursor_column(ed);
 }

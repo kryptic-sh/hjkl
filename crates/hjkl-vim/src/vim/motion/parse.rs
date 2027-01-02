@@ -6,6 +6,19 @@ use hjkl_engine::input::{
 };
 use hjkl_vim_types::Motion;
 
+/// The key a motion character stands for: itself, except `\u{8}`, which is
+/// `<BS>`.
+pub fn motion_key_input(motion_key: char) -> Input {
+    let key = match motion_key {
+        '\u{8}' => Key::Backspace,
+        c => Key::Char(c),
+    };
+    Input {
+        key,
+        ..Input::default()
+    }
+}
+
 /// Parse the first key of a normal/visual-mode motion. Returns `None` for
 /// keys that don't start a motion (operator keys, command keys, etc.).
 /// Promoted to `pub` in Phase 6.6e so `hjkl-vim::normal` can call it.

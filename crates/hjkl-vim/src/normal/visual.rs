@@ -1,5 +1,6 @@
 //! Visual-mode helpers for normal/visual dispatch.
 
+use super::pending::cancel_chord;
 use crate::VimEditorExt;
 use hjkl_engine::{
     Host,
@@ -14,8 +15,8 @@ pub(super) fn handle_visual_text_obj<H: Host>(
     inner: bool,
 ) -> bool {
     let count = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
+    let Some(ch) = crate::pending::Key::from(input).name() else {
+        return cancel_chord(ed);
     };
     ed.visual_text_obj_extend_counted(ch, inner, count);
     true

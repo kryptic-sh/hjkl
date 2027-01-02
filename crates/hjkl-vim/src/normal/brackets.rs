@@ -1,5 +1,6 @@
 //! Square-bracket (`[` and `]`) section and unmatched-bracket chord handlers.
 
+use super::pending::cancel_chord;
 use crate::VimEditorExt;
 use hjkl_engine::{
     FsmMode,
@@ -18,6 +19,9 @@ pub(super) fn handle_after_square_bracket_open<H: Host>(
     input: Input,
     count: usize,
 ) -> bool {
+    if input.ctrl || input.alt {
+        return cancel_chord(ed);
+    }
     // `[p` / `[P` — indent-adjusted paste ABOVE the current line.
     if let Key::Char('p' | 'P') = input.key {
         ed.paste_reindent(true, count.max(1));
@@ -35,7 +39,7 @@ pub(super) fn handle_after_square_bracket_open<H: Host>(
             forward: false,
             open: '{',
         },
-        _ => return true, // unknown second key — cancel silently
+        _ => return cancel_chord(ed),
     };
     ed.execute_motion(motion.clone(), count);
     if ed.fsm_mode() == FsmMode::VisualBlock {
@@ -50,6 +54,9 @@ pub(super) fn handle_after_square_bracket_close<H: Host>(
     input: Input,
     count: usize,
 ) -> bool {
+    if input.ctrl || input.alt {
+        return cancel_chord(ed);
+    }
     // `]p` — indent-adjusted paste BELOW; `]P` — indent-adjusted paste ABOVE.
     match input.key {
         Key::Char('p') => {
@@ -74,7 +81,7 @@ pub(super) fn handle_after_square_bracket_close<H: Host>(
             forward: true,
             open: '{',
         },
-        _ => return true,
+        _ => return cancel_chord(ed),
     };
     ed.execute_motion(motion.clone(), count);
     if ed.fsm_mode() == FsmMode::VisualBlock {
@@ -93,6 +100,9 @@ pub(super) fn handle_op_after_square_bracket_open<H: Host>(
     // Consume the inner count first so an unknown second key (cancel path)
     // doesn't leak it into the next command.
     let count2 = ed.take_count();
+    if input.ctrl || input.alt {
+        return cancel_chord(ed);
+    }
     let motion = match input.key {
         Key::Char('[') => Motion::SectionBackward,
         Key::Char(']') => Motion::SectionEndBackward,
@@ -104,7 +114,7 @@ pub(super) fn handle_op_after_square_bracket_open<H: Host>(
             forward: false,
             open: '{',
         },
-        _ => return true,
+        _ => return cancel_chord(ed),
     };
     let total = count1.max(1).saturating_mul(count2.max(1));
     ed.apply_op_with_motion_direct(op, &motion, total);
@@ -120,6 +130,9 @@ pub(super) fn handle_op_after_square_bracket_close<H: Host>(
 ) -> bool {
     // Consume the inner count first (mirrors the `[`-prefix handler).
     let count2 = ed.take_count();
+    if input.ctrl || input.alt {
+        return cancel_chord(ed);
+    }
     let motion = match input.key {
         Key::Char(']') => Motion::SectionForward,
         Key::Char('[') => Motion::SectionEndForward,
@@ -131,7 +144,7 @@ pub(super) fn handle_op_after_square_bracket_close<H: Host>(
             forward: true,
             open: '{',
         },
-        _ => return true,
+        _ => return cancel_chord(ed),
     };
     let total = count1.max(1).saturating_mul(count2.max(1));
     ed.apply_op_with_motion_direct(op, &motion, total);

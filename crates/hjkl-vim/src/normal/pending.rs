@@ -1,6 +1,7 @@
 //! Operator-pending and prefix chord handlers.
 
 use crate::VimEditorExt;
+use crate::pending::Key as ChordKey;
 use crate::vim::{
     op_is_change,
     parse_motion,
@@ -19,13 +20,22 @@ use hjkl_engine::{
 
 // ─── Pending chord handlers ────────────────────────────────────────────────
 
+/// Cancel a chord on a key it does not take, dropping the count and register
+/// typed before it, as vim does. Always consumes the key.
+pub(super) fn cancel_chord<H: Host>(ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>) -> bool {
+    ed.reset_count();
+    ed.set_pending_register_raw(None);
+    true
+}
+
 pub(super) fn handle_set_mark<H: Host>(
     ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
     input: Input,
 ) -> bool {
-    if let Key::Char(c) = input.key {
-        ed.set_mark_at_cursor(c);
-    }
+    let Some(c) = ChordKey::from(input).name() else {
+        return cancel_chord(ed);
+    };
+    ed.set_mark_at_cursor(c);
     true
 }
 
@@ -33,9 +43,10 @@ pub(super) fn handle_select_register<H: Host>(
     ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
     input: Input,
 ) -> bool {
-    if let Key::Char(c) = input.key {
-        ed.set_pending_register(c);
-    }
+    let Some(c) = ChordKey::from(input).name() else {
+        return cancel_chord(ed);
+    };
+    ed.set_pending_register(c);
     true
 }
 
@@ -44,8 +55,8 @@ pub(super) fn handle_goto_mark<H: Host>(
     input: Input,
     linewise: bool,
 ) -> bool {
-    let Key::Char(c) = input.key else {
-        return true;
+    let Some(c) = ChordKey::from(input).name() else {
+        return cancel_chord(ed);
     };
     // CrossBuffer results are silently ignored here — the FSM has no
     // mechanism to switch buffers. The app layer handles uppercase marks
@@ -70,9 +81,17 @@ pub(super) fn handle_after_op<H: Host>(
         return true;
     }
 
-    // Esc cancels.
-    if input.key == Key::Esc {
-        ed.reset_count();
+    // A key other than a character is its motion, or cancels (`<Esc>` too).
+    let key = ChordKey::from(input);
+    if !matches!(key, ChordKey::Char(_)) {
+        if key == ChordKey::CtrlHome {
+            let total = count1.max(1).saturating_mul(ed.take_count().max(1));
+            ed.apply_op_g(op, 'g', total);
+        } else if let Some(motion_key) = key.motion() {
+            handle_op_motion(ed, &crate::vim::motion_key_input(motion_key), op, count1);
+        } else {
+            cancel_chord(ed);
+        }
         return true;
     }
 
@@ -89,7 +108,7 @@ pub(super) fn handle_after_op<H: Host>(
     }
 
     // Unknown — cancel the operator.
-    true
+    cancel_chord(ed)
 }
 
 fn handle_op_count_digit<H: Host>(
@@ -101,6 +120,7 @@ fn handle_op_count_digit<H: Host>(
     // Inner count after operator (e.g. d3w): accumulate in state.count.
     if let Key::Char(d @ '0'..='9') = input.key
         && !input.ctrl
+        && !input.alt
         && (d != '0' || ed.count() > 0)
     {
         ed.accumulate_count_digit(d as usize - '0' as usize);
@@ -300,13 +320,11 @@ pub(super) fn handle_op_after_g<H: Host>(
     // Consume the inner count first so a cancelled chord (ctrl-key /
     // non-char) doesn't leak it into the next command.
     let count2 = ed.take_count();
-    if input.ctrl {
-        return true;
-    }
+    let Some(ch) = ChordKey::from(input).op_g_command() else {
+        return cancel_chord(ed);
+    };
     let total = count1.max(1).saturating_mul(count2.max(1));
-    if let Key::Char(ch) = input.key {
-        ed.apply_op_g(op, ch, total);
-    }
+    ed.apply_op_g(op, ch, total);
     true
 }
 
@@ -315,45 +333,32 @@ pub(super) fn handle_after_g<H: Host>(
     input: Input,
 ) -> bool {
     let count = ed.take_count();
+    let Some(ch) = ChordKey::from(input).g_command() else {
+        return cancel_chord(ed);
+    };
     // Visual-mode `g`-commands apply to the active selection rather than
     // entering operator-pending the way the Normal-mode forms do.
     if ed.is_visual() {
-        if input.ctrl {
-            // `g<C-a>` / `g<C-x>` — sequential increment over the selection.
-            if let Key::Char(c) = input.key {
-                match c {
-                    'a' => ed.adjust_number_visual(count.max(1) as i64, true),
-                    'x' => ed.adjust_number_visual(-(count.max(1) as i64), true),
-                    _ => {}
-                }
-            }
-            return true;
-        }
-        if let Key::Char(c) = input.key {
-            match c {
-                'u' => ed.apply_visual_operator(Operator::Lowercase, count.max(1)),
-                'U' => ed.apply_visual_operator(Operator::Uppercase, count.max(1)),
-                '~' => ed.apply_visual_operator(Operator::ToggleCase, count.max(1)),
-                '?' => ed.apply_visual_operator(Operator::Rot13, count.max(1)),
-                'q' => ed.apply_visual_operator(Operator::Reflow, count.max(1)),
-                'w' => ed.apply_visual_operator(Operator::ReflowKeepCursor, count.max(1)),
-                // `gJ` — join the selected lines without a space.
-                'J' => ed.visual_join(false),
-                // Extend-the-selection motions go through the shared body.
-                'g' | 'e' | 'E' | '_' | 'j' | 'k' | 'M' | 'm' | '0' | '^' | '$' | '*' | '#' => {
-                    ed.after_g(c, count)
-                }
-                // Other g-commands have no visual meaning here — swallow.
-                _ => {}
-            }
+        match ch {
+            'u' => ed.apply_visual_operator(Operator::Lowercase, count.max(1)),
+            'U' => ed.apply_visual_operator(Operator::Uppercase, count.max(1)),
+            '~' => ed.apply_visual_operator(Operator::ToggleCase, count.max(1)),
+            '?' => ed.apply_visual_operator(Operator::Rot13, count.max(1)),
+            'q' => ed.apply_visual_operator(Operator::Reflow, count.max(1)),
+            'w' => ed.apply_visual_operator(Operator::ReflowKeepCursor, count.max(1)),
+            // `gJ` — join the selected lines without a space.
+            'J' => ed.visual_join(false),
+            // Extend-the-selection motions and the `g<C-a>` / `g<C-x>`
+            // increments go through the shared body.
+            'g' | 'e' | 'E' | '_' | 'j' | 'k' | 'M' | 'm' | '0' | '^' | '$' | '*' | '#'
+            | '\u{1}' | '\u{18}' => ed.after_g(ch, count),
+            // Other g-commands have no visual meaning here — swallow.
+            _ => {}
         }
         return true;
     }
-    // Extract the char and delegate to the shared apply_after_g body.
-    // Non-char keys (ctrl sequences etc.) are silently ignored.
-    if let Key::Char(ch) = input.key {
-        ed.after_g(ch, count);
-    }
+    // Delegate to the shared apply_after_g body.
+    ed.after_g(ch, count);
     true
 }
 
@@ -362,11 +367,10 @@ pub(super) fn handle_after_z<H: Host>(
     input: Input,
 ) -> bool {
     let count = ed.take_count();
-    // Extract the char and delegate to the shared apply_after_z body.
-    // Non-char keys (ctrl sequences etc.) are silently ignored.
-    if let Key::Char(ch) = input.key {
-        ed.after_z(ch, count);
-    }
+    let Some(ch) = ChordKey::from(input).z_command() else {
+        return cancel_chord(ed);
+    };
+    ed.after_z(ch, count);
     true
 }
 
@@ -380,11 +384,10 @@ pub(super) fn handle_replace<H: Host>(
     // `r<CR>` replaces with a line break in Normal mode. Visual `r<CR>` is
     // left out: vim puts a literal carriage return in every selected cell,
     // which the rope would read as a line break (see `docs/backlog/line-model.md`).
-    let key = match input.key {
-        Key::Enter if ed.fsm_mode() == FsmMode::Normal => Key::Char('\n'),
-        key => key,
-    };
-    if let Key::Char(ch) = key {
+    let replacement = ChordKey::from(input)
+        .replacement()
+        .filter(|&ch| ch != '\n' || ed.fsm_mode() == FsmMode::Normal);
+    if let Some(ch) = replacement {
         if ed.fsm_mode() == FsmMode::VisualBlock {
             ed.replace_block_char(ch);
             return true;
@@ -407,6 +410,8 @@ pub(super) fn handle_replace<H: Host>(
                 count: count.max(1),
             }));
         }
+    } else {
+        cancel_chord(ed);
     }
     true
 }
@@ -420,8 +425,8 @@ pub(super) fn handle_find_target<H: Host>(
     // Consume the count first: a cancelled chord (Esc / non-char) must not
     // leak the stashed count into the next command.
     let count = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
+    let Some(ch) = ChordKey::from(input).literal() else {
+        return cancel_chord(ed);
     };
     ed.find_char(ch, forward, till, count.max(1));
     true
@@ -437,8 +442,8 @@ pub(super) fn handle_op_find_target<H: Host>(
 ) -> bool {
     // Consume the inner count first so a cancelled chord doesn't leak it.
     let count2 = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
+    let Some(ch) = ChordKey::from(input).literal() else {
+        return cancel_chord(ed);
     };
     let total = count1.max(1).saturating_mul(count2.max(1));
     ed.apply_op_find(op, ch, forward, till, total);
@@ -457,8 +462,8 @@ pub(super) fn handle_text_object<H: Host>(
     // the Nth enclosing pair; non-bracket objects ignore the count (as in vim).
     // Consumed before the char check so a cancelled chord doesn't leak it.
     let count2 = ed.take_count();
-    let Key::Char(ch) = input.key else {
-        return true;
+    let Some(ch) = ChordKey::from(input).name() else {
+        return cancel_chord(ed);
     };
     let total = count1.max(1).saturating_mul(count2.max(1));
     // Delegate to shared implementation; unknown chars are a no-op (return true
