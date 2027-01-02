@@ -249,25 +249,6 @@ pub struct BufferSlot {
     pub(crate) commit_ctx: Option<CommitCtx>,
 }
 
-/// Walk up from `start` looking for a project-root marker file.
-///
-/// Markers: `.git`, `Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`,
-/// `setup.py`, `composer.json`, `.hg`.  Returns the first directory that
-/// contains one of these files, or `start` itself as a fallback.
-pub fn find_project_root(start: &std::path::Path) -> PathBuf {
-    const MARKERS: &[&str] = &[
-        ".git",
-        "Cargo.toml",
-        "package.json",
-        "go.mod",
-        "pyproject.toml",
-        "setup.py",
-        "composer.json",
-        ".hg",
-    ];
-    hjkl_lsp::workspace::find_root(start, MARKERS).unwrap_or_else(|| start.to_owned())
-}
-
 impl BufferSlot {
     /// Build a slot around a document handle + settings template, with every
     /// other field at its "freshly created, nothing observed yet" default:

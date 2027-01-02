@@ -3,10 +3,29 @@
 use super::{
     App,
     IndentFlash,
-    types,
 };
 use hjkl_engine::Host;
+use std::path::PathBuf;
 use std::time::Instant;
+
+/// Walk up from `start` looking for a project-root marker file.
+///
+/// Markers: `.git`, `Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`,
+/// `setup.py`, `composer.json`, `.hg`.  Returns the first directory that
+/// contains one of these files, or `start` itself as a fallback.
+fn find_project_root(start: &std::path::Path) -> PathBuf {
+    const MARKERS: &[&str] = &[
+        ".git",
+        "Cargo.toml",
+        "package.json",
+        "go.mod",
+        "pyproject.toml",
+        "setup.py",
+        "composer.json",
+        ".hg",
+    ];
+    hjkl_lsp::workspace::find_root(start, MARKERS).unwrap_or_else(|| start.to_owned())
+}
 
 impl App {
     // ── External formatter dispatch (hjkl-mangler) ───────────────────────
@@ -85,7 +104,7 @@ impl App {
             Some(p) if !p.as_os_str().is_empty() => p.to_owned(),
             _ => std::path::PathBuf::from("."),
         };
-        let project_root = types::find_project_root(&parent);
+        let project_root = find_project_root(&parent);
 
         tracing::debug!(
             file = %path.display(),
