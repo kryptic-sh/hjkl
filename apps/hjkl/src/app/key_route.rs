@@ -3,7 +3,8 @@
 //! Owns [`App::feed_key`] (the one route every origin feeds), the typed-key
 //! [`App::handle_keypress`] wrapper, [`App::feed_rpc_keys`] (RPC key notation
 //! fed through the route as [`Origin::Rpc`]) and macro replay
-//! ([`Origin::Macro`]).
+//! ([`Origin::Macro`]). A key is offered to its owners in turn; the prompt and
+//! overlay steps are here.
 
 use hjkl_engine::VimMode;
 use hjkl_vim::VimEditorExt;
@@ -109,54 +110,12 @@ impl App {
     /// The body of [`App::feed_key`]: `typed` is `origin == Origin::Typed`.
     fn feed_key_inner(&mut self, key: KeyEvent, origin: Origin, typed: bool) -> KeyOutcome {
         if typed {
-            if key.key == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-                if self.command_field.is_some() {
-                    self.command_field = None;
-                    self.command_prompt_origin = Origin::Typed;
-                    self.completion = None;
-                    self.command_completion_range = None;
-                    self.restore_previewed_theme();
-                    return KeyOutcome::Continue;
-                }
-                if self.search_field.is_some() {
-                    self.cancel_search_prompt();
-                    return KeyOutcome::Continue;
-                }
-                // <C-c> in the cmdline window closes it.
-                if self.is_cmdline_win_focused() {
-                    self.close_cmdline_window();
-                    return KeyOutcome::Continue;
-                }
-                // Bare <C-c> exits like `:qa` — reuse its all-slots dirty check
-                // (skips explorer scratch buffers, same as `:qa`) instead of
-                // exiting unconditionally, so an accidental Ctrl-C never drops
-                // unsaved work.
-                // `quit_all(false)` shows the same E37 message `:qa` does and
-                // leaves `exit_requested` false when any buffer is dirty;
-                // `:qa!` / `:wqa` remain available to force the exit.
-                self.quit_all(false);
-                if self.exit_requested {
-                    return KeyOutcome::Break;
-                }
-                return KeyOutcome::Continue;
+            if let Some(outcome) = self.ctrl_c_key(&key) {
+                return outcome;
             }
 
-            // ── Hop / easymotion overlay (#197) ──────────────────────
-            // Must run BEFORE all other overlay checks so hop owns every key
-            // while active. Any non-char key cancels (Esc explicitly, others
-            // via the None path in hop_handle_key).
-            if self.hop.is_some() {
-                match key.key {
-                    KeyCode::Esc => self.hop_handle_key(None, true),
-                    KeyCode::Char(c)
-                        if key.modifiers == KeyModifiers::NONE
-                            || key.modifiers == KeyModifiers::SHIFT =>
-                    {
-                        self.hop_handle_key(Some(c), false)
-                    }
-                    _ => self.hop_handle_key(None, true),
-                }
-                return KeyOutcome::Continue;
+            if let Some(outcome) = self.hop_key(&key) {
+                return outcome;
             }
 
             // ── BLAME mode ────────────────────────────────────────────
@@ -166,38 +125,160 @@ impl App {
             // and mouse-drag-into-Visual (the visual bridge) all auto-exit BLAME.
             // No host-side key interception or per-tick invariant is needed.
 
-            // Dismiss the start screen on any non-Ctrl-C keypress and
-            // let the key fall through to normal handling so `:`,
-            // `/`, `i`, etc. take effect on the same press.
-            if self.start_screen.is_some() {
-                self.start_screen = None;
-            }
-
-            // Any keypress clears the which-key popup immediately. The
-            // prefix resolution branches below call note_prefix_set() again
-            // when chaining into a sub-prefix, which re-arms the timer.
-            self.which_key_active = false;
-
-            // ── Info popup dismissal ──────────────────────────────────
-            if self.info_popup.is_some() {
-                self.info_popup = None;
-                return KeyOutcome::Continue;
+            if let Some(outcome) = self.dismiss_popups() {
+                return outcome;
             }
         }
 
+        if let Some(outcome) = self.buffer_question_key(&key, typed) {
+            return outcome;
+        }
+
+        if typed && let Some(outcome) = self.mouse_popup_key(&key) {
+            return outcome;
+        }
+
+        if let Some(outcome) = self.prompt_key(&key, typed) {
+            return outcome;
+        }
+
+        if !typed {
+            return self.untyped_key(key, origin);
+        }
+
+        if let Some(outcome) = self.picker_key(&key) {
+            return outcome;
+        }
+
+        // The two `<CR>` intercepts below come after every overlay and prompt
+        // that takes keys, which is where their `<CR>` belongs while open.
+
+        if let Some(outcome) = self.window_enter_key(&key) {
+            return outcome;
+        }
+
+        if let Some(outcome) = self.explorer_buf_key(&key) {
+            return outcome;
+        }
+
+        if let Some(outcome) = self.visual_colon_key(&key) {
+            return outcome;
+        }
+
+        if let Some(outcome) = self.pre_route_key(&key) {
+            return outcome;
+        }
+
+        if let Some(outcome) = self.route_tracked_chord(&key) {
+            return outcome;
+        }
+
+        if let Some(outcome) = self.insert_completion_key(&key) {
+            return outcome;
+        }
+
+        KeyOutcome::FallThrough
+    }
+
+    /// `<C-c>`: cancel a prompt, close the command-line window or quit.
+    fn ctrl_c_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
+        if key.key == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            if self.command_field.is_some() {
+                self.command_field = None;
+                self.command_prompt_origin = Origin::Typed;
+                self.completion = None;
+                self.command_completion_range = None;
+                self.restore_previewed_theme();
+                return Some(KeyOutcome::Continue);
+            }
+            if self.search_field.is_some() {
+                self.cancel_search_prompt();
+                return Some(KeyOutcome::Continue);
+            }
+            // <C-c> in the cmdline window closes it.
+            if self.is_cmdline_win_focused() {
+                self.close_cmdline_window();
+                return Some(KeyOutcome::Continue);
+            }
+            // Bare <C-c> exits like `:qa` — reuse its all-slots dirty check
+            // (skips explorer scratch buffers, same as `:qa`) instead of
+            // exiting unconditionally, so an accidental Ctrl-C never drops
+            // unsaved work.
+            // `quit_all(false)` shows the same E37 message `:qa` does and
+            // leaves `exit_requested` false when any buffer is dirty;
+            // `:qa!` / `:wqa` remain available to force the exit.
+            self.quit_all(false);
+            if self.exit_requested {
+                return Some(KeyOutcome::Break);
+            }
+            return Some(KeyOutcome::Continue);
+        }
+
+        None
+    }
+
+    fn hop_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
+        // ── Hop / easymotion overlay (#197) ──────────────────────
+        // Must run BEFORE all other overlay checks so hop owns every key
+        // while active. Any non-char key cancels (Esc explicitly, others
+        // via the None path in hop_handle_key).
+        if self.hop.is_some() {
+            match key.key {
+                KeyCode::Esc => self.hop_handle_key(None, true),
+                KeyCode::Char(c)
+                    if key.modifiers == KeyModifiers::NONE
+                        || key.modifiers == KeyModifiers::SHIFT =>
+                {
+                    self.hop_handle_key(Some(c), false)
+                }
+                _ => self.hop_handle_key(None, true),
+            }
+            return Some(KeyOutcome::Continue);
+        }
+
+        None
+    }
+
+    /// Any key drops the start screen and the which-key popup, and goes on; an
+    /// info popup takes the key that closes it.
+    fn dismiss_popups(&mut self) -> Option<KeyOutcome> {
+        // Dismiss the start screen on any non-Ctrl-C keypress and
+        // let the key fall through to normal handling so `:`,
+        // `/`, `i`, etc. take effect on the same press.
+        if self.start_screen.is_some() {
+            self.start_screen = None;
+        }
+
+        // Any keypress clears the which-key popup immediately. The
+        // prefix resolution branches later call note_prefix_set() again
+        // when chaining into a sub-prefix, which re-arms the timer.
+        self.which_key_active = false;
+
+        // ── Info popup dismissal ──────────────────────────────────
+        if self.info_popup.is_some() {
+            self.info_popup = None;
+            return Some(KeyOutcome::Continue);
+        }
+
+        None
+    }
+
+    /// The question a buffer is waiting on: crash recovery, a changed file or a
+    /// `:s///c` match.
+    fn buffer_question_key(&mut self, key: &KeyEvent, typed: bool) -> Option<KeyOutcome> {
         // ── Crash-recovery prompt (issue #185) ───────────────────
         // Intercept BEFORE normal engine routing so y/N/q reach the
         // recovery handler.
         if self.pending_recovery.is_some() {
-            self.handle_recovery_key(key);
-            return KeyOutcome::Continue;
+            self.handle_recovery_key(key.clone());
+            return Some(KeyOutcome::Continue);
         }
 
         // ── Dirty-buffer disk-change prompt (issue #241) ──────────
         // Intercept BEFORE engine routing so k/r/d reach the handler.
         if self.pending_disk_change.is_some() {
-            self.handle_disk_change_key(key);
-            return KeyOutcome::Continue;
+            self.handle_disk_change_key(key.clone());
+            return Some(KeyOutcome::Continue);
         }
 
         // ── Confirm-substitute prompt (:s/pat/rep/c) ──────────────
@@ -207,33 +288,42 @@ impl App {
             if typed {
                 self.record_prompt_key(key.clone());
             }
-            self.handle_confirm_substitute_key(key);
-            return KeyOutcome::Continue;
+            self.handle_confirm_substitute_key(key.clone());
+            return Some(KeyOutcome::Continue);
         }
 
-        if typed {
-            // ── Hover popup dismissal (Phase 5 mouse support) ─────────
-            if self.hover_popup.is_some() {
-                self.hover_popup = None;
-                self.hover_timer = None;
-                // fall through — key still takes effect
-            }
+        None
+    }
 
-            // ── Context menu keyboard navigation (Phase 2, Round A) ───
-            if self.context_menu.is_some() {
-                let consumed = self.handle_context_menu_key(key.clone());
-                if consumed {
-                    return KeyOutcome::Continue;
-                }
-                // Any non-nav key dismisses the menu and falls through.
-                self.context_menu = None;
-            }
+    /// Any key closes the hover popup, and goes on; the context menu takes its
+    /// navigation keys.
+    fn mouse_popup_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
+        // ── Hover popup dismissal (Phase 5 mouse support) ─────────
+        if self.hover_popup.is_some() {
+            self.hover_popup = None;
+            self.hover_timer = None;
+            // fall through — key still takes effect
         }
 
+        // ── Context menu keyboard navigation (Phase 2, Round A) ───
+        if self.context_menu.is_some() {
+            let consumed = self.handle_context_menu_key(key.clone());
+            if consumed {
+                return Some(KeyOutcome::Continue);
+            }
+            // Any non-nav key dismisses the menu and falls through.
+            self.context_menu = None;
+        }
+
+        None
+    }
+
+    /// The git-discard confirm, or an open `:` / `!` / `/` / `?` prompt.
+    fn prompt_key(&mut self, key: &KeyEvent, typed: bool) -> Option<KeyOutcome> {
         // ── Explorer git-discard confirm ──────────────────────────
         if self.explorer_git_discard_confirm.is_some() {
-            self.handle_explorer_git_discard_confirm_key(key);
-            return KeyOutcome::Continue;
+            self.handle_explorer_git_discard_confirm_key(key.clone());
+            return Some(KeyOutcome::Continue);
         }
 
         // ── `:` / `!` / `/` `?` prompts ──────────────────────────
@@ -243,50 +333,58 @@ impl App {
             if typed {
                 self.record_prompt_key(key.clone());
             }
-            self.feed_open_prompt(key);
+            self.feed_open_prompt(key.clone());
+            if self.exit_requested {
+                return Some(KeyOutcome::Break);
+            }
+            return Some(KeyOutcome::Continue);
+        }
+
+        None
+    }
+
+    /// The rest of the route for a mapping, macro or RPC key.
+    fn untyped_key(&mut self, key: KeyEvent, origin: Origin) -> KeyOutcome {
+        // Non-typed keys skipped the typed-only UI and overlay paths: they
+        // answer an open prompt above and then take the chord route. A
+        // visual-mode `:` still opens the command line with the range, as
+        // it does for a typed key.
+        if key.key == KeyCode::Char(':')
+            && key.modifiers == KeyModifiers::NONE
+            && matches!(
+                self.active_editor().vim_mode(),
+                VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
+            )
+        {
+            self.exit_visual_mode();
+            self.open_command_prompt_with("'<,'>");
+            return KeyOutcome::Continue;
+        }
+        if self.route_chord_key_from(key, origin) {
             if self.exit_requested {
                 return KeyOutcome::Break;
             }
             return KeyOutcome::Continue;
         }
+        KeyOutcome::FallThrough
+    }
 
-        if !typed {
-            // Non-typed keys skipped the typed-only UI and overlay paths: they
-            // answer an open prompt above and then take the chord route. A
-            // visual-mode `:` still opens the command line with the range, as
-            // it does for a typed key.
-            if key.key == KeyCode::Char(':')
-                && key.modifiers == KeyModifiers::NONE
-                && matches!(
-                    self.active_editor().vim_mode(),
-                    VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock
-                )
-            {
-                self.exit_visual_mode();
-                self.open_command_prompt_with("'<,'>");
-                return KeyOutcome::Continue;
-            }
-            if self.route_chord_key_from(key, origin) {
-                if self.exit_requested {
-                    return KeyOutcome::Break;
-                }
-                return KeyOutcome::Continue;
-            }
-            return KeyOutcome::FallThrough;
-        }
-
+    /// The picker takes every key while it is open.
+    fn picker_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
         // ── Picker overlay ────────────────────────────────────────
         if self.picker.is_some() {
-            self.handle_picker_key(key);
+            self.handle_picker_key(key.clone());
             if self.exit_requested {
-                return KeyOutcome::Break;
+                return Some(KeyOutcome::Break);
             }
-            return KeyOutcome::Continue;
+            return Some(KeyOutcome::Continue);
         }
 
-        // The two `<CR>` intercepts below come after every overlay and prompt
-        // that takes keys, which is where their `<CR>` belongs while open.
+        None
+    }
 
+    /// `<CR>` in the quickfix dock or the command-line window.
+    fn window_enter_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
         // ── Quickfix / location-list dock (#63 Phase B) ────────────
         // The dock is a real window/buffer now (replaces the old `:copen`/
         // `:lopen` Clear+List overlay that owned every key while up) — j/k,
@@ -303,7 +401,7 @@ impl App {
         {
             self.qf_dock_jump_at_cursor();
             self.sync_after_engine_mutation();
-            return KeyOutcome::Continue;
+            return Some(KeyOutcome::Continue);
         }
 
         // ── Cmdline window <CR> intercept (issue #37) ─────────────
@@ -316,15 +414,15 @@ impl App {
         {
             self.commit_cmdline_window();
             if self.exit_requested {
-                return KeyOutcome::Break;
+                return Some(KeyOutcome::Break);
             }
-            return KeyOutcome::Continue;
+            return Some(KeyOutcome::Continue);
         }
 
-        if let Some(outcome) = self.explorer_buf_key(&key) {
-            return outcome;
-        }
+        None
+    }
 
+    fn visual_colon_key(&mut self, key: &KeyEvent) -> Option<KeyOutcome> {
         // ── Visual-mode `:` → command prompt prefilled with '<,'> ─
         // Must run BEFORE route_chord_key so a pending_state from a
         // prior chord (e.g. first `g` in Visual mode) does not eat
@@ -340,21 +438,9 @@ impl App {
             // marks so :'<,'> resolves.
             self.exit_visual_mode();
             self.open_command_prompt_with("'<,'>");
-            return KeyOutcome::Continue;
+            return Some(KeyOutcome::Continue);
         }
 
-        if let Some(outcome) = self.pre_route_key(&key) {
-            return outcome;
-        }
-
-        if let Some(outcome) = self.route_tracked_chord(&key) {
-            return outcome;
-        }
-
-        if let Some(outcome) = self.insert_completion_key(&key) {
-            return outcome;
-        }
-
-        KeyOutcome::FallThrough
+        None
     }
 }

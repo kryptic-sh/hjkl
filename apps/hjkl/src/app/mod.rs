@@ -936,7 +936,7 @@ impl App {
     /// Drop the start screen once it has been up for [`START_SCREEN_TTL`].
     ///
     /// The event loop calls this before each draw. A keypress still dismisses
-    /// it immediately (`handle_keypress`); this is the path for someone who
+    /// it immediately (`dismiss_popups`); this is the path for someone who
     /// starts `hjkl` and just looks at it. The clock is the screen's own
     /// animation anchor, captured when it was built, so there is no second
     /// timestamp to keep in sync.

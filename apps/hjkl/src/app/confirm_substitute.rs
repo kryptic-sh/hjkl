@@ -39,8 +39,9 @@ pub struct ConfirmingSubstitute {
 impl App {
     /// Route a keypress to the confirm-substitute prompt.
     ///
-    /// Called from `handle_keypress` when `confirming_substitute.is_some()`.
-    /// Returns `true` when the key was consumed (always true for this handler).
+    /// Called from `buffer_question_key` when
+    /// `confirming_substitute.is_some()`. Returns `true` when the key was
+    /// consumed (always true for this handler).
     pub(crate) fn handle_confirm_substitute_key(&mut self, key: KeyEvent) -> bool {
         let action = match (key.key, key.modifiers) {
             (KeyCode::Char('y'), KeyModifiers::NONE) => ConfirmAction::Accept,
