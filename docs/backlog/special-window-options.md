@@ -2,7 +2,7 @@
 
 2026-12-27
 
-The explorer (`explorer.rs`) and the command-line window
+The explorer (`explorer/mod.rs`) and the command-line window
 (`prompt/cmdline_window.rs`) build their buffer from `Settings::default()`, not
 from the user's config. `:set` with one of them focused saves that window's
 value (`persist_set_options`), so `:set fo+=j` there replaces a custom

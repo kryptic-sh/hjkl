@@ -39,7 +39,7 @@ use super::explorer_fs::{
 };
 
 /// Unit-separator character used to delimit the name from the id in each
-/// non-root explorer buffer line.  Defined here and re-exported so `explorer.rs`
+/// non-root explorer buffer line.  Defined here and re-exported so `explorer/`
 /// can import it without duplication.
 pub const ID_SEP: char = '\u{1F}';
 
