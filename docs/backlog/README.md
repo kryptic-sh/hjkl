@@ -62,6 +62,7 @@ deletes its file and its line.
 - [The needs gate refuses some commands vim allows](needs-over-refusals.md)
 - [`:new` and `:vnew` ignore their file argument](new-window-ignores-arg.md)
 - [`-n` recovers a scratch buffer and deletes its only copy](orphan-recovery-without-swap.md)
+- [Overlays place columns without the scroll or cell widths](overlay-columns.md)
 - [`+/pat` initial search compiles the raw pattern](plus-search-pattern.md)
 - [A few keys still break a prompt's line and lose the rest](prompt-line-breaks.md)
 - [`:grep` and `:make` ignore the exit status](quickfix-command-exit-status.md)
