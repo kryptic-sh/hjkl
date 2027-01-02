@@ -1,5 +1,6 @@
 //! Shared helpers and submodules for the Neovim msgpack-RPC API tests.
 
+use super::server::build_app;
 use super::wire::BUFFER_EXT;
 use super::*;
 use rmpv::Value;

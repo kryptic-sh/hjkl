@@ -1,7 +1,9 @@
 //! Untrusted RPC input hardening, strict indexing, and reader budget tests.
 
+use super::super::server::LimitedReader;
 use super::*;
 use rmpv::Value;
+use std::io::Read;
 
 #[test]
 fn limited_reader_never_requests_more_than_remaining_budget() {

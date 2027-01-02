@@ -1,5 +1,6 @@
 //! Run-loop teardown and non-interactive swap recovery tests.
 
+use super::super::server::run_with_io;
 use super::*;
 use rmpv::Value;
 
