@@ -99,6 +99,7 @@ use hjkl_info_popup::InfoPopup;
 pub use confirm_substitute::ConfirmingSubstitute;
 use diff_mode::DiffCacheEntry;
 pub use disk_change::PendingDiskChange;
+pub use lsp_glue::HoverTimer;
 pub use origin::Origin;
 pub use outcome::{
     BusMark,
@@ -802,17 +803,6 @@ pub struct App {
     /// per buffer and clones a String per unique word. `None` until the
     /// first harvest runs.
     buffer_words_cache: Option<lsp_glue::BufferWordsCache>,
-}
-
-/// Tracks how long the mouse has been stationary at a given terminal cell.
-/// Used to fire the LSP `textDocument/hover` request after [`HOVER_DELAY`].
-pub struct HoverTimer {
-    /// Terminal cell (col, row) the mouse is resting on.
-    pub cell: (u16, u16),
-    /// When the mouse first arrived at this cell.
-    pub started_at: Instant,
-    /// `true` once we've fired the LSP hover RPC — prevents re-sending.
-    pub request_sent: bool,
 }
 
 /// Auto-indent flash duration — single brief on-pulse, no fade, no

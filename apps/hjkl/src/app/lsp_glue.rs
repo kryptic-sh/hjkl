@@ -1,6 +1,7 @@
 //! LSP glue — bridges `App` state with `hjkl_lsp::LspManager`.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use hjkl_buffer::floor_char_boundary;
 use hjkl_buffer_tui::Sign;
@@ -341,6 +342,17 @@ fn severity_priority(sev: DiagSeverity) -> u8 {
         DiagSeverity::Info => 60,
         DiagSeverity::Hint => 40,
     }
+}
+
+/// Tracks how long the mouse has been stationary at a given terminal cell.
+/// Used to fire the LSP `textDocument/hover` request after [`HOVER_DELAY`].
+pub struct HoverTimer {
+    /// Terminal cell (col, row) the mouse is resting on.
+    pub cell: (u16, u16),
+    /// When the mouse first arrived at this cell.
+    pub started_at: Instant,
+    /// `true` once we've fired the LSP hover RPC — prevents re-sending.
+    pub request_sent: bool,
 }
 
 /// Cached buffer-word harvest, keyed by a fingerprint of every open
