@@ -99,6 +99,7 @@ mod syntax_glue;
 #[cfg(test)]
 mod tests;
 mod viewport_sync;
+mod visual_actions;
 pub mod window;
 mod window_editors;
 

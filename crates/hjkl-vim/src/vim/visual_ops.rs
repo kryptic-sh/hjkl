@@ -223,7 +223,7 @@ fn visual_line_operator<H: hjkl_engine::types::Host>(
         Operator::AutoIndent => visual_line_auto_indent(ed, top, bot),
         // Filter is dispatched through Editor::filter_range, not here.
         Operator::Filter => {}
-        // Comment is dispatched through the app layer (engine_actions.rs), not here.
+        // Comment is dispatched through the app layer (visual_actions.rs), not here.
         Operator::Comment => {}
         // Visual `zf` is handled inline in `handle_after_z`,
         // never routed through this dispatcher.
@@ -368,7 +368,7 @@ fn visual_char_operator<H: hjkl_engine::types::Host>(
         Operator::AutoIndent => visual_char_auto_indent(ed),
         // Filter is dispatched through Editor::filter_range, not here.
         Operator::Filter => {}
-        // Comment is dispatched through the app layer (engine_actions.rs), not here.
+        // Comment is dispatched through the app layer (visual_actions.rs), not here.
         Operator::Comment => {}
         Operator::Fold => unreachable!("Visual zf takes its own path"),
     }

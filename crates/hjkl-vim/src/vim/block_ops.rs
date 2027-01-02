@@ -288,7 +288,7 @@ pub fn apply_block_operator<H: hjkl_engine::types::Host>(
         }
         // Filter is dispatched through Editor::filter_range, not here.
         Operator::Filter => {}
-        // Comment is dispatched through the app layer (engine_actions.rs), not here.
+        // Comment is dispatched through the app layer (visual_actions.rs), not here.
         Operator::Comment => {}
     }
 }

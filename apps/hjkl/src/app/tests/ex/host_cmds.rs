@@ -693,7 +693,7 @@ fn visual_uppercase_operators_act_linewise() {
 
 #[test]
 fn visual_delete_through_the_keymap_takes_a_trailing_line_break() {
-    // The App keymap runs Visual `d` itself (`engine_actions`), not through
+    // The App keymap runs Visual `d` itself (`visual_actions`), not through
     // the FSM: `vi{d` there must still take the inner line's break, as nvim
     // does, collapsing the block to `{\n}`.
     let keys = [ck('j'), ck('w'), ck('v'), ck('i'), ck('{'), ck('d')];
