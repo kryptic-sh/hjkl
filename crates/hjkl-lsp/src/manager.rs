@@ -97,10 +97,9 @@ impl LspManager {
 
     /// Attach a buffer to the appropriate language server.
     ///
-    /// `text` is the shared full-document `Arc<String>` (the app's
-    /// `content_joined()` cache); the command carries the `Arc` and the runtime
-    /// serializes `didOpen` straight from the borrow — no `to_string()` at the
-    /// boundary.
+    /// `text` is the full document as a shared `Arc<String>`; the command
+    /// carries the `Arc` and the runtime serializes `didOpen` straight from the
+    /// borrow — no `to_string()` at the boundary.
     pub fn attach_buffer(&self, id: BufferId, path: &Path, language_id: &str, text: Arc<String>) {
         self.send_cmd(
             "AttachBuffer",
@@ -120,10 +119,10 @@ impl LspManager {
 
     /// Notify the server that a buffer's full text changed.
     ///
-    /// Takes an `Arc<String>` so the caller can hand off the shared
-    /// `View::content_joined()` cache without a `to_string()` clone of the
-    /// entire buffer per keystroke (on a 1.86 M-line file the clone was
-    /// ~22 % of per-keystroke CPU in profiling).
+    /// Takes an `Arc<String>` so the caller can hand off a shared text, such as
+    /// the `View::content_joined()` cache, without a `to_string()` clone of the
+    /// entire buffer per keystroke (on a 1.86 M-line file the clone was ~22 %
+    /// of per-keystroke CPU in profiling).
     pub fn notify_change(&self, id: BufferId, full_text: Arc<String>) {
         self.send_cmd("NotifyChange", LspCommand::NotifyChange { id, full_text });
     }

@@ -1,6 +1,7 @@
 //! LSP glue — bridges `App` state with `hjkl_lsp::LspManager`.
 
 mod completion;
+mod document;
 mod edits;
 mod events;
 mod goto;
@@ -20,6 +21,7 @@ use super::{
 };
 
 pub use completion::BufferWordsCache;
+pub use document::ServerTextEnd;
 pub use hover::HoverTimer;
 pub(super) use language::language_id_for_ext;
 use position::row_col_to_wire;

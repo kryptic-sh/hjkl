@@ -14,34 +14,38 @@ use super::position::{
     wire_position_to_pos,
 };
 
-/// Apply one document's text edits, whose ranges all refer to the text `view`
-/// holds now, in `encoding`'s units.
+/// Apply one document's text edits, whose ranges all refer to the text the
+/// server holds: the text `view` holds, followed by a newline when
+/// `final_newline` is set. `encoding` gives the ranges' units. The buffer is
+/// left holding what loading the resulting file would.
 fn apply_text_edits(
     view: &mut hjkl_buffer::View,
     edits: Vec<lsp_types::TextEdit>,
     encoding: hjkl_lsp::PositionEncoding,
+    final_newline: bool,
 ) {
     use hjkl_engine::{
         BufferEdit,
         Pos,
     };
 
-    // The buffer does not hold the file's final newline. A position on the row
-    // after the text's last line counts it, so the buffer gets it while the
-    // edits apply and gives up one `\n` afterwards. In text ending with a `\r`
-    // (CRLF endings), the empty row after that `\r` is such a row.
     let rope = view.rope();
     let last_row = rope.len_lines().saturating_sub(1);
+    let ended_in_lf = rope.len_chars() > 0 && rope.char(rope.len_chars() - 1) == '\n';
+    // A position on the row after the final newline needs that newline in the
+    // buffer while the edits apply. A `\r` before it makes the two one break,
+    // so the empty row the buffer has after the `\r` is that row.
     let ends_in_cr = rope.len_chars() > 0 && rope.char(rope.len_chars() - 1) == '\r';
     let text_rows = if ends_in_cr {
         last_row
     } else {
         rope.len_lines()
     };
-    let counts_final_newline = edits
-        .iter()
-        .any(|te| te.range.start.line.max(te.range.end.line) as usize >= text_rows);
-    if counts_final_newline {
+    let added_newline = final_newline
+        && edits
+            .iter()
+            .any(|te| te.range.start.line.max(te.range.end.line) as usize >= text_rows);
+    if added_newline {
         let col = hjkl_buffer::rope_line_str(&rope, last_row).chars().count();
         BufferEdit::insert_at(view, Pos::new(last_row as u32, col as u32), "\n");
     }
@@ -72,7 +76,10 @@ fn apply_text_edits(
         BufferEdit::replace_range(view, range, &new_text);
     }
 
-    if counts_final_newline {
+    // Loading a file drops its final newline. Drop the one added above, or,
+    // where the server's text had none, one the edits have left at its end. A
+    // newline that was never added is still outside the buffer.
+    if added_newline || (!final_newline && !ended_in_lf) {
         let rope = view.rope();
         if rope.len_chars() > 0 && rope.char(rope.len_chars() - 1) == '\n' {
             let rows = rope.len_lines();
@@ -118,14 +125,9 @@ impl App {
         let row = cursor.row as u32;
         let buffer_id = slot.buffer_id as hjkl_lsp::BufferId;
 
-        // Collect diagnostics that overlap the cursor position. `d.start_col`
-        // / `d.end_col` are hjkl's internal char-index columns (converted
-        // from wire units when the diagnostic was received); convert them
-        // back to this server's wire units for the outgoing `context`
-        // (audit R2, UTF-16 fix) — sending the char index straight through
-        // would round-trip wrong for a multibyte line even though the value
-        // originated from this same server, since char index is neither of
-        // the two wire encodings.
+        // Collect diagnostics that overlap the cursor position. The outgoing
+        // `context` carries each range as the server sent it, so that the
+        // server can match it with its own.
         let overlapping_diags: Vec<lsp_types::Diagnostic> = slot
             .lsp_diags
             .iter()
@@ -151,16 +153,7 @@ impl App {
                     }
                 });
                 lsp_types::Diagnostic {
-                    range: lsp_types::Range {
-                        start: lsp_types::Position {
-                            line: d.start_row as u32,
-                            character: row_col_to_wire(&rope, d.start_row, d.start_col, encoding),
-                        },
-                        end: lsp_types::Position {
-                            line: d.end_row as u32,
-                            character: row_col_to_wire(&rope, d.end_row, d.end_col, encoding),
-                        },
-                    },
+                    range: d.range,
                     severity,
                     code,
                     source: d.source.clone(),
@@ -475,6 +468,7 @@ impl App {
                 }
             }
             // Find or open the slot for this URI.
+            let mut opened = false;
             let slot_idx = if let Some(ref tp) = target_path {
                 // Try to find an existing slot.
                 let existing = self.slots.iter().position(|s| {
@@ -492,6 +486,7 @@ impl App {
                     None => {
                         let idx = self.open_new_slot(tp.clone())?;
                         self.check_and_arm_opened_slot(idx);
+                        opened = true;
                         idx
                     }
                 }
@@ -507,13 +502,25 @@ impl App {
             if let Some(reason) = self.slot_unmodifiable_reason(slot_idx) {
                 return Err(reason.to_string());
             }
+            // A file opened just now was read from the disk by the server,
+            // before its `didOpen` reached it.
+            let final_newline = if opened {
+                self.slots[slot_idx].eol.newline_on_disk
+            } else {
+                self.lsp_server_has_final_newline(slot_idx)
+            };
             // One undo step per touched slot for the whole batch.
             self.push_undo_for_slot(slot_idx);
 
             // This runs ONCE over every edit aimed at this file (merged
             // above), which is what makes the ordering hold across entry
             // boundaries too.
-            apply_text_edits(self.slots[slot_idx].buffer_mut(), edits, encoding);
+            apply_text_edits(
+                self.slots[slot_idx].buffer_mut(),
+                edits,
+                encoding,
+                final_newline,
+            );
             // The edits bump `dirty_gen` only. Record them as a
             // content reset + dirty so settle resets the syntax tree, tells
             // the LSP (full sync) and clears `[New File]` for every touched
@@ -737,10 +744,16 @@ impl App {
             self.bus.error(reason);
             return;
         }
+        let final_newline = self.lsp_server_has_final_newline(slot_idx);
         // One undo step for the whole format.
         self.push_undo_for_slot(slot_idx);
 
-        apply_text_edits(self.slots[slot_idx].buffer_mut(), edits, encoding);
+        apply_text_edits(
+            self.slots[slot_idx].buffer_mut(),
+            edits,
+            encoding,
+            final_newline,
+        );
         // The edits bump `dirty_gen` only; record the format as a
         // content reset + dirty so settle resets the syntax tree, tells the
         // LSP and clears `[New File]`.

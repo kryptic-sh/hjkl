@@ -1,7 +1,7 @@
 //! LSP requests built from rows the buffer does not have.
 //!
-//! A kept row, a diagnostic's or a window's cursor, can lie past the last line.
-//! Such a row is sent as kept.
+//! A diagnostic or a window's cursor can be left past the last line. Such a
+//! row is sent as kept.
 
 use super::lsp::server_with_caps;
 use super::*;
@@ -178,4 +178,30 @@ fn a_locations_picker_takes_the_largest_line_number() {
     app.handle_lsp_response(pending, Ok(serde_json::to_value(&locations).unwrap()));
 
     assert!(app.picker.is_some());
+}
+
+#[test]
+fn a_diagnostic_on_the_row_after_the_final_newline_shows_on_the_last_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("eof.rs");
+    std::fs::write(&path, "a\nbc\n").unwrap();
+    let mut app = App::new(Some(path.clone()), false, None, None).unwrap();
+    let params = pub_diags_params(
+        &file_url(&path),
+        serde_json::json!([{
+            "range": {
+                "start": { "line": 2, "character": 0 },
+                "end":   { "line": 2, "character": 0 }
+            },
+            "severity": 1,
+            "message": "at the end of the file"
+        }]),
+    );
+
+    app.handle_publish_diagnostics(params, hjkl_lsp::PositionEncoding::Utf8);
+
+    let diag = &app.active().lsp_diags[0];
+    assert_eq!((diag.start_row, diag.start_col), (1, 2));
+    assert_eq!((diag.end_row, diag.end_col), (1, 2));
+    assert_eq!(app.active().diag_signs_lsp[0].row, 1);
 }

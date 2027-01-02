@@ -518,6 +518,7 @@ fn build_diag_overlays_clips_to_viewport() {
         message: msg.to_string(),
         source: None,
         code: None,
+        range: lsp_types::Range::default(),
     };
     app.slots_mut()[0].lsp_diags = vec![
         mk(0, "top edge, in range"),
@@ -587,6 +588,7 @@ fn visible_diagnostic_eol_hint_still_renders() {
             message: "visible unused variable".to_string(),
             source: None,
             code: None,
+            range: lsp_types::Range::default(),
         },
         LspDiag {
             start_row: 450,
@@ -597,6 +599,7 @@ fn visible_diagnostic_eol_hint_still_renders() {
             message: "offscreen diagnostic".to_string(),
             source: None,
             code: None,
+            range: lsp_types::Range::default(),
         },
     ];
 
@@ -657,6 +660,7 @@ fn diag_overlay_underline_lands_on_the_diag_span_after_precompute() {
         message: "overlay anchor".to_string(),
         source: None,
         code: None,
+        range: lsp_types::Range::default(),
     }];
 
     let backend = TestBackend::new(80, 10);

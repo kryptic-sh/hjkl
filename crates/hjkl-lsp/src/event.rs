@@ -31,10 +31,9 @@ pub struct ServerKey {
 /// Commands sent from the app (sync) side to the async LSP runtime.
 #[derive(Debug)]
 pub enum LspCommand {
-    /// Open a buffer in the LSP server for `language_id`. `text` is the shared
-    /// full-document `Arc<String>` (the app's `content_joined()` cache) — the
-    /// runtime serializes `didOpen` straight from the borrow, so the boundary
-    /// never copies the document.
+    /// Open a buffer in the LSP server for `language_id`. `text` is the full
+    /// document as a shared `Arc<String>` — the runtime serializes `didOpen`
+    /// straight from the borrow, so the boundary never copies the document.
     AttachBuffer {
         id: BufferId,
         path: PathBuf,

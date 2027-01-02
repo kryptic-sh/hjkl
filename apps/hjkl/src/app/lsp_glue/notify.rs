@@ -5,6 +5,7 @@ use hjkl_buffer::floor_char_boundary;
 use crate::app::App;
 
 use super::absolutize;
+use super::document::ServerTextEnd;
 
 /// True when `edits`, applied in the given array order, are ascending and
 /// non-overlapping in byte space: each edit's `start_byte` is at or past
@@ -26,6 +27,33 @@ fn edits_ascending_disjoint(edits: &[hjkl_engine::ContentEdit]) -> bool {
     edits
         .windows(2)
         .all(|w| w[0].new_end_byte <= w[1].start_byte)
+}
+
+/// True when `edits`, sent as changes to a server holding the text ending as
+/// `sent`, leave it with what a full sync ending as `now` would send. `edits`
+/// are [`edits_ascending_disjoint`], and `len_bytes` is the text's length
+/// after them.
+fn edits_keep_final_newline(
+    sent: ServerTextEnd,
+    now: ServerTextEnd,
+    edits: &[hjkl_engine::ContentEdit],
+    len_bytes: usize,
+) -> bool {
+    if sent.newline != now.newline {
+        return false;
+    }
+    // Without the newline the server holds exactly the buffer's text.
+    if !now.newline {
+        return true;
+    }
+    // A batch stopping short of the end leaves the last bytes as they were.
+    if edits.last().is_some_and(|e| e.new_end_byte < len_bytes) {
+        return true;
+    }
+    // At the end of the text, a `\r` and the newline are one break to the
+    // server, while the buffer's positions count a row after the `\r`. In a
+    // batch, the text between two edits can end in one unseen.
+    edits.len() == 1 && !sent.cr && !now.cr
 }
 
 /// Build the `TextChange[]` array for `textDocument/didChange` incremental
@@ -101,28 +129,40 @@ impl App {
         if self.lsp.as_ref().is_none() {
             return;
         }
-        // Compute sync-mode decision before taking the mutable slot
-        // borrow — `lsp_supports_incremental_utf8_for_slot` walks
-        // `self.lsp_state`. `edits_ascending_disjoint` also gates
-        // incremental sync: a batch recorded in end-descending order (e.g.
-        // `apply_workspace_edit`) can't be safely sliced from the final
-        // rope — see `build_text_changes`'s doc comment (audit R2, fix 2).
-        let use_incremental = !edits.is_empty()
-            && self.lsp_supports_incremental_utf8_for_slot(slot_idx)
-            && edits_ascending_disjoint(edits);
-
-        let mgr = self.lsp.as_ref().unwrap();
-        let Some(slot) = self.slots.get_mut(slot_idx) else {
+        let Some(slot) = self.slots.get(slot_idx) else {
             return;
         };
         let dg = slot.buffer().dirty_gen();
+        let sent = slot.lsp_sent_end;
+        let len_bytes = slot.buffer().rope().len_bytes();
+        let now = self.lsp_text_end(slot_idx);
 
-        // Skip if dirty_gen unchanged since last send.
-        if slot.last_lsp_dirty_gen == Some(dg) {
+        // Skip if nothing the server holds has changed since the last send.
+        if slot.last_lsp_dirty_gen == Some(dg)
+            && sent.is_none_or(|sent| sent.newline == now.newline)
+        {
             return;
         }
-        slot.last_lsp_dirty_gen = Some(dg);
 
+        // `edits_ascending_disjoint` also gates incremental sync: a batch
+        // recorded in end-descending order (e.g. `apply_workspace_edit`) can't
+        // be safely sliced from the final rope — see `build_text_changes`'s
+        // doc comment (audit R2, fix 2).
+        let use_incremental = !edits.is_empty()
+            && self.lsp_supports_incremental_utf8_for_slot(slot_idx)
+            && edits_ascending_disjoint(edits)
+            && sent.is_none_or(|sent| edits_keep_final_newline(sent, now, edits, len_bytes));
+
+        let slot = &mut self.slots[slot_idx];
+        slot.last_lsp_dirty_gen = Some(dg);
+        if let Some(sent) = slot.lsp_sent_end.as_mut() {
+            *sent = now;
+        }
+
+        let Some(mgr) = self.lsp.as_ref() else {
+            return;
+        };
+        let slot = &self.slots[slot_idx];
         let buffer_id = slot.buffer_id as hjkl_lsp::BufferId;
 
         if use_incremental {
@@ -144,8 +184,8 @@ impl App {
         } else {
             // Full-sync fallback (server doesn't support incremental,
             // or `:e!` / formatter wiped the edit log): we still need
-            // the whole document, so pay for `content_joined` here.
-            let text = slot.buffer().content_joined();
+            // the whole document, so pay for a copy of it here.
+            let text = self.lsp_document_text(slot_idx, now);
             tracing::debug!(
                 buffer_id,
                 dg,
@@ -170,15 +210,20 @@ impl App {
             return;
         };
         let buffer_id = slot.buffer_id as hjkl_lsp::BufferId;
-        let text = slot.buffer().content_joined();
         let dg = slot.buffer().dirty_gen();
+        let end = self.lsp_text_end(slot_idx);
+        let text = self.lsp_document_text(slot_idx, end);
         if let Some(mgr) = self.lsp.as_ref() {
             mgr.notify_change(buffer_id, text);
             mgr.notify_save(buffer_id);
         }
         // Record the synced gen so the next edit's incremental didChange isn't
         // a redundant resend of the same state.
-        self.slots[slot_idx].last_lsp_dirty_gen = Some(dg);
+        let slot = &mut self.slots[slot_idx];
+        slot.last_lsp_dirty_gen = Some(dg);
+        if let Some(sent) = slot.lsp_sent_end.as_mut() {
+            *sent = end;
+        }
     }
 
     /// True when the LSP server attached to `slot_idx`'s language announced
@@ -235,15 +280,16 @@ impl App {
             return;
         }
 
-        // `content_joined()` returns a `dirty_gen`-cached `Arc<String>`,
-        // shared with any other per-tick consumer. Beats `lines().join`,
-        // which clones every row out of the rope. The `Arc` is handed across
-        // the LSP boundary as-is — no `to_string()` copy — and the runtime
+        // The `Arc` is handed across the LSP boundary as-is, and the runtime
         // serializes `didOpen` straight from the borrow.
-        let text = self.slots[slot_idx].buffer().content_joined();
+        let end = self.lsp_text_end(slot_idx);
+        let text = self.lsp_document_text(slot_idx, end);
 
         let buffer_id = self.slots[slot_idx].buffer_id as hjkl_lsp::BufferId;
         mgr.attach_buffer(buffer_id, &path, &language_id, text);
+        // The runtime ignores a second attach, so what the server holds then
+        // stays as recorded.
+        self.slots[slot_idx].lsp_sent_end.get_or_insert(end);
     }
 
     /// Close the LSP document for `slot_idx`.
@@ -251,6 +297,7 @@ impl App {
         let Some(mgr) = self.lsp.as_ref() else { return };
         let buffer_id = self.slots[slot_idx].buffer_id as hjkl_lsp::BufferId;
         mgr.detach_buffer(buffer_id);
+        self.slots[slot_idx].lsp_sent_end = None;
     }
 }
 

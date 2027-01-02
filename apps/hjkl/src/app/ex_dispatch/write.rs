@@ -273,6 +273,7 @@ impl App {
                             .unwrap()
                             .set_filename(Some(p.to_string_lossy().into_owned()));
                         self.slots[idx].is_new_file = false;
+                        self.slots[idx].eol.newline_on_disk = needs_trailing_nl;
                         self.slots[idx].snapshot_saved();
                         // Persist the last-moved cursor for cross-session
                         // restore. Best-effort, keyed on the path

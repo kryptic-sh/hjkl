@@ -13,6 +13,7 @@ fn diag(row: usize, col: usize, message: &str) -> LspDiag {
         message: message.to_string(),
         source: None,
         code: None,
+        range: lsp_types::Range::default(),
     }
 }
 

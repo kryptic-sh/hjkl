@@ -862,6 +862,7 @@ fn make_lsp_diag(
         message: message.to_string(),
         source: None,
         code: None,
+        range: lsp_types::Range::default(),
     }
 }
 

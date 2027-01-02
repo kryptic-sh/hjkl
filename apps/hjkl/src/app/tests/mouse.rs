@@ -1568,6 +1568,7 @@ mod border_drag_tests {
             message: "boom".into(),
             source: None,
             code: None,
+            range: lsp_types::Range::default(),
         });
 
         // Right-click the gutter (col 0) on screen row 1 (= doc row 1).

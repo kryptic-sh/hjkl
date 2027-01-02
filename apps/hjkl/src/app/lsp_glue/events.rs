@@ -232,33 +232,39 @@ impl App {
         let mut sign_map: std::collections::HashMap<usize, (DiagSeverity, char, Style, u8)> =
             std::collections::HashMap::new();
         let rope = self.slots[slot_idx].buffer().rope();
+        // The server's text can have one row more than the buffer, the empty
+        // one after the final newline. Show its start at the end of the last
+        // row, where the reader can see it.
+        let extra_row = self
+            .lsp_server_has_final_newline(slot_idx)
+            .then(|| rope.len_lines());
+        let in_buffer = |position: lsp_types::Position| -> (usize, usize) {
+            let row = position.line as usize;
+            if Some(row) == extra_row {
+                let last = rope.len_lines().saturating_sub(1);
+                let col = hjkl_buffer::rope_line_str(&rope, last).chars().count();
+                return (last, col);
+            }
+            // Convert wire units -> char index using this line's CURRENT text.
+            // Falls back to the raw wire value when the row is out of range (a
+            // server reporting a diagnostic past EOF, or racing a concurrent
+            // truncation): reading a nonexistent line would panic, and a
+            // column on an already-nonsensical row is moot either way.
+            let col = if row < rope.len_lines() {
+                wire_to_col(
+                    &hjkl_buffer::rope_line_str(&rope, row),
+                    position.character,
+                    encoding,
+                )
+            } else {
+                position.character as usize
+            };
+            (row, col)
+        };
 
         for d in &parsed.diagnostics {
-            let start_row = d.range.start.line as usize;
-            let end_row = d.range.end.line as usize;
-            // Convert wire units -> char index using this line's CURRENT
-            // text. Falls back to the raw wire value when the row is out of
-            // range (a server reporting a diagnostic past EOF, or racing a
-            // concurrent truncation): reading a nonexistent line would panic,
-            // and a column on an already-nonsensical row is moot either way.
-            let start_col = if start_row < rope.len_lines() {
-                wire_to_col(
-                    &hjkl_buffer::rope_line_str(&rope, start_row),
-                    d.range.start.character,
-                    encoding,
-                )
-            } else {
-                d.range.start.character as usize
-            };
-            let end_col = if end_row < rope.len_lines() {
-                wire_to_col(
-                    &hjkl_buffer::rope_line_str(&rope, end_row),
-                    d.range.end.character,
-                    encoding,
-                )
-            } else {
-                d.range.end.character as usize
-            };
+            let (start_row, start_col) = in_buffer(d.range.start);
+            let (end_row, end_col) = in_buffer(d.range.end);
             let severity = convert_severity(d.severity);
             let code = d.code.as_ref().map(|c| match c {
                 lsp_types::NumberOrString::Number(n) => n.to_string(),
@@ -275,6 +281,7 @@ impl App {
                 message: d.message.clone(),
                 source,
                 code,
+                range: d.range,
             });
 
             // For the gutter sign: highest-priority severity per row wins.

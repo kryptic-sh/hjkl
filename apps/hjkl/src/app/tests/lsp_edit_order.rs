@@ -233,3 +233,37 @@ fn a_replacement_of_an_empty_crlf_file_adds_no_row() {
     let text = text_after_format("\r\n", &[((0, 0), (1, 0), "A\r\n")]);
     assert_eq!(text, "A\r");
 }
+
+#[test]
+fn a_newline_added_to_a_file_ending_without_one_adds_no_row() {
+    assert_eq!(
+        rows_after_format("a\nb", &[((1, 1), (1, 1), "\n")]),
+        ["a", "b"]
+    );
+}
+
+#[test]
+fn a_saved_file_counts_the_newline_its_save_added() {
+    let (_dir, path, mut app) = file_app("a");
+    app.dispatch_ex("w");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n");
+    let edits = vec![lsp_types::TextEdit {
+        range: lsp_types::Range::new(
+            lsp_types::Position::new(1, 0),
+            lsp_types::Position::new(1, 0),
+        ),
+        new_text: "b\n".to_string(),
+    }];
+    let pending = LspPendingRequest::Format {
+        buffer_id: app.active().buffer_id as hjkl_lsp::BufferId,
+        range: None,
+        encoding: hjkl_lsp::PositionEncoding::Utf8,
+    };
+
+    app.handle_lsp_response(pending, Ok(serde_json::to_value(&edits).unwrap()));
+
+    assert_eq!(
+        rope_to_lines_vec(&app.active_editor().buffer().rope()),
+        ["a", "b"]
+    );
+}

@@ -43,9 +43,9 @@ pub(super) fn col_to_wire(
         .sum::<usize>() as u32
 }
 
-/// [`col_to_wire`] for row `row` of `rope`. A row past the last line has no
-/// text to measure, so its column is sent as it is: a diagnostic on such a row
-/// holds the server's own column (see `handle_publish_diagnostics`).
+/// [`col_to_wire`] for row `row` of `rope`. A row past the last line, where a
+/// window's cursor can be left, has no text to measure, so its column is sent
+/// as it is.
 pub(super) fn row_col_to_wire(
     rope: &ropey::Rope,
     row: usize,

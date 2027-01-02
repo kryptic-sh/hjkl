@@ -51,7 +51,6 @@ deletes its file and its line.
 - [Auto-wrap and comment continuation are partial](insert-wrap-formatoptions.md)
 - [The line model cannot hold some of vim's lines](line-model.md)
 - [`lopen` on an empty location list prints an info, not E776](lopen-empty-message.md)
-- [Language servers get the text without its final newline](lsp-text-lacks-final-newline.md)
 - [Counts in macros and mapping rhs are dropped or misapplied](macro-count-prefixes.md)
 - [A recording keeps only `@` from `@a`](macro-recording-drops-register.md)
 - [The bar rule for `:make`/`:lmake` against the pinned neovim](make-bar-rule-0125.md)

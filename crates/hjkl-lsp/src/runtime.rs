@@ -242,8 +242,8 @@ fn handle_request(
 /// Full-document sync. The text `Arc` is borrowed for serialization only: the
 /// params struct holds `&str`s into it and [`Server::send_notification_borrowed`]
 /// escapes them straight into the output writer — no full-document `String` is
-/// ever materialized, even though the app's `content_joined()` cache still
-/// shares the `Arc` (the case `Arc::unwrap_or_clone` used to pay a copy for).
+/// ever materialized, even though the caller's cache may still share the `Arc`
+/// (the case `Arc::unwrap_or_clone` used to pay a copy for).
 fn handle_notify_change(
     id: BufferId,
     full_text: Arc<String>,

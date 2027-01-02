@@ -79,6 +79,11 @@ impl App {
         let mut any_had_fold_ops = false;
 
         for idx in 0..self.slots.len() {
+            // A `:set` of `'endofline'` or `'fixendofline'` changes the text
+            // the language server should hold without editing the buffer.
+            if self.lsp_final_newline_is_stale(idx) {
+                self.lsp_notify_change_for_slot(idx, &[]);
+            }
             let dg = self.slots[idx].buffer().dirty_gen();
             if dg == self.slots[idx].settled_gen {
                 continue;

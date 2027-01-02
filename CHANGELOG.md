@@ -10,6 +10,8 @@ patch bumps.
 
 ### Fixed
 
+- Language servers are sent the final newline that saving adds, so formatting no
+  longer leaves a blank line at the end of the file.
 - The editor no longer crashes on a cursor or selection left outside its buffer.
 - LSP requests and location lists no longer crash the editor on an outdated
   diagnostic or position.

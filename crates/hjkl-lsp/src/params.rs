@@ -9,10 +9,10 @@
 //!
 //! The full-document `didOpen` / full `didChange` paths go further: the
 //! `*_borrowed` variants below serialize the text straight from a shared
-//! `Arc<String>` (the app's `content_joined()` cache) with no owned
-//! full-document `String` at all — the frame is serialized directly from the
-//! struct via `Server::send_notification_borrowed`, whose counterpart on the
-//! Value side is `server::rpc_envelope`.
+//! `Arc<String>` with no owned full-document `String` at all — the frame is
+//! serialized directly from the struct via
+//! `Server::send_notification_borrowed`, whose counterpart on the Value side
+//! is `server::rpc_envelope`.
 //!
 //! Key insertion order matches the `json!` literals these replaced, and the
 //! borrowed structs' field order mirrors the sorted `BTreeMap` backend, so
@@ -108,10 +108,10 @@ pub fn did_change_incremental(uri: &str, version: i32, changes: Vec<TextChange>)
 // ── Borrowed variants (full-document sync) ────────────────────────────────────
 
 // The full-document `didOpen` / full `didChange` path serializes the buffer
-// text straight from a shared `Arc<String>` (the app's `content_joined()`
-// cache) instead of materializing an owned `serde_json::Value`: serde_json
-// escapes a `&str` directly into the output writer with no intermediate
-// full-document `String`. These structs are that borrowed path.
+// text straight from a shared `Arc<String>` instead of materializing an owned
+// `serde_json::Value`: serde_json escapes a `&str` directly into the output
+// writer with no intermediate full-document `String`. These structs are that
+// borrowed path.
 //
 // Field declaration order mirrors the sorted-key serialization of
 // `serde_json::Map` (the default `BTreeMap` backend — this workspace enables

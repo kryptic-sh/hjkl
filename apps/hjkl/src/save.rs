@@ -27,6 +27,9 @@ pub struct EolState {
     /// 0-byte-loaded buffer needs no explicit invalidation — see
     /// [`EolState::trailing_newline`].
     pub loaded_empty: bool,
+    /// The file ends with a newline, as last loaded or saved. `:set` does not
+    /// touch it. It is what a language server reads from the disk.
+    pub newline_on_disk: bool,
 }
 
 impl Default for EolState {
@@ -39,6 +42,7 @@ impl Default for EolState {
         Self {
             endofline: true,
             loaded_empty: true,
+            newline_on_disk: false,
         }
     }
 }
@@ -51,6 +55,7 @@ impl EolState {
             // because it has no last line to be unterminated.
             endofline: content.is_empty() || content.ends_with('\n'),
             loaded_empty: content.is_empty(),
+            newline_on_disk: content.ends_with('\n'),
         }
     }
 
@@ -83,7 +88,13 @@ impl EolState {
     /// the case that silently truncated a `"\n"` file to empty before this
     /// existed — and accept the emptied-by-editing corner.
     pub fn trailing_newline(self, body: &str, fixendofline: bool) -> bool {
-        if body.is_empty() && self.loaded_empty {
+        self.trailing_newline_for(body.is_empty(), fixendofline)
+    }
+
+    /// [`Self::trailing_newline`] for a body known only to be empty or not, so
+    /// that the caller need not build it.
+    pub fn trailing_newline_for(self, body_is_empty: bool, fixendofline: bool) -> bool {
+        if body_is_empty && self.loaded_empty {
             return false;
         }
         self.endofline || fixendofline

@@ -2649,6 +2649,7 @@ fn lsp_code_actions_includes_overlapping_diags_in_context() {
             message: "overlapping".to_string(),
             source: None,
             code: None,
+            range: lsp_types::Range::default(),
         },
         LspDiag {
             start_row: 1,
@@ -2659,6 +2660,7 @@ fn lsp_code_actions_includes_overlapping_diags_in_context() {
             message: "not overlapping".to_string(),
             source: None,
             code: None,
+            range: lsp_types::Range::default(),
         },
     ];
 
