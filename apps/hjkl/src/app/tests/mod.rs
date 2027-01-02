@@ -251,237 +251,227 @@ fn drive_key(app: &mut App, ct_key: KeyEvent) {
             Key as VimKey,
             Outcome,
         };
-        let vim_key = match ct_key.key {
-            KeyCode::Char(c) => Some(VimKey::Char(c)),
-            KeyCode::Esc => Some(VimKey::Esc),
-            KeyCode::Enter => Some(VimKey::Enter),
-            KeyCode::Backspace => Some(VimKey::Backspace),
-            KeyCode::Tab => Some(VimKey::Tab),
-            _ => None,
-        };
-        if let Some(vk) = vim_key {
-            match hjkl_vim::step(state, vk) {
-                Outcome::Wait(new_state) => {
-                    app.pending_state = Some(new_state);
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::ReplaceChar { ch, count }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().replace_char_at(ch, count);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::FindChar {
-                    ch,
-                    forward,
-                    till,
-                    count,
-                }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().find_char(ch, forward, till, count);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::AfterGChord { ch, count }) => {
-                    app.pending_state = None;
-                    // App-level g actions (gt, gd, gi, etc.) take priority.
-                    match ch {
-                        't' => {
-                            app.dispatch_action(
-                                crate::keymap_actions::AppAction::Tabnext,
-                                count as u32,
-                            );
-                            return;
-                        }
-                        'T' => {
-                            app.dispatch_action(
-                                crate::keymap_actions::AppAction::Tabprev,
-                                count as u32,
-                            );
-                            return;
-                        }
-                        'd' => {
-                            app.dispatch_action(
-                                crate::keymap_actions::AppAction::LspGotoDef,
-                                count as u32,
-                            );
-                            return;
-                        }
-                        'D' => {
-                            app.dispatch_action(
-                                crate::keymap_actions::AppAction::LspGotoDecl,
-                                count as u32,
-                            );
-                            return;
-                        }
-                        'r' => {
-                            app.dispatch_action(
-                                crate::keymap_actions::AppAction::LspGotoRef,
-                                count as u32,
-                            );
-                            return;
-                        }
-                        'i' => {
-                            app.dispatch_action(
-                                crate::keymap_actions::AppAction::LspGotoImpl,
-                                count as u32,
-                            );
-                            return;
-                        }
-                        'y' => {
-                            app.dispatch_action(
-                                crate::keymap_actions::AppAction::LspGotoTypeDef,
-                                count as u32,
-                            );
-                            return;
-                        }
-                        _ => {}
-                    }
-                    // Chord-init case-ops: intercept u/U/~/q and set
-                    // reducer AfterOp instead of calling after_g.
-                    let case_op_kind = match ch {
-                        'u' => Some(hjkl_vim::OperatorKind::Lowercase),
-                        'U' => Some(hjkl_vim::OperatorKind::Uppercase),
-                        '~' => Some(hjkl_vim::OperatorKind::ToggleCase),
-                        'q' => Some(hjkl_vim::OperatorKind::Reflow),
-                        _ => None,
-                    };
-                    if let Some(op) = case_op_kind {
-                        app.pending_state = Some(hjkl_vim::PendingState::AfterOp {
-                            op,
-                            count1: count,
-                            inner_count: 0,
-                        });
+        let vk = VimKey::from(hjkl_engine_tui::ttyr_to_input(&ct_key));
+        match hjkl_vim::step(state, vk) {
+            Outcome::Wait(new_state) => {
+                app.pending_state = Some(new_state);
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::ReplaceChar { ch, count }) => {
+                app.pending_state = None;
+                app.active_editor_mut().replace_char_at(ch, count);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::FindChar {
+                ch,
+                forward,
+                till,
+                count,
+            }) => {
+                app.pending_state = None;
+                app.active_editor_mut().find_char(ch, forward, till, count);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::AfterGChord { ch, count }) => {
+                app.pending_state = None;
+                // App-level g actions (gt, gd, gi, etc.) take priority.
+                match ch {
+                    't' => {
+                        app.dispatch_action(
+                            crate::keymap_actions::AppAction::Tabnext,
+                            count as u32,
+                        );
                         return;
                     }
-                    app.active_editor_mut().after_g(ch, count);
-                    app.sync_viewport_from_editor();
+                    'T' => {
+                        app.dispatch_action(
+                            crate::keymap_actions::AppAction::Tabprev,
+                            count as u32,
+                        );
+                        return;
+                    }
+                    'd' => {
+                        app.dispatch_action(
+                            crate::keymap_actions::AppAction::LspGotoDef,
+                            count as u32,
+                        );
+                        return;
+                    }
+                    'D' => {
+                        app.dispatch_action(
+                            crate::keymap_actions::AppAction::LspGotoDecl,
+                            count as u32,
+                        );
+                        return;
+                    }
+                    'r' => {
+                        app.dispatch_action(
+                            crate::keymap_actions::AppAction::LspGotoRef,
+                            count as u32,
+                        );
+                        return;
+                    }
+                    'i' => {
+                        app.dispatch_action(
+                            crate::keymap_actions::AppAction::LspGotoImpl,
+                            count as u32,
+                        );
+                        return;
+                    }
+                    'y' => {
+                        app.dispatch_action(
+                            crate::keymap_actions::AppAction::LspGotoTypeDef,
+                            count as u32,
+                        );
+                        return;
+                    }
+                    _ => {}
+                }
+                // Chord-init case-ops: intercept u/U/~/q and set
+                // reducer AfterOp instead of calling after_g.
+                let case_op_kind = match ch {
+                    'u' => Some(hjkl_vim::OperatorKind::Lowercase),
+                    'U' => Some(hjkl_vim::OperatorKind::Uppercase),
+                    '~' => Some(hjkl_vim::OperatorKind::ToggleCase),
+                    'q' => Some(hjkl_vim::OperatorKind::Reflow),
+                    _ => None,
+                };
+                if let Some(op) = case_op_kind {
+                    app.pending_state = Some(hjkl_vim::PendingState::AfterOp {
+                        op,
+                        count1: count,
+                        inner_count: 0,
+                    });
                     return;
                 }
-                Outcome::Commit(hjkl_vim::EngineCmd::AfterZChord { ch, count }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().after_z(ch, count);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpMotion {
-                    op,
+                app.active_editor_mut().after_g(ch, count);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::AfterZChord { ch, count }) => {
+                app.pending_state = None;
+                app.active_editor_mut().after_z(ch, count);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpMotion {
+                op,
+                motion_key,
+                total_count,
+            }) => {
+                app.pending_state = None;
+                app.active_editor_mut().apply_op_motion(
+                    op_kind_to_operator(op),
                     motion_key,
                     total_count,
-                }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().apply_op_motion(
-                        op_kind_to_operator(op),
-                        motion_key,
-                        total_count,
-                    );
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpDouble { op, total_count }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut()
-                        .apply_op_double(op_kind_to_operator(op), total_count);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpTextObj {
-                    op,
+                );
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpDouble { op, total_count }) => {
+                app.pending_state = None;
+                app.active_editor_mut()
+                    .apply_op_double(op_kind_to_operator(op), total_count);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpTextObj {
+                op,
+                ch,
+                inner,
+                total_count,
+            }) => {
+                app.pending_state = None;
+                app.active_editor_mut().apply_op_text_obj(
+                    op_kind_to_operator(op),
                     ch,
                     inner,
                     total_count,
-                }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().apply_op_text_obj(
-                        op_kind_to_operator(op),
-                        ch,
-                        inner,
-                        total_count,
-                    );
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpG {
-                    op,
-                    ch,
-                    total_count,
-                }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut()
-                        .apply_op_g(op_kind_to_operator(op), ch, total_count);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpFind {
-                    op,
+                );
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpG {
+                op,
+                ch,
+                total_count,
+            }) => {
+                app.pending_state = None;
+                app.active_editor_mut()
+                    .apply_op_g(op_kind_to_operator(op), ch, total_count);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpFind {
+                op,
+                ch,
+                forward,
+                till,
+                total_count,
+            }) => {
+                app.pending_state = None;
+                app.active_editor_mut().apply_op_find(
+                    op_kind_to_operator(op),
                     ch,
                     forward,
                     till,
                     total_count,
-                }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().apply_op_find(
-                        op_kind_to_operator(op),
-                        ch,
-                        forward,
-                        till,
-                        total_count,
-                    );
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpMark { op, ch, linewise }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut()
-                        .apply_op_mark(op_kind_to_operator(op), ch, linewise);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::SetPendingRegister { reg }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().set_pending_register(reg);
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::SetMark { ch }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().set_mark_at_cursor(ch);
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkLine { ch }) => {
-                    app.pending_state = None;
-                    let _ = app.active_editor_mut().try_goto_mark_line(ch);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkChar { ch }) => {
-                    app.pending_state = None;
-                    let _ = app.active_editor_mut().try_goto_mark_char(ch);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::StartMacroRecord { reg }) => {
-                    app.pending_state = None;
-                    app.active_editor_mut().start_macro_record(reg);
-                    return;
-                }
-                Outcome::Commit(hjkl_vim::EngineCmd::PlayMacro { reg, count }) => {
-                    app.pending_state = None;
-                    // Same iterative work-queue replay as production
-                    // (pending_state's PlayMacro arm) — never recurses.
-                    app.play_macro_chord(reg, count);
-                    app.sync_viewport_from_editor();
-                    return;
-                }
-                Outcome::Cancel => {
-                    app.pending_state = None;
-                    return;
-                }
-                Outcome::Forward => {
-                    // Fall through with state intact.
-                }
+                );
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::ApplyOpMark { op, ch, linewise }) => {
+                app.pending_state = None;
+                app.active_editor_mut()
+                    .apply_op_mark(op_kind_to_operator(op), ch, linewise);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::SetPendingRegister { reg }) => {
+                app.pending_state = None;
+                app.active_editor_mut().set_pending_register(reg);
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::SetMark { ch }) => {
+                app.pending_state = None;
+                app.active_editor_mut().set_mark_at_cursor(ch);
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkLine { ch }) => {
+                app.pending_state = None;
+                let _ = app.active_editor_mut().try_goto_mark_line(ch);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::GotoMarkChar { ch }) => {
+                app.pending_state = None;
+                let _ = app.active_editor_mut().try_goto_mark_char(ch);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::StartMacroRecord { reg }) => {
+                app.pending_state = None;
+                app.active_editor_mut().start_macro_record(reg);
+                return;
+            }
+            Outcome::Commit(hjkl_vim::EngineCmd::PlayMacro { reg, count }) => {
+                app.pending_state = None;
+                // Same iterative work-queue replay as production
+                // (pending_state's PlayMacro arm) — never recurses.
+                app.play_macro_chord(reg, count);
+                app.sync_viewport_from_editor();
+                return;
+            }
+            Outcome::Cancel => {
+                app.pending_state = None;
+                return;
+            }
+            Outcome::Forward => {
+                // Fall through with state intact.
             }
         }
-        // Unrecognised key variant — fall through.
     }
     // Engine pending bypass: if the engine is mid-chord, skip the trie.
     if app.active_editor().is_chord_pending() {

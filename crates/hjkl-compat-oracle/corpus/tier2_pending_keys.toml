@@ -1,0 +1,331 @@
+# Keys with modifiers and cursor keys as the key that completes a chord: an
+# operator's motion, what `r` and `f` take, and what cancels. The values were
+# recorded with neovim 0.13.0; the weekly Cron run compares them with the
+# version it pins.
+#
+# All buffers are ASCII. Cursor positions are 0-based [row, col].
+
+[[cases]]
+name = "pending_op_right_deletes_a_char"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<Right>'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_left_deletes_the_char_before"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<Left>'
+expected_buffer = "onetwo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 3]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_down_deletes_two_lines"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<Down>'
+expected_buffer = "eight nine ten\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+expandtab = true
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_op_up_deletes_two_lines"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [2, 4]
+keys = 'd<Up>'
+expected_buffer = "one two (three four) end\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+expandtab = true
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_op_end_deletes_to_eol"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<End>'
+expected_buffer = "one \nfive six seven\neight nine ten\n"
+expected_cursor = [0, 3]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_home_deletes_to_column_zero"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<Home>'
+expected_buffer = "two (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_counts_multiply_on_an_arrow"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 0]
+keys = '2d3<Right>'
+expected_buffer = "o (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_ctrl_home_is_gg"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [1, 3]
+keys = 'd<C-Home>'
+expected_buffer = "eight nine ten\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+expandtab = true
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_op_shift_right_is_w"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 0]
+keys = 'd<S-Right>'
+expected_buffer = "two (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_ctrl_right_is_big_w"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 8]
+keys = 'd<C-Right>'
+expected_buffer = "one two four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 8]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_shift_left_is_b"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 6]
+keys = 'd<S-Left>'
+expected_buffer = "one o (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_change_right_then_text"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'c<Right>Z<Esc>'
+expected_buffer = "one Zwo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_yank_right_takes_a_char"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'y<Right>'
+expected_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+expected_register = ['"', "t"]
+
+[[cases]]
+name = "pending_op_right_repeats_with_dot"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 0]
+keys = 'd<Right>.'
+expected_buffer = "e two (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_ctrl_h_is_backspace"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<C-h>'
+expected_buffer = "onetwo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 3]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_ctrl_n_is_j"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<C-n>'
+expected_buffer = "eight nine ten\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+expandtab = true
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_op_ctrl_p_is_k"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [2, 4]
+keys = 'd<C-p>'
+expected_buffer = "one two (three four) end\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+expandtab = true
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_op_ctrl_d_cancels"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'd<C-d>x'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_ctrl_x_cancels_with_the_counts"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = '3d2<C-x>x'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_cancel_drops_the_register"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = '"ad<C-x>x'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+expected_register = ['"', "t"]
+
+[[cases]]
+name = "pending_replace_cancel_on_arrow"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = '3r<Up>x'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_find_cancel_on_arrow"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'f<Right>x'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_mark_goto_ctrl_cancels"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'ma`<C-a>x'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_register_ctrl_r_cancels"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = '"<C-r>x'
+expected_buffer = "one wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+expected_register = ['"', "t"]
+
+[[cases]]
+name = "pending_op_g_end_is_g_dollar"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'dg<End>'
+expected_buffer = "one \nfive six seven\neight nine ten\n"
+expected_cursor = [0, 3]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_replace_with_ctrl_x_writes_the_control"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'r<C-x>'
+expected_buffer = "one \u0018wo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 4]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_replace_ctrl_j_breaks_the_line"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 4]
+keys = 'r<C-j>'
+expected_buffer = "one \nwo (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [1, 0]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_replace_tab_expands"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 5]
+keys = 'r<Tab>'
+expected_buffer = "one t   o (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 7]
+expected_mode = "normal"
+expandtab = true
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_replace_tab_with_count_expands"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 5]
+keys = '3r<Tab>'
+expected_buffer = "one t           (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 15]
+expected_mode = "normal"
+expandtab = true
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_replace_tab_without_expandtab"
+initial_buffer = "one two (three four) end\nfive six seven\neight nine ten\n"
+initial_cursor = [0, 5]
+keys = 'r<Tab>'
+expected_buffer = "one t\to (three four) end\nfive six seven\neight nine ten\n"
+expected_cursor = [0, 5]
+expected_mode = "normal"
+expandtab = false
+shiftwidth = 4
+tabstop = 4
+
+[[cases]]
+name = "pending_find_ctrl_x_finds_the_control"
+initial_buffer = "ab\u0018cd\n"
+initial_cursor = [0, 0]
+keys = 'f<C-x>x'
+expected_buffer = "abcd\n"
+expected_cursor = [0, 2]
+expected_mode = "normal"
+
+[[cases]]
+name = "pending_op_find_tab"
+initial_buffer = "ab\tcd\n"
+initial_cursor = [0, 0]
+keys = 'df<Tab>'
+expected_buffer = "cd\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"
+tabstop = 4
+
+[[cases]]
+name = "pending_visual_g_ctrl_a_counts_up"
+initial_buffer = "v 1\nv 1\nv 1\n"
+initial_cursor = [0, 2]
+keys = 'Vjjg<C-a>'
+expected_buffer = "v 2\nv 3\nv 4\n"
+expected_cursor = [0, 0]
+expected_mode = "normal"

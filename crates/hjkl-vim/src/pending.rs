@@ -16,16 +16,17 @@ pub enum PendingState {
         till: bool,
     },
     /// `g<x>` — bare g-prefix chord in Normal / Visual mode. The app sets this
-    /// after intercepting `g`; `step` routes the next `Key::Char(ch)` to
-    /// `EngineCmd::AfterGChord { ch, count }`. `Key::Esc` cancels; any
-    /// non-char key also cancels (mirrors the `Find` arm).
+    /// after intercepting `g`; `step` routes the next key to
+    /// `EngineCmd::AfterGChord { ch, count }`. `<Up>`, `<Down>`, `<Home>` and
+    /// `<End>` stand for `k`, `j`, `0` and `$`, and `<C-a>` and `<C-x>` are
+    /// the Visual increments. `Key::Esc` and any other key cancel.
     AfterG {
         count: usize,
     },
     /// `z<x>` — bare z-prefix chord in Normal / Visual mode. The app sets this
-    /// after intercepting `z`; `step` routes the next `Key::Char(ch)` to
-    /// `EngineCmd::AfterZChord { ch, count }`. `Key::Esc` cancels; any
-    /// non-char key also cancels (mirrors the `AfterG` arm).
+    /// after intercepting `z`; `step` routes the next key to
+    /// `EngineCmd::AfterZChord { ch, count }`. `<Left>` and `<Right>` stand for
+    /// `h` and `l`; `Key::Esc` and any other key cancel.
     AfterZ {
         count: usize,
     },
@@ -131,17 +132,7 @@ pub enum Outcome {
     Forward,
 }
 
-/// `Key` is intentionally minimal — hjkl-vim should not depend on a
-/// terminal library. Hosts translate their native keys into this shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    Char(char),
-    Esc,
-    Enter,
-    Backspace,
-    Tab,
-    // Add more variants only as later chunks require them.
-}
+pub use crate::key::Key;
 
 pub fn step(state: PendingState, key: Key) -> Outcome {
     match state {
@@ -181,43 +172,35 @@ pub fn step(state: PendingState, key: Key) -> Outcome {
 }
 
 fn step_replace(count: usize, key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ReplaceChar { ch, count }),
-        Key::Enter => Outcome::Commit(crate::cmd::EngineCmd::ReplaceChar { ch: '\n', count }),
-        Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.replacement() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::ReplaceChar { ch, count }),
+        None => Outcome::Cancel,
     }
 }
 
 fn step_find(count: usize, forward: bool, till: bool, key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::FindChar {
+    match key.literal() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::FindChar {
             ch,
             forward,
             till,
             count,
         }),
-        // Any non-char key cancels (vim cancels f<non-char>).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+        None => Outcome::Cancel,
     }
 }
 
 fn step_after_g(count: usize, key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterGChord { ch, count }),
-        // Any non-char key cancels (mirrors Find arm).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.g_command() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterGChord { ch, count }),
+        None => Outcome::Cancel,
     }
 }
 
 fn step_after_z(count: usize, key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterZChord { ch, count }),
-        // Any non-char key cancels (mirrors AfterG arm).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.z_command() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::AfterZChord { ch, count }),
+        None => Outcome::Cancel,
     }
 }
 
@@ -318,9 +301,10 @@ fn step_after_op(
                     op,
                     linewise: ch == '\'',
                 })
+            } else if crate::vim::parse_motion(&crate::vim::motion_key_input(ch)).is_none() {
+                Outcome::Cancel
             } else {
-                // All other chars: treat as motion key and let the engine
-                // parse it via parse_motion. Unknown keys no-op in the engine.
+                // A motion key: the engine parses it via parse_motion.
                 Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMotion {
                     op,
                     motion_key: ch,
@@ -328,8 +312,21 @@ fn step_after_op(
                 })
             }
         }
-        // Non-char, non-Esc → cancel (mirrors Find/AfterG arms).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+        // `<C-Home>` is `gg`.
+        Key::CtrlHome => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpG {
+            op,
+            ch: 'g',
+            total_count: count1.max(1).saturating_mul(inner_count.max(1)),
+        }),
+        // Any other key is its motion, or cancels.
+        _ => match key.motion() {
+            Some(motion_key) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMotion {
+                op,
+                motion_key,
+                total_count: count1.max(1).saturating_mul(inner_count.max(1)),
+            }),
+            None => Outcome::Cancel,
+        },
     }
 }
 
@@ -340,17 +337,15 @@ fn step_op_find(
     till: bool,
     key: Key,
 ) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpFind {
+    match key.literal() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpFind {
             op,
             ch,
             forward,
             till,
             total_count,
         }),
-        // Any non-char key cancels (vim's f<non-char> cancel semantics apply).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+        None => Outcome::Cancel,
     }
 }
 
@@ -360,101 +355,81 @@ fn step_op_text_obj(
     inner: bool,
     key: Key,
 ) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpTextObj {
+    match key.name() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpTextObj {
             op,
             ch,
             inner,
             total_count,
         }),
-        // Any non-char key cancels; engine handles invalid chars as no-ops.
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+        None => Outcome::Cancel,
     }
 }
 
 fn step_op_g(op: crate::operator::OperatorKind, total_count: usize, key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpG {
+    match key.op_g_command() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpG {
             op,
             ch,
             total_count,
         }),
-        // Any non-char key cancels; engine apply_op_g handles unknown chars
-        // as a no-op (mirrors OpTextObj arm).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+        None => Outcome::Cancel,
     }
 }
 
 fn step_op_mark(op: crate::operator::OperatorKind, linewise: bool, key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMark { op, ch, linewise }),
-        // Any non-char key cancels (mirrors the GotoMark arms).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.name() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::ApplyOpMark { op, ch, linewise }),
+        None => Outcome::Cancel,
     }
 }
 
 fn step_select_register(key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetPendingRegister { reg: ch }),
-        // Any non-char key cancels (mirrors AfterG / Find arms).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.name() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetPendingRegister { reg: ch }),
+        None => Outcome::Cancel,
     }
 }
 
 fn step_set_mark(key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetMark { ch }),
-        // Any non-char key cancels (mirrors SelectRegister / AfterG arms).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.name() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::SetMark { ch }),
+        None => Outcome::Cancel,
     }
 }
 
 fn step_goto_mark_line(key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkLine { ch }),
-        // Any non-char key cancels (mirrors SetMark arm).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.name() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkLine { ch }),
+        None => Outcome::Cancel,
     }
 }
 
 fn step_goto_mark_char(key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkChar { ch }),
-        // Any non-char key cancels (mirrors GotoMarkLine arm).
-        Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+    match key.name() {
+        Some(ch) => Outcome::Commit(crate::cmd::EngineCmd::GotoMarkChar { ch }),
+        None => Outcome::Cancel,
     }
 }
 
 fn step_record_macro_target(key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        Key::Char(ch) if ch.is_ascii_alphabetic() || ch.is_ascii_digit() => {
+    match key.name() {
+        Some(ch) if ch.is_ascii_alphanumeric() => {
             Outcome::Commit(crate::cmd::EngineCmd::StartMacroRecord { reg: ch })
         }
-        // Non-alphabetic/digit char or non-char key cancels (no recording started).
-        Key::Char(_) | Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+        // Anything else cancels (no recording started).
+        _ => Outcome::Cancel,
     }
 }
 
 fn step_play_macro_target(count: usize, key: Key) -> Outcome {
-    match key {
-        Key::Esc => Outcome::Cancel,
-        // `@@` — repeat-last semantics; pass literal '@' and let the host resolve.
-        Key::Char('@') => Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: '@', count }),
-        // `@:` — last-ex-repeat; host handles app-side storage (Phase 5d).
-        Key::Char(':') => Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: ':', count }),
-        Key::Char(ch) if ch.is_ascii_alphabetic() || ch.is_ascii_digit() => {
+    match key.name() {
+        // `@@` repeats the last macro and `@:` the last ex command; the host
+        // resolves both.
+        Some(ch) if ch.is_ascii_alphanumeric() || matches!(ch, '@' | ':') => {
             Outcome::Commit(crate::cmd::EngineCmd::PlayMacro { reg: ch, count })
         }
-        // Any other char or non-char key cancels.
-        Key::Char(_) | Key::Enter | Key::Backspace | Key::Tab => Outcome::Cancel,
+        _ => Outcome::Cancel,
     }
 }
 
@@ -931,9 +906,9 @@ mod tests {
     }
 
     #[test]
-    fn op_d_non_char_cancels() {
+    fn op_d_tab_cancels() {
         let state = after_op(OperatorKind::Delete, 1);
-        assert_eq!(step(state, Key::Enter), Outcome::Cancel);
+        assert_eq!(step(state, Key::Tab), Outcome::Cancel);
     }
 
     // ── OpTextObj reducer unit tests ─────────────────────────────────────────

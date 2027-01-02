@@ -23,6 +23,10 @@ patch bumps.
   stash's commit id (`git2::Oid`) instead of its index in the list.
 - `hjkl-app`: a hunk that is not UTF-8 or contains U+FFFD is no longer staged,
   unstaged or reverted; the new `git::HunkApplyError::NotUtf8` says so.
+- `hjkl-vim`: `pending::Key` is `#[non_exhaustive]` and has variants for cursor
+  keys, Ctrl and Alt; build it from `hjkl_engine::Input` with `From`.
+- `hjkl-vim`: `EngineCmd::ApplyOpMotion` may carry `'\u{8}'`, the `<BS>` motion,
+  and `AfterGChord` `'\u{1}'` / `'\u{18}'` for `g<C-a>` / `g<C-x>`.
 
 ### Fixed
 
@@ -30,6 +34,13 @@ patch bumps.
   whatever characters its name has.
 - A hunk is staged, unstaged or reverted in a file with an unusual name.
 - `-o`, `-O`, `-p` and `-q` take file names literally.
+- The second key of a chord no longer loses Ctrl: `d<C-d>`, `"<C-r>` and
+  `g<C-g>` cancel instead of acting as `dd`, `"r` and `gg`, `r` and `f` take the
+  control character, and `g<C-a>` counts up a Visual selection.
+- Operators take the cursor keys and `<CR>` as motions. A chord that cancels
+  drops the count and register typed before it.
+- `r<Tab>` and `f<Tab>` work, and a recording keeps the modifiers of cursor
+  keys, `<CR>`, `<BS>` and `<Tab>`.
 - Control characters are shown as symbols in virtual text, gutter marks and
   printed messages.
 - A config parse error in a file with CRLF line endings quotes the line without

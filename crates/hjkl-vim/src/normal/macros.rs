@@ -1,17 +1,18 @@
 //! Macro record (`q`) and replay (`@`) chord handlers.
 
+use super::pending::cancel_chord;
 use crate::VimEditorExt;
+use crate::pending::Key as ChordKey;
 use hjkl_engine::{
     Host,
     Input,
-    Key,
 };
 
 pub(super) fn handle_record_macro_target<H: Host>(
     ed: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
     input: Input,
 ) -> bool {
-    if let Key::Char(c) = input.key
+    if let Some(c) = ChordKey::from(input).name()
         && (c.is_ascii_alphabetic() || c.is_ascii_digit())
     {
         ed.set_recording_macro(Some(c));
@@ -29,6 +30,8 @@ pub(super) fn handle_record_macro_target<H: Host>(
         } else {
             ed.set_recording_keys(vec![]);
         }
+    } else {
+        cancel_chord(ed);
     }
     true
 }
@@ -38,12 +41,10 @@ pub(super) fn handle_play_macro_target<H: Host>(
     input: Input,
     count: usize,
 ) -> bool {
-    let reg = match input.key {
-        Key::Char('@') => ed.last_macro(),
-        Key::Char(c) if c.is_ascii_alphabetic() || c.is_ascii_digit() => {
-            Some(c.to_ascii_lowercase())
-        }
-        _ => None,
+    let reg = match ChordKey::from(input).name() {
+        Some('@') => ed.last_macro(),
+        Some(c) if c.is_ascii_alphabetic() || c.is_ascii_digit() => Some(c.to_ascii_lowercase()),
+        _ => return cancel_chord(ed),
     };
     let Some(reg) = reg else {
         return true;

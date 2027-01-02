@@ -190,9 +190,10 @@ fn dispatch_pending<H: Host>(
             ed, input, op, count1, forward, till,
         )),
         Pending::OpMark { op, linewise } => {
-            if let Key::Char(ch) = input.key {
-                ed.apply_op_mark(op, ch, linewise);
-            }
+            let Some(ch) = crate::pending::Key::from(input).name() else {
+                return Some(pending::cancel_chord(ed));
+            };
+            ed.apply_op_mark(op, ch, linewise);
             Some(true)
         }
         Pending::G => Some(pending::handle_after_g(ed, input)),

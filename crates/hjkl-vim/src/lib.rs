@@ -5,6 +5,7 @@ mod curswant;
 pub mod descriptors;
 pub mod editor_ext;
 pub mod insert;
+mod key;
 pub mod motion;
 pub mod normal;
 pub mod operator;

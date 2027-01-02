@@ -38,44 +38,47 @@ impl App {
     }
 
     /// Step the pending chord with `key`. Returns `false` with no chord
-    /// pending, and for a key with no `VimKey` (arrows, function keys), which
-    /// never reaches the reducer and leaves the chord pending. That is the only
-    /// such case: `hjkl_vim::step` never returns `Forward`.
+    /// pending, and for a key vim never sees (a modifier or lock key pressed
+    /// on its own, a media key), which leaves the chord pending. Those are the
+    /// keys with no keymap form; `hjkl_vim::step` never returns `Forward`.
     pub(super) fn take_pending_state_key(
         &mut self,
         key: &ttyr::event::KeyEvent,
         origin: Origin,
     ) -> bool {
-        if let Some(state) = self.pending_state {
-            let vim_key = match key.key {
-                KeyCode::Char(c) => Some(VimKey::Char(c)),
-                KeyCode::Esc => Some(VimKey::Esc),
-                KeyCode::Enter => Some(VimKey::Enter),
-                KeyCode::Backspace => Some(VimKey::Backspace),
-                KeyCode::Tab => Some(VimKey::Tab),
-                _ => None,
-            };
-            if let Some(vk) = vim_key {
-                match hjkl_vim::step(state, vk) {
-                    Outcome::Wait(new_state) => {
-                        self.pending_state = Some(new_state);
-                        return true;
-                    }
-                    Outcome::Commit(cmd) => {
-                        self.commit_pending_cmd(cmd, origin);
-                        return true;
-                    }
-                    Outcome::Cancel => {
-                        self.finish_pending_state();
-                        return true;
-                    }
-                    Outcome::Forward => {
-                        // State stays alive; fall through to step (2) in the caller.
-                    }
+        if let Some(state) = self.pending_state
+            && crate::keymap_translate::from_ttyr(key).is_some()
+        {
+            let vim_key = VimKey::from(hjkl_engine_tui::ttyr_to_input(key));
+            match hjkl_vim::step(state, vim_key) {
+                Outcome::Wait(new_state) => {
+                    self.pending_state = Some(new_state);
+                    return true;
+                }
+                Outcome::Commit(cmd) => {
+                    self.commit_pending_cmd(cmd, origin);
+                    return true;
+                }
+                Outcome::Cancel => {
+                    self.cancel_chord();
+                    return true;
+                }
+                Outcome::Forward => {
+                    // State stays alive; fall through to step (2) in the caller.
                 }
             }
         }
         false
+    }
+
+    /// Drop the pending chord with the count and register typed before it, as
+    /// vim does.
+    fn cancel_chord(&mut self) {
+        self.finish_pending_state();
+        self.pending_count.reset();
+        let editor = self.active_editor_mut();
+        editor.reset_count();
+        editor.set_pending_register_raw(None);
     }
 
     /// Run the command a completed chord committed.

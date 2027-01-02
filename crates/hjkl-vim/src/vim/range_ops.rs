@@ -276,13 +276,7 @@ pub fn range_for_op_motion_bridge<H: hjkl_engine::types::Host>(
     // Reuse the same logic as apply_op_motion_key but only read the
     // target row — we parse the motion, apply it to move the cursor,
     // then immediately restore.
-    let input = hjkl_engine::input::Input {
-        key: hjkl_engine::input::Key::Char(motion_key),
-        ctrl: false,
-        alt: false,
-        shift: false,
-    };
-    let motion = parse_motion(&input)?;
+    let motion = parse_motion(&motion_key_input(motion_key))?;
     // Resolve FindRepeat and cw/cW quirks just like apply_op_motion_key.
     let motion = match motion {
         Motion::FindRepeat { reverse } => match vim(ed).last_find {

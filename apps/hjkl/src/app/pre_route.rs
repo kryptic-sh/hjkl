@@ -162,6 +162,8 @@ impl App {
         // engine pending) + reset count. This restores Esc-cancels-chord
         // behaviour that the which-key toggle would otherwise swallow.
         self.cancel_all_pending();
+        // A register typed with `"x` is dropped too, as vim drops it.
+        self.active_editor_mut().set_pending_register_raw(None);
         self.chord_history.clear();
         if had_pending {
             self.which_key_sticky = false;

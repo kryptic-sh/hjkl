@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `encode_macro` and `decode_macro` keep Ctrl, Shift and Alt on the arrows,
+  `<Home>`, `<End>`, `<CR>`, `<BS>` and `<Tab>` (`<S-Right>`, `<S-CR>`), and
+  Ctrl with Alt on a character (`<C-M-x>`).
+
 ## [0.50.1] - 2026-12-31
 
 ### Added
