@@ -7,6 +7,7 @@
 //! those for free because the explorer is now a real left window in the layout
 //! tree.
 
+pub mod apply;
 mod fs_steps;
 pub mod reconcile;
 #[cfg(test)]
@@ -480,11 +481,11 @@ pub struct ExplorerPane {
     pub baseline: Vec<(u64, PathBuf, bool)>,
     /// Undo stack: each entry is one reconcile transaction
     /// (`Vec<AppliedOp>`) that can be reverted by [`App::explorer_undo`].
-    pub undo_stack: Vec<Vec<self::reconcile::AppliedOp>>,
+    pub undo_stack: Vec<Vec<self::apply::AppliedOp>>,
     /// Redo stack: each entry is the redo journal produced by
-    /// [`self::reconcile::revert_ops`], ready to be re-applied by
+    /// [`self::apply::revert_ops`], ready to be re-applied by
     /// [`App::explorer_redo`].
-    pub redo_stack: Vec<Vec<self::reconcile::AppliedOp>>,
+    pub redo_stack: Vec<Vec<self::apply::AppliedOp>>,
     /// Where `dd` moves entries. Always [`hjkl_app::trash::TrashRoot::Xdg`] in
     /// production — the injectable variant exists so a test can point the trash
     /// at its own `TempDir` instead of overriding `XDG_CACHE_HOME`.
@@ -1200,13 +1201,13 @@ impl super::App {
         let (mut trashed, trash_root) = self.take_explorer_trash();
 
         let (newly_created, applied, errors) =
-            self::reconcile::apply_ops(&ops, &mut trashed, &trash_root);
+            self::apply::apply_ops(&ops, &mut trashed, &trash_root);
 
         // Paths produced by this transaction (created / pasted-moved / renamed
         // destinations) — used below to land the cursor on the result (the
         // topmost when several), e.g. moving onto a pasted file.
         let result_paths: Vec<PathBuf> = {
-            use self::reconcile::AppliedOp;
+            use self::apply::AppliedOp;
             applied
                 .iter()
                 .filter_map(|op| match op {
@@ -1224,7 +1225,7 @@ impl super::App {
         // A create that took its content from the trash looks like any other,
         // so say which did.
         for op in &applied {
-            if let self::reconcile::AppliedOp::Restored { to, .. } = op
+            if let self::apply::AppliedOp::Restored { to, .. } = op
                 && let Some(name) = to.file_name()
             {
                 self.bus.info(format!(
@@ -1330,8 +1331,8 @@ impl super::App {
     /// Ops are processed in journal order so multi-step transactions (the
     /// temp hop `a→tmp, b→a, tmp→b` of a name swap) resolve each slot to its
     /// correct final path.
-    fn retarget_slots_after_fs_ops(&mut self, applied: &[self::reconcile::AppliedOp]) {
-        use self::reconcile::AppliedOp;
+    fn retarget_slots_after_fs_ops(&mut self, applied: &[self::apply::AppliedOp]) {
+        use self::apply::AppliedOp;
         let mut any_rename = false;
         for op in applied {
             match op {
@@ -1446,7 +1447,7 @@ impl super::App {
     /// Undo the last explorer filesystem transaction.
     ///
     /// Pops one entry from `undo_stack`, reverses it on disk via
-    /// [`self::reconcile::revert_ops`], pushes the redo journal, if
+    /// [`self::apply::revert_ops`], pushes the redo journal, if
     /// any step could be reversed, onto `redo_stack`, and rebuilds the buffer
     /// so the tree reflects the reverted state. Returns `true` when something
     /// was undone.
@@ -1468,7 +1469,7 @@ impl super::App {
         // Take the trashed registry (and the trash root alongside it).
         let (mut trashed, trash_root) = self.take_explorer_trash();
 
-        let (redo_journal, errors) = self::reconcile::revert_ops(&txn, &mut trashed, &trash_root);
+        let (redo_journal, errors) = self::apply::revert_ops(&txn, &mut trashed, &trash_root);
 
         // Put the trashed registry back and push to redo stack.
         self.explorer_trash = trashed;
@@ -1491,7 +1492,7 @@ impl super::App {
     /// Redo the last undone explorer filesystem transaction.
     ///
     /// Pops one entry from `redo_stack`, re-applies it via
-    /// [`self::reconcile::apply_applied`], pushes the new applied
+    /// [`self::apply::apply_applied`], pushes the new applied
     /// journal back onto `undo_stack`, and rebuilds the buffer.
     pub(crate) fn explorer_redo(&mut self) {
         // Pop the top transaction from the redo stack.
@@ -1509,7 +1510,7 @@ impl super::App {
         let (mut trashed, trash_root) = self.take_explorer_trash();
 
         let (_newly_created, new_applied, errors) =
-            self::reconcile::apply_applied(&redo_txn, &mut trashed, &trash_root);
+            self::apply::apply_applied(&redo_txn, &mut trashed, &trash_root);
 
         // Put the trashed registry back and push to undo stack.
         self.explorer_trash = trashed;

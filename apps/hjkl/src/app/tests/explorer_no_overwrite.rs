@@ -19,13 +19,13 @@ use ttyr::event::{
 
 use crate::app::App;
 use crate::app::event_loop::KeyOutcome;
-use crate::app::explorer::reconcile::{
+use crate::app::explorer::apply::{
     AppliedOp,
-    FsOp,
     apply_applied,
     apply_ops,
     revert_ops,
 };
+use crate::app::explorer::reconcile::FsOp;
 use crate::keymap_actions::AppAction;
 
 const REFUSAL: &str = "destination exists — refusing to overwrite";

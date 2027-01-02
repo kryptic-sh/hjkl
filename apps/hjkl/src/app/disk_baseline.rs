@@ -8,7 +8,7 @@ use std::path::{
 };
 use std::time::SystemTime;
 
-use super::explorer::reconcile::is_same_file;
+use super::explorer::apply::is_same_file;
 
 /// A file as it was when last read or written, under the name it was read for.
 ///
