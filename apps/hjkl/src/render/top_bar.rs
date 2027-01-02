@@ -59,21 +59,7 @@ pub(super) fn top_bar(frame: &mut Frame, app: &App, area: Rect) {
         TabBar::new()
     };
 
-    // Build the tab line via hjkl-tabs-tui so active/dirty/overflow logic
-    // is owned by that crate.
-    let tab_theme = TabBarTheme::new(
-        ui.on_accent,
-        ui.mode_normal_bg,
-        ui.text_dim,
-        ui.surface_bg,
-        ui.border,
-        ui.border,
-    );
-    let tab_line = if show_tabs {
-        build_tab_line(area.width, &tab_bar, &tab_theme)
-    } else {
-        hjkl_tabs_tui::build_line(0, &tab_bar, &tab_theme)
-    };
+    let tab_line = tab_bar_line(app, &tab_bar, show_tabs, area.width);
     let tabs_total_len: usize = tab_line
         .spans
         .iter()
@@ -208,4 +194,23 @@ fn layout_tab_bar(app: &App) -> TabBar<usize> {
     }
     tab_bar.focus(&app.active_tab);
     tab_bar
+}
+
+/// Build the tab line via hjkl-tabs-tui so active/dirty/overflow logic
+/// is owned by that crate.
+fn tab_bar_line(app: &App, tab_bar: &TabBar<usize>, show_tabs: bool, width: u16) -> Line<'static> {
+    let ui = &app.theme.ui;
+    let tab_theme = TabBarTheme::new(
+        ui.on_accent,
+        ui.mode_normal_bg,
+        ui.text_dim,
+        ui.surface_bg,
+        ui.border,
+        ui.border,
+    );
+    if show_tabs {
+        build_tab_line(width, tab_bar, &tab_theme)
+    } else {
+        hjkl_tabs_tui::build_line(0, tab_bar, &tab_theme)
+    }
 }
