@@ -2,9 +2,15 @@
 
 use hjkl_engine::Host;
 use ratatui::layout::Rect;
+use std::time::{
+    Duration,
+    Instant,
+};
 
+use super::click::LastClick;
 use super::hit::picker_overlay_rect;
 use super::*;
+use crate::app::App;
 
 // ── visual_col_to_char_col (through the buffer crate) ────────────────────
 
