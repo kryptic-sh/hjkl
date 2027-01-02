@@ -335,6 +335,52 @@ impl App {
         failed == 0
     }
 
+    /// `:q`, `:wq` and `:x`: write first when `save`, then close the focused
+    /// window, else the active buffer, else leave the app.
+    pub(super) fn quit_command(&mut self, force: bool, save: bool) {
+        if save && !self.do_save(None, force) {
+            // Save failed (E13 / E32 / E45 / IO error). Status_message
+            // already set by do_save; refuse to exit so the user
+            // doesn't lose unsaved content.
+            return;
+        }
+        // Vim parity: :q with multiple windows closes the focused
+        // window (same as :close). :q! with multiple windows also
+        // just closes the focused window (force discards dirty state
+        // for that window but doesn't quit the app).
+        //
+        // Whether there IS another window to fall back on is
+        // `close_focused_window_checked`'s call, not this site's: an
+        // open dock is a leaf too, so counting leaves here would turn
+        // `:q` in the last editor into a window close that leaves the
+        // dock as the last window. A refusal means "this really was
+        // the last window", and quitting/`:bdelete` continues below.
+        //
+        // It also subsumes the old explicit dock branch: `:q` in a
+        // dock closes that dock (like `:close` / `<C-w>c`, and like
+        // vim in a quickfix window) rather than falling through to the
+        // `buffer_delete` below and destroying the dock's scratch
+        // slot.
+        if self.close_focused_window_checked().is_ok() {
+            return;
+        }
+        // E4: multi-slot — close active slot, stay in app. Counts real
+        // buffers only: an open explorer or `:copen` dock must not
+        // turn `:q` on the last file into a `:bdelete` that leaves the
+        // dock's scratch buffer showing in the main window.
+        if self.real_slot_count() > 1 {
+            // A refused quit is E37; `buffer_delete` would call it E89.
+            if !force && self.active_is_dirty() {
+                self.refuse_unsaved(self.focused_slot_idx());
+                return;
+            }
+            self.buffer_delete(force);
+            return;
+        }
+        // Last window, last buffer: leaving the app.
+        self.quit_all(force);
+    }
+
     /// `:qa[!]` — quit all. Blocks when any slot is dirty unless `force`.
     ///
     /// `pub(crate)` so `key_route.rs`'s bare `<C-c>` handler can reuse the

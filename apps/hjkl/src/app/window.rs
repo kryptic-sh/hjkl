@@ -489,7 +489,7 @@ impl App {
 
         // Capture commit context BEFORE the window is torn down so we can
         // run `git commit` after the close succeeds. `:wq`/`:x` already ran
-        // `do_save` before reaching here (ExEffect::Quit in `handle_ex_effect`),
+        // `do_save` before reaching here (ExEffect::Quit, in `quit_command`),
         // so the file on disk reflects the user's edits at this point.
         let commit_ctx = self.windows[focused]
             .as_ref()
