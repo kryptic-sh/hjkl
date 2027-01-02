@@ -2,7 +2,7 @@
 
 2026-12-31
 
-The `+/pat` startup search (`apps/hjkl/src/app/mod.rs`, around the
+The `+/pat` startup search (`apps/hjkl/src/app/startup.rs`, around the
 `regex::Regex::new(&pat)` call) compiles the pattern with plain `regex` and no
 vim translation or case logic, so `\c`/`\C`, `\v`/`\V`, `\<`/`\>` and
 `ignorecase`/`smartcase` are ignored on that path, unlike `/` in the app prompt

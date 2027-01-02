@@ -19,10 +19,10 @@
   `handle_disk_change_key` claims to return `true` only once the prompt is
   dismissed, but an unknown key returns `true` too; the doc links to
   `checktime_all` and `AppTheme` look unresolvable (rustdoc not run); a comment
-  in `mod.rs` puts the readonly dual write in `check_recovery_on_open`, but it
-  is in `check_recovery_locked`; the doc of `indent_flash_bg` in `theme.rs` says
-  150 ms, but `INDENT_FLASH_DURATION` is 75 ms; three doc links to `HOVER_DELAY`
-  do not resolve, since it is private to `event_loop.rs`; the doc of
-  `build_slot` names `wait_for_initial_result`, which is gone, and says
+  in `startup.rs` puts the readonly dual write in `check_recovery_on_open`, but
+  it is in `check_recovery_locked`; the doc of `indent_flash_bg` in `theme.rs`
+  says 150 ms, but `INDENT_FLASH_DURATION` is 75 ms; three doc links to
+  `HOVER_DELAY` do not resolve, since it is private to `event_loop.rs`; the doc
+  of `build_slot` names `wait_for_initial_result`, which is gone, and says
   `App::new` always passes a path; `slots_mut` names `active_slot_mut` and
   `load_stdin_buffer` names `event_loop::handle_key`, which do not exist.
