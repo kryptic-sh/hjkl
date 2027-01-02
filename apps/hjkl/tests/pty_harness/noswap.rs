@@ -5,7 +5,7 @@
 //! `hjkl` binary under a pty with an inspectable, session-isolated
 //! `XDG_CACHE_HOME` and asserts no `.swp` file ever lands under
 //! `<cache_dir>/hjkl/swap/` — neither the immediate on-open arm (the
-//! PID-lock swap `App::new` writes before `main` applies `-n`, then removes)
+//! PID-lock swap `App::new` writes before `run` applies `-n`, then removes)
 //! nor the idle-write sweep after an edit. A control run without `-n`
 //! proves the opposite: the same edit DOES produce a `.swp` file, so the
 //! `-n` assertion isn't vacuously true.

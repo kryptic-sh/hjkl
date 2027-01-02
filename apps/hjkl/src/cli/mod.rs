@@ -305,7 +305,11 @@ fn apply_vim_tokens(args: &mut Args, vim_tokens: &[String]) -> Vec<String> {
 /// document this in your scripts if ordering matters.
 fn parse_argv(raw: Vec<String>) -> Result<(Args, Vec<String>)> {
     let (clap_argv, vim_tokens) = split_vim_tokens(raw);
-    let cli = Cli::parse_from(clap_argv);
+    // clap's errors quote the arguments, so a command line it refuses is
+    // reported from a second parse, with control characters shown as symbols.
+    let cli = Cli::try_parse_from(&clap_argv).unwrap_or_else(|_| {
+        Cli::parse_from(clap_argv.iter().map(|arg| crate::printable::name(arg)))
+    });
     // Seed headless flag + -c commands before apply_vim_tokens so that the
     // `args.headless` check inside it can route unknown +cmd tokens correctly.
     let mut args = Args {
@@ -372,7 +376,7 @@ pub fn parse_args() -> Result<Args> {
     let raw: Vec<String> = std::env::args().collect();
     let (args, warnings) = parse_argv(raw)?;
     for w in warnings {
-        eprintln!("{w}");
+        eprintln!("{}", crate::printable::message(&w));
     }
     Ok(args)
 }

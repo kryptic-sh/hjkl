@@ -5,6 +5,7 @@ use ratatui::style::Color;
 use ratatui::widgets::Widget;
 
 mod blame;
+mod control_chars;
 mod cursor;
 mod folds;
 mod indent_guides;

@@ -461,7 +461,10 @@ impl App {
                     app.active_editor_mut().set_last_search(Some(pat), true);
                 }
                 Err(e) => {
-                    eprintln!("hjkl: bad search pattern: {e}");
+                    eprintln!(
+                        "hjkl: bad search pattern: {}",
+                        crate::printable::message(&e.to_string())
+                    );
                 }
             }
         }

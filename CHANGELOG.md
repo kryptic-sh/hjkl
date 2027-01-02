@@ -25,6 +25,8 @@ patch bumps.
 ### Fixed
 
 - `-o`, `-O`, `-p` and `-q` take file names literally.
+- Control characters are shown as symbols in virtual text, gutter marks and
+  printed messages.
 - A config parse error in a file with CRLF line endings quotes the line without
   its carriage return.
 - The stash picker applies, pops and drops the stash in the row, also when

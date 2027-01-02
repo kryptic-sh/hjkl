@@ -4,6 +4,8 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::PathBuf;
 
+use crate::printable;
+
 /// `-r` (bare): enumerate `hjkl_app::swap::swap_dir()` for `*.swp` files,
 /// read each header, and print a concise listing to stdout. Mirrors
 /// `vim -r` (bare form, which lists swap files instead of opening one).
@@ -53,8 +55,12 @@ fn format_swap_listing(entries: &[(PathBuf, hjkl_app::swap::SwapHeader, bool)]) 
         } else {
             "process gone"
         };
-        let _ = writeln!(out, "  {}", swap_path.display());
-        let _ = writeln!(out, "    file:  {file}");
+        let _ = writeln!(
+            out,
+            "  {}",
+            printable::name(&swap_path.display().to_string())
+        );
+        let _ = writeln!(out, "    file:  {}", printable::name(file));
         let _ = writeln!(out, "    pid:   {} ({status})", header.writer_pid);
         let _ = writeln!(
             out,
@@ -91,5 +97,28 @@ mod tests {
         assert!(out.contains("/cache/hjkl/swap/abc123.swp"), "got: {out}");
         assert!(out.contains("process gone"), "got: {out}");
         assert!(out.contains("999999999"), "got: {out}");
+    }
+
+    #[test]
+    fn a_listing_shows_control_characters_in_names_as_symbols() {
+        let header = hjkl_app::swap::SwapHeader {
+            magic: hjkl_app::swap::SwapHeader::MAGIC,
+            version: hjkl_app::swap::SwapHeader::VERSION,
+            canonical_path: "/tmp/a\u{1b}b\nc".to_string(),
+            file_mtime_unix_ms: 0,
+            write_time_unix_ms: 0,
+            cursor: (0, 0),
+            writer_pid: 1,
+        };
+        let out = format_swap_listing(&[(PathBuf::from("/swap/d\u{7}e.swp"), header, false)]);
+        assert!(out.contains("  /swap/d\u{2407}e.swp\n"), "got: {out:?}");
+        assert!(
+            out.contains("file:  /tmp/a\u{241b}b\u{240a}c\n"),
+            "got: {out:?}"
+        );
+        assert!(
+            out.chars().all(|ch| ch == '\n' || !ch.is_control()),
+            "got: {out:?}"
+        );
     }
 }

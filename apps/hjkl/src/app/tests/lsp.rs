@@ -2938,7 +2938,7 @@ fn auto_completion_pending_times_out_quickly() {
 // spawned language servers (rust-analyzer, gopls, tsserver, …) survived the
 // process exit — `Drop for LspManager` only fire-and-forgets a `ShutdownAll`
 // on a background thread the process exit races. `App::shutdown` is the
-// testable seam that `main` and `run_terminal` call on every exit path.
+// testable seam that `run` and `run_terminal` call on every exit path.
 
 /// With no LSP manager attached (the common case — `lsp.enabled = false` by
 /// default), `App::shutdown` must be a safe no-op: `self.lsp` stays `None`

@@ -9,6 +9,7 @@ use super::{
     BufferView,
     Conceal,
     StyleResolver,
+    paint_virtual_text,
 };
 
 /// Left-frame width reserved by the boxed-blame layout (the `│`/`┌`/`└`
@@ -136,16 +137,7 @@ impl<R: StyleResolver> BufferView<'_, R> {
                         // Lay " title " over the rule, after the corner + one ─.
                         let label = format!(" {title} ");
                         let start = frame_x + 2;
-                        for (i, ch) in label.chars().enumerate() {
-                            let x = start + i as u16;
-                            if x >= right_x {
-                                break;
-                            }
-                            if let Some(cell) = term_buf.cell_mut((x, y)) {
-                                cell.set_char(ch);
-                                cell.set_style(title_style);
-                            }
-                        }
+                        paint_virtual_text(term_buf, (start, y), right_x, &label, title_style);
                     }
                 }
             }

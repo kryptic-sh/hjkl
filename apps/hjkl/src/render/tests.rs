@@ -1667,3 +1667,15 @@ fn ascii_glyphs_cover_the_splash_screen() {
     let buf = draw_twice(&mut app);
     assert!(buf.content.iter().all(|c| c.symbol().is_ascii()));
 }
+
+#[test]
+fn a_finished_frame_holds_no_control_character() {
+    let mut buf = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, 4, 1));
+    buf[(0, 0)].set_symbol("\u{1b}");
+    buf[(1, 0)].set_symbol("\t");
+    buf[(2, 0)].set_symbol("a\u{7}");
+    buf[(3, 0)].set_symbol("z");
+    finish_frame(&mut buf, capr::Glyphs::Unicode);
+    let symbols: Vec<&str> = buf.content.iter().map(|cell| cell.symbol()).collect();
+    assert_eq!(symbols, ["\u{241b}", " ", "\u{2407}", "z"]);
+}

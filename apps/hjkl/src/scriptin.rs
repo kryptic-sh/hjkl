@@ -82,7 +82,11 @@ pub fn replay(app: &mut App, path: &Path) -> ControlFlow<()> {
             }
         }
         Err(e) => {
-            eprintln!("hjkl: -s {}: {e}", path.display());
+            eprintln!(
+                "hjkl: -s {}: {}",
+                crate::printable::name(&path.display().to_string()),
+                crate::printable::message(&e.to_string())
+            );
         }
     }
     ControlFlow::Continue(())

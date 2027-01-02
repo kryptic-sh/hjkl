@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Control characters in hints, blame titles, conceals, signs and listchars are
+  shown as symbols.
+
 ## [0.46.0] - 2026-11-13
 
 ### Changed

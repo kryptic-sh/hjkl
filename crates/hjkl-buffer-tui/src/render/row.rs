@@ -1,5 +1,6 @@
 //! Single-row cell painting, conceal handling, and layered span style resolution.
 
+use hjkl_buffer::sanitize_cell;
 use ratatui::buffer::Buffer as TermBuffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -10,27 +11,6 @@ use super::{
     Conceal,
     StyleResolver,
 };
-
-/// Map a C0/C1 control character or DEL to a printable, single-width glyph so
-/// raw terminal escape sequences embedded in a file (e.g. `ESC`, OSC 52
-/// clipboard writes, title-spoofing) can never reach the terminal when the
-/// buffer is rendered. Tabs are handled separately by the caller and pass
-/// through unchanged; all other (printable) characters are returned as-is.
-///
-/// C0 controls map to the Unicode "Control Pictures" block (U+2400..=U+241F),
-/// DEL to U+2421 (␡). Both are width-1 — matching the `ch.width().unwrap_or(1)`
-/// the width calculation already assigns to control chars — so no column or
-/// cursor math shifts. C1 controls (0x80..=0x9F) have no picture glyph and fall
-/// back to the replacement character.
-pub(super) fn sanitize_control(ch: char) -> char {
-    match ch {
-        '\t' => ch,
-        '\0'..='\u{1f}' => char::from_u32(0x2400 + ch as u32).unwrap_or('\u{fffd}'),
-        '\u{7f}' => '\u{2421}',
-        '\u{80}'..='\u{9f}' => '\u{fffd}',
-        _ => ch,
-    }
-}
 
 struct RowBlockBg {
     block: Option<ratatui::style::Color>,
@@ -234,6 +214,7 @@ impl<R: StyleResolver> BufferView<'_, R> {
                 if col_idx >= ctx.seg_start {
                     let style = self.resolve_base_cell_style(ctx, byte_offset, span_scratch);
                     for rch in conc.replacement.chars() {
+                        let rch = sanitize_cell(rch);
                         let rwidth = rch.width().unwrap_or(1) as u16;
                         if screen_x + rwidth > ctx.row_end_x {
                             break;
@@ -314,10 +295,10 @@ impl<R: StyleResolver> BufferView<'_, R> {
             if let Some(lc) = self.listchars {
                 // tab_lead occupies the first cell
                 if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
-                    cell.set_char(lc.tab_lead);
+                    cell.set_char(sanitize_cell(lc.tab_lead));
                     cell.set_style(style);
                 }
-                let fill_ch = lc.tab_fill.unwrap_or(' ');
+                let fill_ch = sanitize_cell(lc.tab_fill.unwrap_or(' '));
                 for k in 1..width {
                     if let Some(cell) = term_buf.cell_mut((screen_x + k, y)) {
                         cell.set_char(fill_ch);
@@ -350,11 +331,11 @@ impl<R: StyleResolver> BufferView<'_, R> {
                 ch
             };
             if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
-                cell.set_char(sanitize_control(display_ch));
+                cell.set_char(sanitize_cell(display_ch));
                 cell.set_style(style);
             }
         } else if let Some(cell) = term_buf.cell_mut((screen_x, y)) {
-            cell.set_char(sanitize_control(ch));
+            cell.set_char(sanitize_cell(ch));
             cell.set_style(style);
         }
     }
@@ -395,7 +376,7 @@ impl<R: StyleResolver> BufferView<'_, R> {
             && screen_x < ctx.row_end_x
             && let Some(cell) = term_buf.cell_mut((screen_x, ctx.y))
         {
-            cell.set_char(eol_ch);
+            cell.set_char(sanitize_cell(eol_ch));
             cell.set_style(Style::default());
             screen_x += 1;
         }

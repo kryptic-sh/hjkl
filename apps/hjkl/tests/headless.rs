@@ -770,3 +770,35 @@ fn headless_failed_edit_sets_exit_1() {
         "the buffer must stay on the first file after the failed :e"
     );
 }
+
+/// An error that quotes a command shows its control characters as symbols.
+#[test]
+fn headless_errors_are_printed_without_control_characters() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // Windows allows no control character in a file name.
+    let name = if cfg!(unix) { "a\u{7}b.txt" } else { "ab.txt" };
+    let path = dir.path().join(name);
+
+    let output = headless_in(home.path(), dir.path(), &path, &["zz\u{7}q", "q!"]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E492"), "got: {stderr:?}");
+    assert!(stderr.contains("zz\u{2407}q"), "got: {stderr:?}");
+    assert!(!stderr.contains('\u{7}'), "got: {stderr:?}");
+}
+
+/// A refused command line is quoted with control characters as symbols.
+#[test]
+fn a_usage_error_is_printed_without_control_characters() {
+    let home = tempfile::tempdir().unwrap();
+    let output = headless(home.path())
+        .arg("--no\u{7}such")
+        .output()
+        .expect("hjkl binary");
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--no\u{2407}such"), "got: {stderr:?}");
+    assert!(!stderr.contains('\u{7}'), "got: {stderr:?}");
+}

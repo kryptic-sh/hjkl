@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `sanitize_control` and `sanitize_cell`: control characters as symbols, for
+  text on its way to a terminal.
+
 ## [0.45.0] - 2026-11-04
 
 ### Added

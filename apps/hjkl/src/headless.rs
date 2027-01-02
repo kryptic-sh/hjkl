@@ -41,6 +41,7 @@ use crate::app::{
     App,
     Origin,
 };
+use crate::printable;
 
 /// Run in headless (script) mode.
 ///
@@ -88,7 +89,7 @@ pub fn run(files: Vec<PathBuf>, commands: Vec<String>) -> Result<i32> {
                 // buffer inside the App): the E484 message already names the
                 // file, so report it without repeating the path and move on to
                 // the next file.
-                eprintln!("hjkl: {e}");
+                eprintln!("hjkl: {}", printable::message(&e.to_string()));
                 exit_code = 1;
                 continue;
             }
@@ -121,7 +122,11 @@ fn dispatch_commands(app: &mut App, commands: &[String], display_name: &str, exi
         let cmd = cmd.strip_prefix(':').unwrap_or(cmd);
         let outcome = app.dispatch_ex_from(cmd, Origin::Script);
         if let Some(msg) = outcome.error_text() {
-            eprintln!("hjkl: {display_name}: {msg}");
+            eprintln!(
+                "hjkl: {}: {}",
+                printable::name(display_name),
+                printable::message(msg)
+            );
             *exit_code = 1;
         }
         if outcome.exit {

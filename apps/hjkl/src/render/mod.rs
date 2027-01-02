@@ -22,6 +22,7 @@ mod window_view;
 use hjkl_statusline::Color as SlColor;
 use ratatui::{
     Frame,
+    buffer::Buffer,
     layout::{
         Constraint,
         Direction,
@@ -109,11 +110,24 @@ pub fn buffer_background_style(app: &App) -> Style {
 
 pub fn frame(frame: &mut Frame, app: &mut App) {
     draw(frame, app);
-    // Last step of every frame, the splash screen's early return included: in
-    // ASCII mode map every cell — chrome and buffer text alike — so nothing
-    // outside ASCII reaches the terminal. Width is preserved, so the cell
-    // grid and the cursor stay in step.
-    capr::sanitize_glyphs(frame.buffer_mut(), app.glyphs, &[]);
+    finish_frame(frame.buffer_mut(), app.glyphs);
+}
+
+/// Last step of every frame, the splash screen's early return included.
+///
+/// The backend prints each cell's symbol as it is, so a control character
+/// left in any cell is shown as a symbol here, whoever wrote it. No cell of
+/// the editor carries an escape sequence on purpose. Then, in ASCII mode, map
+/// every cell — chrome and buffer text alike — so nothing outside ASCII
+/// reaches the terminal. Both preserve width, so the cell grid and the cursor
+/// stay in step.
+fn finish_frame(buf: &mut Buffer, glyphs: capr::Glyphs) {
+    for cell in &mut buf.content {
+        if let Some(control) = cell.symbol().chars().find(|ch| ch.is_control()) {
+            cell.set_char(hjkl_buffer::sanitize_cell(control));
+        }
+    }
+    capr::sanitize_glyphs(buf, glyphs, &[]);
 }
 
 fn draw(frame: &mut Frame, app: &mut App) {

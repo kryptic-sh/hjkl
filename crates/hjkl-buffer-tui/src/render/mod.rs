@@ -46,7 +46,6 @@ use ratatui::buffer::Buffer as TermBuffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::Widget;
-#[cfg(test)]
 use unicode_width::UnicodeWidthChar;
 
 use hjkl_buffer::wrap::wrap_segments;
@@ -56,6 +55,7 @@ use hjkl_buffer::{
     View,
     Viewport,
     Wrap,
+    sanitize_cell,
 };
 
 #[cfg(test)]
@@ -66,7 +66,7 @@ use folds::{
 };
 use gutter::signs_sorted_by_row;
 #[cfg(test)]
-use row::sanitize_control;
+use hjkl_buffer::sanitize_control;
 
 thread_local! {
     /// Reusable per-frame line buffers. `String::clear()` retains each buffer's
@@ -335,6 +335,41 @@ fn prefetch_lines<'a>(
         }
     };
     (total_rows, line_at)
+}
+
+/// Write `text`, which is not buffer text, from `(x, y)` up to column `right`,
+/// each character filtered and measured as the row painter does. A character
+/// of no width is left out: in a cell of its own, with nothing drawn over it,
+/// the cells after it could land a column to the left.
+fn paint_virtual_text(
+    term_buf: &mut TermBuffer,
+    (mut x, y): (u16, u16),
+    right: u16,
+    text: &str,
+    style: Style,
+) {
+    for ch in text.chars() {
+        let ch = sanitize_cell(ch);
+        let width = ch.width().unwrap_or(1) as u16;
+        if width == 0 {
+            continue;
+        }
+        if x >= right || width > right - x {
+            break;
+        }
+        if let Some(cell) = term_buf.cell_mut((x, y)) {
+            cell.set_char(ch);
+            cell.set_style(style);
+        }
+        // The cells a wide character covers must not keep what was there.
+        for covered in x + 1..x + width {
+            if let Some(cell) = term_buf.cell_mut((covered, y)) {
+                cell.set_char(' ');
+                cell.set_style(style);
+            }
+        }
+        x += width;
+    }
 }
 
 impl<R: StyleResolver> Widget for BufferView<'_, R> {
@@ -757,16 +792,7 @@ impl<R: StyleResolver> BufferView<'_, R> {
             let x = text_area.x + x_off as u16;
             let y = text_area.y + sr as u16;
             let right = text_area.x + text_area.width;
-            for (i, ch) in hint.text.chars().enumerate() {
-                let cx = x + i as u16;
-                if cx >= right {
-                    break;
-                }
-                if let Some(cell) = term_buf.cell_mut((cx, y)) {
-                    cell.set_char(ch);
-                    cell.set_style(hint.style);
-                }
-            }
+            paint_virtual_text(term_buf, (x, y), right, &hint.text, hint.style);
         }
     }
 
@@ -924,7 +950,7 @@ impl<R: StyleResolver> BufferView<'_, R> {
                             // Only paint guide if the cell currently holds a space
                             // (i.e., leading whitespace was painted there).
                             if cell.symbol() == " " {
-                                cell.set_char(self.indent_guide_char);
+                                cell.set_char(sanitize_cell(self.indent_guide_char));
                                 // Preserve bg; only set fg.
                                 let existing = cell.style();
                                 cell.set_style(existing.fg(fg));

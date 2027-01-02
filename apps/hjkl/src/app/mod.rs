@@ -751,7 +751,7 @@ pub struct App {
     /// `false` disables swap-file writing for the whole session (`-n`, vim /
     /// nvim `-n` parity). Default `true` — every `App::new` starts with
     /// swap enabled (so the constructor's own `arm_swap_on_open(0)` behaves
-    /// normally); `main` flips this off post-construction via
+    /// normally); `run` in main.rs flips this off post-construction via
     /// [`Self::disable_swapfiles`] when `-n` is passed. Gates
     /// `write_swap_for_slot` and `arm_swap_on_open` (issue #185).
     pub(crate) swapfile_enabled: bool,

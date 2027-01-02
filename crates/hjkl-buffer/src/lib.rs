@@ -51,6 +51,7 @@ pub mod listchars;
 mod motion;
 mod position;
 mod rope;
+mod sanitize;
 pub mod search;
 mod selection;
 mod span;
@@ -97,6 +98,10 @@ pub use motion::{
     is_keyword_char,
 };
 pub use position::Position;
+pub use sanitize::{
+    sanitize_cell,
+    sanitize_control,
+};
 pub use search::search_match_ranges;
 pub use selection::{
     RowSpan,

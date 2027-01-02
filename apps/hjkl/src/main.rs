@@ -4,7 +4,7 @@
 // the hot path and is heavily allocation-bound (every subtree node is a
 // short-lived `malloc`); mimalloc's segmented free-list outperforms
 // glibc's ptmalloc on this exact workload. The TS C core allocates
-// through its own callbacks, which `main` reroutes to mimalloc with
+// through its own callbacks, which `run` reroutes to mimalloc with
 // `hjkl_bonsai::install_mimalloc_allocator`.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -25,6 +25,7 @@ mod picker;
 mod picker_action;
 mod picker_git;
 mod picker_sources;
+mod printable;
 mod render;
 mod save;
 mod scriptin;
@@ -58,6 +59,7 @@ use std::path::{
     Path,
     PathBuf,
 };
+use std::process::ExitCode;
 use swap_list::list_swap_files;
 use tracing_subscriber::EnvFilter;
 use ttyr::backend::TtyrBackend;
@@ -74,7 +76,7 @@ use ttyr::terminal::{
 /// # Safety
 ///
 /// `set_var` is `unsafe` in Rust 2024 because it is not thread-safe. This
-/// function is called near the top of `main`, strictly before any threads
+/// function is called near the top of `run`, strictly before any threads
 /// are spawned (tracing subscriber, LSP manager, etc.), so the invariant is
 /// upheld here.
 fn prepend_anvil_path() {
@@ -98,7 +100,26 @@ fn prepend_anvil_path() {
     }
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        // As returning the error from `main` would print it, but an error can
+        // quote a file's name or content.
+        Err(e) => {
+            // Not `eprintln!`, which panics when stderr cannot be written and
+            // so changes the exit code.
+            let _ = writeln!(
+                io::stderr(),
+                "Error: {}",
+                printable::message(&format!("{e:?}"))
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Parse the command line and run the mode it asks for.
+fn run() -> Result<()> {
     // Route tree-sitter's C-side allocations through mimalloc. This must be
     // the first statement: it overwrites process-global allocator callbacks,
     // and any tree-sitter object allocated before the swap would later be
@@ -256,7 +277,7 @@ fn load_user_config(args: &Args) -> UserConfig {
     let (cfg, cfg_source) = match cfg {
         Ok(pair) => pair,
         Err(e) => {
-            eprintln!("hjkl: config error: {e}");
+            eprintln!("hjkl: config error: {}", printable::message(&e.to_string()));
             std::process::exit(2);
         }
     };
@@ -286,7 +307,10 @@ fn load_user_config(args: &Args) -> UserConfig {
     {
         use hjkl_config::Validate;
         if let Err(e) = cfg.validate() {
-            eprintln!("hjkl: config validation: {e}");
+            eprintln!(
+                "hjkl: config validation: {}",
+                printable::message(&e.to_string())
+            );
             std::process::exit(2);
         }
     }
@@ -318,7 +342,7 @@ fn build_app(
         &cfg.editor.glyph_mode,
     );
     for w in glyph_warnings {
-        eprintln!("{w}");
+        eprintln!("{}", printable::message(&w));
     }
     let base_app = app::App::new(initial_file, readonly, line, pattern)?
         .with_glyphs(glyph_mode.resolve())
@@ -365,7 +389,10 @@ fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_
             hjkl_fs::read::caps::STDIN,
         ) {
             Ok(stdin_text) => app.load_stdin_buffer(&stdin_text),
-            Err(e) => eprintln!("hjkl: reading stdin: {e}"),
+            Err(e) => eprintln!(
+                "hjkl: reading stdin: {}",
+                printable::message(&e.to_string())
+            ),
         }
     }
     // Load any additional files (argv order beyond the first). By default
@@ -375,13 +402,13 @@ fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_
     // ex line, so its name is taken literally. Errors are printed to stderr (a
     // layout's are shown in the editor) but do not abort — the editor opens
     // with whatever could be loaded. This only affects the TUI path —
-    // headless/embed/nvim-api already exited in `main`.
+    // headless/embed/nvim-api already exited in `run`.
     let extra_files: Vec<PathBuf> = files.into_iter().skip(1).collect();
     match layout {
         FileLayout::Buffers => {
             for path in extra_files {
                 if let Err(e) = app.open_extra(path) {
-                    eprintln!("hjkl: {e}");
+                    eprintln!("hjkl: {}", printable::message(&e.to_string()));
                 }
             }
         }
@@ -555,7 +582,10 @@ fn init_tracing() {
     let data_dir = match hjkl_config::data_dir("hjkl") {
         Ok(dir) => dir,
         Err(e) => {
-            eprintln!("hjkl: tracing disabled (data_dir): {e}");
+            eprintln!(
+                "hjkl: tracing disabled (data_dir): {}",
+                printable::message(&e.to_string())
+            );
             return;
         }
     };
@@ -563,8 +593,9 @@ fn init_tracing() {
     let log_dir = data_dir.join("logs");
     if let Err(e) = std::fs::create_dir_all(&log_dir) {
         eprintln!(
-            "hjkl: tracing disabled (create log dir {}): {e}",
-            log_dir.display()
+            "hjkl: tracing disabled (create log dir {}): {}",
+            printable::name(&log_dir.display().to_string()),
+            printable::message(&e.to_string())
         );
         return;
     }
@@ -578,8 +609,9 @@ fn init_tracing() {
         Ok(f) => f,
         Err(e) => {
             eprintln!(
-                "hjkl: tracing disabled (open log file {}): {e}",
-                log_path.display()
+                "hjkl: tracing disabled (open log file {}): {}",
+                printable::name(&log_path.display().to_string()),
+                printable::message(&e.to_string())
             );
             return;
         }

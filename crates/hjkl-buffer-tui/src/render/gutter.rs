@@ -1,5 +1,6 @@
 //! Gutter column painting (line numbers, signs, and fold indicators).
 
+use hjkl_buffer::sanitize_cell;
 use ratatui::buffer::Buffer as TermBuffer;
 use ratatui::layout::Rect;
 
@@ -64,7 +65,7 @@ impl<R: StyleResolver> BufferView<'_, R> {
             return;
         };
         if let Some(cell) = term_buf.cell_mut((sign_x, y)) {
-            cell.set_char(sign.ch);
+            cell.set_char(sanitize_cell(sign.ch));
             cell.set_style(sign.style);
         }
     }
