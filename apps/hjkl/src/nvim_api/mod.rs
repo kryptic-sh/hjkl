@@ -37,6 +37,7 @@ mod input;
 mod options;
 mod params;
 mod server;
+mod tabpage;
 mod window;
 mod wire;
 
@@ -65,7 +66,6 @@ use params::{
     map_get,
     param_buf,
     param_str,
-    param_tabpage,
     param_win,
 };
 use wire::{
@@ -421,66 +421,11 @@ fn dispatch(
         }
 
         // ── tabpage API ───────────────────────────────────────────────────────
-        "nvim_list_tabpages" => {
-            let handles: Vec<Value> = (0..app.tabs.len() as u64).map(tab_handle).collect();
-            ok(stdout, msgid, Value::Array(handles))
-        }
-
+        "nvim_list_tabpages" => tabpage::list_tabpages(app, stdout, msgid),
         "nvim_get_current_tabpage" => ok(stdout, msgid, tab_handle(app.active_tab as u64)),
-
-        "nvim_set_current_tabpage" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let id = match param_tabpage(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.active_tab as u64,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            if id as usize >= app.tabs.len() {
-                return err(stdout, msgid, "invalid tabpage");
-            }
-            app.switch_tab(id as usize);
-            settle(app);
-            ok(stdout, msgid, Value::Nil)
-        }
-
-        "nvim_tabpage_list_wins" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let id = match param_tabpage(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.active_tab as u64,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            match app.nvim_tab_window_ids(id as usize) {
-                Some(wins) => {
-                    let handles: Vec<Value> = wins.into_iter().map(win_handle).collect();
-                    ok(stdout, msgid, Value::Array(handles))
-                }
-                None => err(stdout, msgid, "invalid tabpage"),
-            }
-        }
-
-        "nvim_tabpage_is_valid" => {
-            let p = match as_array(params) {
-                Ok(p) => p,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            let id = match param_tabpage(p, 0) {
-                Ok(Some(id)) => id,
-                Ok(None) => app.active_tab as u64,
-                Err(e) => return err(stdout, msgid, &e),
-            };
-            ok(
-                stdout,
-                msgid,
-                Value::Boolean((id as usize) < app.tabs.len()),
-            )
-        }
+        "nvim_set_current_tabpage" => tabpage::set_current_tabpage(app, params, stdout, msgid),
+        "nvim_tabpage_list_wins" => tabpage::list_wins(app, params, stdout, msgid),
+        "nvim_tabpage_is_valid" => tabpage::is_valid(app, params, stdout, msgid),
 
         // ── buffer line count / current line / byte-range text ────────────────
         "nvim_buf_line_count" => buffer::line_count(app, params, stdout, msgid),
