@@ -1,7 +1,10 @@
 //! Git in the explorer: status rollup, staging, discarding and committing.
 
+use std::path::PathBuf;
+
 use super::ExplorerNode;
 use crate::app::App;
+use crate::app::git_confirm::GitConfirm;
 
 // ── Git status rollup ─────────────────────────────────────────────────────────
 
@@ -123,14 +126,11 @@ impl App {
         if !allow {
             return;
         }
-        self.explorer_git_discard_confirm = Some(node.path);
+        self.git_confirm = Some(GitConfirm::Discard(node.path));
     }
 
     /// Called when the user confirms a git-discard with `y`.
-    pub(crate) fn explorer_commit_git_discard(&mut self) {
-        let Some(path) = self.explorer_git_discard_confirm.take() else {
-            return;
-        };
+    pub(crate) fn explorer_commit_git_discard(&mut self, path: PathBuf) {
         let Some(root) = hjkl_app::git::repo_root(&path) else {
             self.bus.error("Git discard failed: path not in a repo");
             return;
@@ -198,19 +198,5 @@ impl App {
         let slot_idx = self.focused_slot_idx();
         self.slots[slot_idx].commit_ctx =
             Some(crate::app::buffer_slot::CommitCtx { root, msg_file });
-    }
-
-    /// Route a key when `explorer_git_discard_confirm` is active.
-    pub(crate) fn handle_explorer_git_discard_confirm_key(&mut self, key: ttyr::event::KeyEvent) {
-        use ttyr::event::KeyCode;
-        match key.key {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                self.explorer_commit_git_discard();
-            }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                self.explorer_git_discard_confirm = None;
-            }
-            _ => {} // consume but do nothing
-        }
     }
 }

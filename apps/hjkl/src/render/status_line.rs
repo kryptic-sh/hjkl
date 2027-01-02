@@ -568,13 +568,9 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
         );
     }
 
-    // ── Explorer git-discard confirm ────────────────────────────────────────
-    if let Some(ref path) = app.explorer_git_discard_confirm {
-        let name = path.file_name().map_or_else(
-            || path.to_string_lossy().into_owned(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let content = format!("Discard changes to {name}? (y/n)");
+    // ── Git confirm (discard changes, drop a stash) ─────────────────────────
+    if let Some(confirm) = app.git_confirm.as_ref() {
+        let content = confirm.prompt();
         let padded = format!("{content:<width$}", width = width as usize);
         return (
             Line::from(vec![Span::styled(

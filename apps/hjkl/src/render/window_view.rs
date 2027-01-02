@@ -188,7 +188,7 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
         || app.filter_field.is_some()
         || app.search_field.is_some()
         || app.picker.is_some()
-        || app.explorer_git_discard_confirm.is_some();
+        || app.git_confirm.is_some();
 
     // For non-focused windows, don't show cursor highlight or cursor position.
     let show_cursor = is_focused && !in_prompt;

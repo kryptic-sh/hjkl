@@ -1,4 +1,4 @@
-//! Subprocess git commands for path staging, discard, and commits.
+//! Subprocess git commands for path staging, discard, commits and stashes.
 
 use std::path::Path;
 
@@ -75,6 +75,36 @@ pub fn unstage_path(root: &Path, path: &Path) -> Result<(), String> {
 /// checkout is recursive over all tracked descendants.
 pub fn discard_path(root: &Path, path: &Path) -> Result<(), String> {
     run_git_cmd(root, &["checkout", "--"], path)
+}
+
+// ---------------------------------------------------------------------------
+// Stash picker.
+// ---------------------------------------------------------------------------
+
+/// Apply the stash whose commit is `commit`, and leave it in the list
+/// (`git -C <root> stash apply <commit>`).
+///
+/// # Errors
+///
+/// What git wrote to stderr when it did not apply the whole stash, which is
+/// empty for a plain conflict, or why git could not be run. The working tree
+/// may have been written to even then.
+pub fn stash_apply(root: &Path, commit: git2::Oid) -> Result<(), String> {
+    let id = commit.to_string();
+    run_git_cmd(root, &["stash", "apply"], Path::new(&id))
+}
+
+/// Drop the stash at `index` in the list (`git -C <root> stash drop
+/// refs/stash@{<index>}`). git takes no commit id here, so the caller looks the
+/// index up right before.
+///
+/// # Errors
+///
+/// What git wrote to stderr, or why git could not be run.
+pub fn stash_drop(root: &Path, index: usize) -> Result<(), String> {
+    // Spelled out: beside a branch named `stash`, git refuses `stash@{n}`.
+    let entry = format!("refs/stash@{{{index}}}");
+    run_git_cmd(root, &["stash", "drop"], Path::new(&entry))
 }
 
 // ---------------------------------------------------------------------------

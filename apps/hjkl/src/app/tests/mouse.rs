@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::git_confirm::GitConfirm;
 
 // ── P11: MouseFlags unit tests ─────────────────────────────────────────────
 
@@ -371,7 +372,7 @@ fn mouse_input_is_ignored_while_a_prompt_is_pending() {
         "confirming_substitute",
         "pending_disk_change",
         "pending_recovery",
-        "explorer_git_discard_confirm",
+        "git_confirm",
         "filter_prompt",
         "command_prompt",
         "search_prompt",
@@ -407,8 +408,8 @@ fn mouse_input_is_ignored_while_a_prompt_is_pending() {
                     swap_path: path_a.with_extension("swp"),
                 });
             }
-            "explorer_git_discard_confirm" => {
-                app.explorer_git_discard_confirm = Some(path_a.clone());
+            "git_confirm" => {
+                app.git_confirm = Some(GitConfirm::Discard(path_a.clone()));
             }
             "filter_prompt" => {
                 app.open_filter_prompt(0, 0, Origin::Typed);

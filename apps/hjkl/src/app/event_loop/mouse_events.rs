@@ -36,7 +36,7 @@ impl App {
             || self.confirming_substitute.is_some()
             || self.pending_disk_change.is_some()
             || self.pending_recovery.is_some()
-            || self.explorer_git_discard_confirm.is_some()
+            || self.git_confirm.is_some()
             || self.info_popup.is_some()
         {
             return MouseOutcome::Continue;

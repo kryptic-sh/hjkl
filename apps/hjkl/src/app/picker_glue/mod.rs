@@ -247,9 +247,9 @@ impl App {
             AppAction::CheckoutBranch(name) => self.do_checkout_branch(&name),
             AppAction::CheckoutTag(name) => self.do_checkout_tag(&name),
             AppAction::FetchRemote(name) => self.do_fetch_remote(&name),
-            AppAction::StashApply(idx) => self.do_stash_apply(idx),
-            AppAction::StashPop(idx) => self.do_stash_pop(idx),
-            AppAction::StashDrop(idx) => self.do_stash_drop(idx),
+            AppAction::StashApply(oid) => self.do_stash_apply(oid),
+            AppAction::StashPop(oid) => self.do_stash_pop(oid),
+            AppAction::StashDrop(oid) => self.confirm_stash_drop(oid),
             AppAction::JumpToRowCol(row, col) => {
                 self.active_editor_mut().jump_cursor(row, col);
             }

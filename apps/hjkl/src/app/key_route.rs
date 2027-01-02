@@ -41,7 +41,7 @@ impl App {
     ///
     /// Every origin answers a prompt that is open — the `:` / `!` / `/` / `?`
     /// fields, the `:s///c` confirm, the crash-recovery and disk-change
-    /// prompts and the explorer git-discard confirm — because a key that
+    /// prompts and the git confirm question — because a key that
     /// cannot answer a prompt would leave it stuck. Only a typed key also
     /// enters the typed-only UI paths: Ctrl-C quit and prompt cancel, the hop,
     /// info-popup, context-menu, picker and command-line-window overlays, the
@@ -318,11 +318,11 @@ impl App {
         None
     }
 
-    /// The git-discard confirm, or an open `:` / `!` / `/` / `?` prompt.
+    /// A git confirm, or an open `:` / `!` / `/` / `?` prompt.
     fn prompt_key(&mut self, key: &KeyEvent, typed: bool) -> Option<KeyOutcome> {
-        // ── Explorer git-discard confirm ──────────────────────────
-        if self.explorer_git_discard_confirm.is_some() {
-            self.handle_explorer_git_discard_confirm_key(key.clone());
+        // ── Git confirm (discard changes, drop a stash) ───────────
+        if self.git_confirm.is_some() {
+            self.handle_git_confirm_key(key);
             return Some(KeyOutcome::Continue);
         }
 

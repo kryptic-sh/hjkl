@@ -58,6 +58,7 @@ pub mod explorer;
 mod focus;
 mod format;
 mod fs_watch;
+mod git_confirm;
 pub mod git_hunks;
 mod git_refresh;
 pub mod hop;
@@ -327,10 +328,8 @@ pub struct App {
     /// via `hjkl_config::write_key_at` — set once via `with_config_path`,
     /// same lifecycle as `with_config`.
     pub(crate) config_path: Option<PathBuf>,
-    /// Pending explorer git-discard confirmation. `None` when not confirming.
-    /// Carries the absolute path of the node whose worktree changes will be
-    /// discarded when the user presses `y`.
-    pub(crate) explorer_git_discard_confirm: Option<std::path::PathBuf>,
+    /// The git action waiting for a `y`. `None` when not asking.
+    pub(crate) git_confirm: Option<git_confirm::GitConfirm>,
     /// Entries the explorers moved to the trash, as `(original_file_name,
     /// trash_path)`. A create of that name restores the newest, which makes
     /// `dd` + `p` a move. One for the app, so that a cut can be pasted into

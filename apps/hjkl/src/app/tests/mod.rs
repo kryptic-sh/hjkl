@@ -660,6 +660,7 @@ pub mod ex;
 pub mod explorer;
 pub mod explorer_no_overwrite;
 pub mod formatter;
+pub mod git_stash;
 pub mod hop;
 pub mod key_event_kind;
 pub mod keymap;

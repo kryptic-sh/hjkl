@@ -50,6 +50,8 @@ pub use commands::{
     discard_path,
     repo_root,
     stage_path,
+    stash_apply,
+    stash_drop,
     unstage_path,
 };
 pub use hunks::{

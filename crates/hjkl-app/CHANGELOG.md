@@ -8,6 +8,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `git::stash_apply` and `git::stash_drop`, which run `git stash`.
+
+### Changed (BREAKING)
+
+- `AppAction::StashApply`, `StashPop` and `StashDrop` carry the stash's commit
+  id (`git2::Oid`) instead of its index, which names another stash once the list
+  has changed. The app looks the index up just before acting.
+
 ### Fixed
 
 - The `git` functions no longer act on the repository `GIT_DIR` or

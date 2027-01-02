@@ -262,9 +262,9 @@ impl PickerLogic for GitStashPicker {
             .items
             .lock()
             .ok()
-            .and_then(|g| g.get(idx).map(|i| i.index))
+            .and_then(|g| g.get(idx).map(|i| i.oid))
         {
-            Some(stash_idx) => PickerAction::Custom(Box::new(AppAction::StashApply(stash_idx))),
+            Some(oid) => PickerAction::Custom(Box::new(AppAction::StashApply(oid))),
             None => PickerAction::None,
         }
     }
@@ -273,22 +273,22 @@ impl PickerLogic for GitStashPicker {
         if self.is_sentinel.load(Ordering::Acquire) && idx == 0 {
             return None;
         }
-        let stash_idx = self
+        let oid = self
             .items
             .lock()
             .ok()
-            .and_then(|g| g.get(idx).map(|i| i.index))?;
+            .and_then(|g| g.get(idx).map(|i| i.oid))?;
         // Alt+P / Alt+D so plain p/d stay free for filter input.
         if !key.alt {
             return None;
         }
         match key.key {
-            hjkl_engine::Key::Char('p') => Some(PickerAction::Custom(Box::new(
-                AppAction::StashPop(stash_idx),
-            ))),
-            hjkl_engine::Key::Char('d') => Some(PickerAction::Custom(Box::new(
-                AppAction::StashDrop(stash_idx),
-            ))),
+            hjkl_engine::Key::Char('p') => {
+                Some(PickerAction::Custom(Box::new(AppAction::StashPop(oid))))
+            }
+            hjkl_engine::Key::Char('d') => {
+                Some(PickerAction::Custom(Box::new(AppAction::StashDrop(oid))))
+            }
             _ => None,
         }
     }

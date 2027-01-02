@@ -1,6 +1,9 @@
 //! Git actions: the pickers over git data and what their rows do.
 
-use std::path::PathBuf;
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use git2::{
     BranchType,
@@ -14,6 +17,7 @@ use hjkl_engine::{
     Settings,
 };
 
+use crate::app::git_confirm::GitConfirm;
 use crate::app::{
     App,
     BufferSlot,
@@ -367,54 +371,105 @@ impl App {
         }
     }
 
-    pub(crate) fn do_stash_apply(&mut self, idx: usize) {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let Ok(mut repo) = git2::Repository::discover(&cwd) else {
-            self.bus.error("git: not in a repo");
+    pub(crate) fn do_stash_apply(&mut self, oid: git2::Oid) {
+        let Some((repo, idx, _)) = self.locate_stash(oid) else {
             return;
         };
-        let mut opts = git2::StashApplyOptions::new();
-        match repo.stash_apply(idx, Some(&mut opts)) {
-            Ok(()) => {
-                self.bus.info(format!("applied stash@{{{idx}}}"));
-                self.checktime_all();
-            }
-            Err(e) => {
-                self.bus.error(format!("stash apply conflict — {e}"));
-            }
+        if self.run_stash_apply(&repo, oid, "apply") {
+            self.bus.info(format!("applied stash@{{{idx}}}"));
         }
     }
 
-    pub(crate) fn do_stash_pop(&mut self, idx: usize) {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let Ok(mut repo) = git2::Repository::discover(&cwd) else {
-            self.bus.error("git: not in a repo");
+    /// Apply the stash, then drop it only if git applied all of it.
+    pub(crate) fn do_stash_pop(&mut self, oid: git2::Oid) {
+        let Some((repo, idx, _)) = self.locate_stash(oid) else {
             return;
         };
-        let mut opts = git2::StashApplyOptions::new();
-        match repo.stash_pop(idx, Some(&mut opts)) {
+        if !self.run_stash_apply(&repo, oid, "pop") {
+            return;
+        }
+        // Looked up again: the list may have moved while git ran. As in
+        // `do_stash_drop`, the moment up to the drop cannot be closed.
+        let dropped = match find_stash(&repo, oid) {
+            Ok(Some((now, _))) => hjkl_app::git::stash_drop(git_dir_of(&repo), now)
+                .map_err(|stderr| why_failed(&stderr)),
+            Ok(None) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
+        match dropped {
             Ok(()) => {
                 self.bus.info(format!("popped stash@{{{idx}}}"));
-                self.checktime_all();
             }
-            Err(e) => {
-                self.bus.error(format!("stash pop conflict — {e}"));
+            Err(why) => {
+                self.bus
+                    .error(format!("git: stash applied, but not dropped — {why}"));
             }
         }
     }
 
-    pub(crate) fn do_stash_drop(&mut self, idx: usize) {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let Ok(mut repo) = git2::Repository::discover(&cwd) else {
-            self.bus.error("git: not in a repo");
+    /// Run `git stash apply` for `oid` and report a failure as one of `verb`.
+    /// `true` when git applied it.
+    fn run_stash_apply(&mut self, repo: &git2::Repository, oid: git2::Oid, verb: &str) -> bool {
+        let were_unmerged = has_unmerged(repo);
+        let outcome = hjkl_app::git::stash_apply(git_dir_of(repo), oid);
+        // A failed apply can have written files too. Reloads are reported
+        // first, so that the stash's message is the one left showing.
+        self.checktime_all();
+        let Err(stderr) = outcome else {
+            return true;
+        };
+        // git exits with an error for a conflict and for a refusal alike.
+        let conflicted = !were_unmerged && has_unmerged(repo);
+        self.bus.error(stash_failure(verb, conflicted, &stderr));
+        false
+    }
+
+    /// Ask before [`Self::do_stash_drop`], naming the stash by its message.
+    pub(crate) fn confirm_stash_drop(&mut self, oid: git2::Oid) {
+        let Some((_, _, message)) = self.locate_stash(oid) else {
             return;
         };
-        match repo.stash_drop(idx) {
+        self.git_confirm = Some(GitConfirm::DropStash { oid, message });
+    }
+
+    pub(crate) fn do_stash_drop(&mut self, oid: git2::Oid) {
+        let Some((repo, idx, _)) = self.locate_stash(oid) else {
+            return;
+        };
+        // git drops by position only, so the lookup and the drop are two
+        // steps: a stash made or dropped in the moment between them cannot be
+        // excluded.
+        match hjkl_app::git::stash_drop(git_dir_of(&repo), idx) {
             Ok(()) => {
                 self.bus.info(format!("dropped stash@{{{idx}}}"));
             }
+            Err(stderr) => {
+                self.bus
+                    .error(format!("git: stash drop failed — {}", why_failed(&stderr)));
+            }
+        }
+    }
+
+    /// The repository, and the index and message of the stash whose commit is
+    /// `oid`, read now. `None` once the reason has been reported.
+    fn locate_stash(&mut self, oid: git2::Oid) -> Option<(git2::Repository, usize, String)> {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let Ok(repo) = git2::Repository::discover(&cwd) else {
+            self.bus.error("git: not in a repo");
+            return None;
+        };
+        match find_stash(&repo, oid) {
+            Ok(Some((idx, message))) => Some((repo, idx, message)),
+            Ok(None) => {
+                let id = oid.to_string();
+                let short = id.get(..7).unwrap_or(&id);
+                self.bus
+                    .error(format!("git: stash {short} is gone — nothing done"));
+                None
+            }
             Err(e) => {
-                self.bus.error(format!("git: stash drop failed — {e}"));
+                self.bus.error(format!("git: {e}"));
+                None
             }
         }
     }
@@ -458,6 +513,85 @@ impl App {
             }
         }
     }
+}
+
+/// Where the stash whose commit is `oid` stands in the list now, and its
+/// message.
+///
+/// The list is the reflog of `refs/stash`, newest first, which is what
+/// `stash_foreach` walks; git2's callback for that panics on a message that is
+/// not UTF-8. `git stash store` can list one commit twice: the newest entry is
+/// taken, and since both hold the same changes, applying either is the same and
+/// dropping one leaves the commit listed.
+fn find_stash(
+    repo: &git2::Repository,
+    oid: git2::Oid,
+) -> Result<Option<(usize, String)>, git2::Error> {
+    let log = repo.reflog("refs/stash")?;
+    let found = log
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| entry.id_new() == oid)
+        .map(|(idx, entry)| {
+            let message = entry.message_bytes().unwrap_or_default();
+            (idx, String::from_utf8_lossy(message).into_owned())
+        });
+    Ok(found)
+}
+
+/// Where to run git for `repo`. A bare repository has no working tree, and git
+/// says so itself.
+fn git_dir_of(repo: &git2::Repository) -> &Path {
+    repo.workdir().unwrap_or_else(|| repo.path())
+}
+
+/// Whether the index holds unmerged entries, read from disk.
+fn has_unmerged(repo: &git2::Repository) -> bool {
+    repo.index()
+        .and_then(|mut index| {
+            index.read(true)?;
+            Ok(index.has_conflicts())
+        })
+        .unwrap_or(false)
+}
+
+/// The first two lines of what git wrote to stderr, warnings and hints left
+/// out. They name the file that is in the way.
+fn first_lines(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("warning:") && !l.starts_with("hint:"))
+        .take(2)
+        .collect();
+    lines.join(" ")
+}
+
+/// [`first_lines`] of a failure, which git can leave empty.
+fn why_failed(stderr: &str) -> String {
+    let lines = first_lines(stderr);
+    if lines.is_empty() {
+        "git gave no reason".to_owned()
+    } else {
+        lines
+    }
+}
+
+/// The message for a failed apply, as part of the stash `verb`.
+fn stash_failure(verb: &str, conflicted: bool, stderr: &str) -> String {
+    if !conflicted {
+        let why = why_failed(stderr);
+        return format!("git: stash {verb} failed — {why}; the stash is kept");
+    }
+    let mut message =
+        format!("stash {verb} conflict — resolve the conflicted files; the stash is kept");
+    // git can also fail to restore the untracked files of a conflicted stash.
+    let why = first_lines(stderr);
+    if !why.is_empty() {
+        message.push_str(" — ");
+        message.push_str(&why);
+    }
+    message
 }
 
 /// Build a scratch [`BufferSlot`] pre-loaded with `content`. Mirrors
@@ -508,6 +642,22 @@ impl App {
             AppAction::GitRemotes => self.open_git_remotes_picker(),
             AppAction::GitBlameLine => self.toggle_blame_column(),
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_git_gives_no_reason_for_still_reads_as_a_sentence() {
+        for stderr in ["", "warning: LF\nhint: see the manual\n"] {
+            assert_eq!(
+                stash_failure("pop", false, stderr),
+                "git: stash pop failed — git gave no reason; the stash is kept"
+            );
+            assert_eq!(why_failed(stderr), "git gave no reason");
         }
     }
 }

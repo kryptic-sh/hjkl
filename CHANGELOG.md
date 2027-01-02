@@ -11,6 +11,7 @@ patch bumps.
 ### Added
 
 - `hjkl-lsp`: `ServerKey::for_file`, the key of the server a file attaches to.
+- `hjkl-app`: `git::stash_apply` and `git::stash_drop`.
 
 ### Changed (BREAKING)
 
@@ -18,13 +19,21 @@ patch bumps.
   in vim they fail with `E13`, and `:w!` or `:saveas!` (new) overwrites. Scripts
   and RPC clients that overwrote with the bare command must add `!`.
 - `hjkl-ex`: `ExEffect::SaveAndRename` has a new field, `force`.
+- `hjkl-app`: `AppAction::StashApply`, `StashPop` and `StashDrop` carry the
+  stash's commit id (`git2::Oid`) instead of its index in the list.
 
 ### Fixed
 
+- The stash picker applies, pops and drops the stash in the row, also when
+  stashes were made or dropped since the list was read; one that is gone is
+  reported. Alt+D now asks before dropping.
 - Git actions no longer act on the repository `GIT_DIR` or `GIT_INDEX_FILE`
   names instead of the one of the files. So in the editor of `git commit -a` or
   `git commit -- <path>`, staging reports git's index lock. With a path, it
   seemed to work and was lost.
+- The stash picker runs `git stash` to apply, pop and drop, so files in the way
+  are treated as git treats them. A pop that conflicts or fails keeps the stash,
+  where it could be dropped and content lost, and only a conflict is called one.
 - Restarting the language server, or closing a buffer and opening another right
   away, no longer leaves the new server without its documents: the old server's
   exit removed the new one.

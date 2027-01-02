@@ -11,9 +11,14 @@ pub enum AppAction {
     CheckoutTag(String),
     FetchRemote(String),
     SwitchSlot(usize),
-    StashApply(usize),
-    StashPop(usize),
-    StashDrop(usize),
+    /// Apply the stash whose commit is this one, wherever it stands in the
+    /// list by then.
+    StashApply(git2::Oid),
+    /// As [`AppAction::StashApply`], then drop the stash if all of it was
+    /// applied.
+    StashPop(git2::Oid),
+    /// Drop the stash whose commit is this one.
+    StashDrop(git2::Oid),
     /// Jump the active buffer's cursor to a specific (0-based) row + col.
     /// Used by the diagnostic picker to land on the diag start position.
     JumpToRowCol(usize, usize),
