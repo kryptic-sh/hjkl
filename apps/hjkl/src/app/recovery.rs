@@ -12,12 +12,10 @@ use hjkl_app::swap::{
 
 use super::App;
 use super::swap_owner::{
-    canonical_swap_target,
-    remove_owned_swap_file,
-};
-use super::types::{
     SwapOwnership,
     SwapState,
+    canonical_swap_target,
+    remove_owned_swap_file,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

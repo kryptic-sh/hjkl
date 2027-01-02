@@ -6,7 +6,6 @@ use super::{
     BufferSlot,
     disk_baseline,
     swap_owner,
-    types,
 };
 use crate::syntax::{
     BufferId,
@@ -180,18 +179,18 @@ pub fn build_slot(
     {
         let canonical = swap_owner::canonical_swap_target(p);
         match hjkl_app::swap::swap_path_in(swap_root, &canonical) {
-            Ok(swap_path) => types::SwapState {
-                ownership: types::SwapOwnership::Named {
+            Ok(swap_path) => swap_owner::SwapState {
+                ownership: swap_owner::SwapOwnership::Named {
                     canonical,
                     path: swap_path,
                 },
                 last_flushed_gen: None,
                 declined_file_swap: None,
             },
-            Err(_) => types::SwapState::default(),
+            Err(_) => swap_owner::SwapState::default(),
         }
     } else {
-        types::SwapState::default()
+        swap_owner::SwapState::default()
     };
 
     // Cross-session cursor restore. Best-effort:

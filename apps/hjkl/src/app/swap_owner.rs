@@ -12,7 +12,60 @@ use hjkl_app::swap::{
 
 use super::App;
 use super::disk_baseline::DiskBaseline;
-use super::types::SwapOwnership;
+
+/// Who owns a [`BufferSlot`](super::BufferSlot)'s swap file on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SwapOwnership {
+    /// No swap file is currently claimed by this slot.
+    #[default]
+    None,
+    /// Slot owns the file's canonical swap (`<swap_root>/<hash>.swp`).
+    Named { canonical: PathBuf, path: PathBuf },
+    /// Slot owns a session-private scratch swap (`scratch_<pid>_<bufid>.swp`).
+    Scratch { path: PathBuf },
+}
+
+impl SwapOwnership {
+    /// Path to the owned swap file, if any.
+    pub fn path(&self) -> Option<&PathBuf> {
+        match self {
+            Self::None => None,
+            Self::Named { path, .. } | Self::Scratch { path } => Some(path),
+        }
+    }
+
+    /// `true` when this slot owns a scratch swap.
+    #[cfg(test)]
+    pub fn is_scratch(&self) -> bool {
+        matches!(self, Self::Scratch { .. })
+    }
+
+    /// `true` when no swap is currently owned.
+    pub fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+}
+
+/// Swap-file ownership and flush tracking for a [`BufferSlot`](super::BufferSlot).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SwapState {
+    /// Currently owned swap file, if any.
+    pub ownership: SwapOwnership,
+    /// `dirty_gen` of the last attempted swap flush (both `Ok` and `Err`),
+    /// so a failed write never busy-spins the event loop.
+    pub last_flushed_gen: Option<u64>,
+    /// Swap path for this buffer's file whose recovery was declined (`q`/`N`
+    /// or non-interactive open) or left intact, so `:w` / idle / exit never
+    /// overwrite or delete it.
+    pub declined_file_swap: Option<PathBuf>,
+}
+
+impl SwapState {
+    /// Path to the currently owned swap file, if any.
+    pub fn path(&self) -> Option<&PathBuf> {
+        self.ownership.path()
+    }
+}
 
 /// Canonicalize `target` for swap-path hashing, resolving symlinked ancestors
 /// even when the leaf file does not exist yet so `:file new.txt` and `:w new.txt`
