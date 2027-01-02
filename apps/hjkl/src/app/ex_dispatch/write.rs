@@ -14,11 +14,12 @@ use crate::save::save_file_durable;
 /// new joined content if anything changed (`None` — no allocation, no
 /// dirty-gen bump — when no line had trailing whitespace).
 ///
-/// Used by the `trim_trailing_whitespace` pre-save hook in [`App::save_slot`],
-/// which installs the result via `set_content_undoable` (a single undoable
-/// step; the syntax / LSP pipelines see a clean `ContentReset` signal) — that
-/// needs a live `Editor`, hence the split: this half only needs read access
-/// to the shared buffer (#151 Stage 2b).
+/// Used by the `trim_trailing_whitespace` pre-save hook in
+/// [`App::run_pre_save_hooks`], which installs the result via
+/// `set_content_undoable` (a single undoable step; the syntax / LSP pipelines
+/// see a clean `ContentReset` signal) — that needs a live `Editor`, hence the
+/// split: this half only needs read access to the shared buffer (#151 Stage
+/// 2b).
 fn trimmed_trailing_whitespace(slot: &super::super::BufferSlot) -> Option<String> {
     let buf = slot.buffer();
     // Work on the raw rope bytes, not per-line `rope_line_str` strings: a CRLF
@@ -116,73 +117,9 @@ impl App {
             return false;
         }
         let SaveTarget { name: p, dest, .. } = &target;
-        // ── Pre-save hooks ──────────────────────────────────────────
-        //
-        // trim_trailing_whitespace runs first so that if format_on_save
-        // is also on, the formatter sees already-trimmed input (formatters
-        // like rustfmt/prettier normalise trailing whitespace themselves,
-        // but trimming first keeps the two hooks independent and correct
-        // on their own).
-        //
-        // Note: `:w!` is not distinguished from `:w` at the ExEffect
-        // level in v1 — both hooks always fire when their option is true.
-        {
-            let s = self.slots[idx].settings().clone();
-            // Both hooks rewrite the buffer, so a buffer that cannot be
-            // edited (`nomodifiable` or the blame view) skips them and
-            // saves its text as it is.
-            let editable = self.slot_unmodifiable_reason(idx).is_none();
-            if editable
-                && s.trim_trailing_whitespace
-                && let Some(new_content) = trimmed_trailing_whitespace(&self.slots[idx])
-            {
-                self.set_content_undoable_for_slot(idx, &new_content);
-            }
-            // A formatter is a process, and can run code from the
-            // project's config.
-            if editable
-                && s.format_on_save
-                && !hjkl_engine::policy::shell_disabled()
-                && let Some(formatter) = hjkl_mangler::formatter_for_path(p)
-            {
-                if !hjkl_mangler::is_tool_installed(formatter.tool_name()) {
-                    self.bus.warn(format!(
-                        "format-on-save: {} not installed, skipping",
-                        formatter.tool_name()
-                    ));
-                } else {
-                    let content = self.slots[idx].buffer().content_joined();
-                    // `Path::parent()` of a bare relative filename is
-                    // `Some("")`, not `None`; an empty working dir makes
-                    // the formatter spawn fail with NotFound (misread as
-                    // "not installed"). Normalise empty → `.`.
-                    let project_root = match dest.parent() {
-                        Some(par) if !par.as_os_str().is_empty() => par,
-                        _ => std::path::Path::new("."),
-                    };
-                    match formatter.format(&content, project_root, None) {
-                        Ok(formatted) => {
-                            // Strip the single trailing newline that
-                            // formatters (prettier, etc.) append — the
-                            // buffer line model excludes the file-final
-                            // EOL (matching file load), and save re-adds
-                            // it. Without this the buffer gains a phantom
-                            // empty last line after format-on-save.
-                            let formatted = formatted.strip_suffix('\n').unwrap_or(&formatted);
-                            self.set_content_undoable_for_slot(idx, formatted);
-                        }
-                        Err(e) => {
-                            self.bus
-                                .error(format!("format-on-save error: {}: {e}", p.display()));
-                            return false;
-                        }
-                    }
-                }
-                // No formatter registered for this extension → silent
-                // fall-through (save proceeds unformatted).
-            }
+        if !self.run_pre_save_hooks(idx, &target) {
+            return false;
         }
-        // ── End pre-save hooks ──────────────────────────────────────
 
         // The format-on-save / trim hooks may have rewritten the buffer
         // (via `set_content_undoable` → whole-buffer reset, or content
@@ -335,6 +272,75 @@ impl App {
                 ));
                 return false;
             }
+        }
+        true
+    }
+
+    /// The pre-save hooks: trim trailing whitespace, then format. Returns
+    /// `false`, having reported it, when the formatter fails.
+    fn run_pre_save_hooks(&mut self, idx: usize, target: &SaveTarget) -> bool {
+        let SaveTarget { name: p, dest, .. } = target;
+        // trim_trailing_whitespace runs first so that if format_on_save
+        // is also on, the formatter sees already-trimmed input (formatters
+        // like rustfmt/prettier normalise trailing whitespace themselves,
+        // but trimming first keeps the two hooks independent and correct
+        // on their own).
+        //
+        // Note: `:w!` is not distinguished from `:w` at the ExEffect
+        // level in v1 — both hooks always fire when their option is true.
+        let s = self.slots[idx].settings().clone();
+        // Both hooks rewrite the buffer, so a buffer that cannot be
+        // edited (`nomodifiable` or the blame view) skips them and
+        // saves its text as it is.
+        let editable = self.slot_unmodifiable_reason(idx).is_none();
+        if editable
+            && s.trim_trailing_whitespace
+            && let Some(new_content) = trimmed_trailing_whitespace(&self.slots[idx])
+        {
+            self.set_content_undoable_for_slot(idx, &new_content);
+        }
+        // A formatter is a process, and can run code from the
+        // project's config.
+        if editable
+            && s.format_on_save
+            && !hjkl_engine::policy::shell_disabled()
+            && let Some(formatter) = hjkl_mangler::formatter_for_path(p)
+        {
+            if !hjkl_mangler::is_tool_installed(formatter.tool_name()) {
+                self.bus.warn(format!(
+                    "format-on-save: {} not installed, skipping",
+                    formatter.tool_name()
+                ));
+            } else {
+                let content = self.slots[idx].buffer().content_joined();
+                // `Path::parent()` of a bare relative filename is
+                // `Some("")`, not `None`; an empty working dir makes
+                // the formatter spawn fail with NotFound (misread as
+                // "not installed"). Normalise empty → `.`.
+                let project_root = match dest.parent() {
+                    Some(par) if !par.as_os_str().is_empty() => par,
+                    _ => std::path::Path::new("."),
+                };
+                match formatter.format(&content, project_root, None) {
+                    Ok(formatted) => {
+                        // Strip the single trailing newline that
+                        // formatters (prettier, etc.) append — the
+                        // buffer line model excludes the file-final
+                        // EOL (matching file load), and save re-adds
+                        // it. Without this the buffer gains a phantom
+                        // empty last line after format-on-save.
+                        let formatted = formatted.strip_suffix('\n').unwrap_or(&formatted);
+                        self.set_content_undoable_for_slot(idx, formatted);
+                    }
+                    Err(e) => {
+                        self.bus
+                            .error(format!("format-on-save error: {}: {e}", p.display()));
+                        return false;
+                    }
+                }
+            }
+            // No formatter registered for this extension → silent
+            // fall-through (save proceeds unformatted).
         }
         true
     }
