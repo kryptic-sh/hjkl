@@ -62,7 +62,7 @@ pub fn cursor_word_tokens(app: &App) -> (Option<String>, Option<String>, Option<
 ///
 /// `cword` / `cwword` / `cfile` are sourced from the active buffer's cursor
 /// via [`cursor_word_tokens`] (owned strings, so they don't extend any borrow
-/// of `app`). Shared with the Tab-time inline expansion in prompt/mod.rs. `pub`
+/// of `app`). Shared with the Tab-time inline expansion in prompt/command.rs. `pub`
 /// only because clippy flags `pub(crate)` in this private module.
 pub fn build_expand_context(app: &App) -> hjkl_ex::ExpandContext<'_> {
     let alt_path = app
