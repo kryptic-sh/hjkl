@@ -53,4 +53,8 @@
   `computed_command_accept_text`. In `app/explorer/`: the module doc of `mod.rs`
   calls the explorer a read-only buffer, but it is modifiable; the doc of
   `ID_SEP` says it is re-exported, but it is only imported; the doc of
-  `FsOp::Trash` cites `crate::app::trash`, which is `hjkl_app::trash`.
+  `FsOp::Trash` cites `crate::app::trash`, which is `hjkl_app::trash`. In
+  `cli/mod.rs`: comments in `parse_argv` say that `apply_vim_tokens` checks
+  `args.headless`, which it does not, and that `main` handles a bare `-r` before
+  the caller, but it does so after `parse_args` returns; the doc of
+  `apply_vim_tokens` says `main` prints the warnings, but `parse_args` does.

@@ -307,8 +307,6 @@ visual operators.
 - `CompiledArtifacts`, `CompiledFolds` and `CompiledRainbow` have
   `unsafe impl Send` and `Sync`. If every field is already `Send + Sync`, delete
   them and add a compile-time assertion, so a later field cannot slip through.
-- The call of `install_mimalloc_allocator` in `main` has no `// SAFETY:`
-  comment.
 
 **I9. `expect` and `unwrap` on the OS or input.** The clipboard threads `expect`
 a thread spawn. `lsp_glue` unwraps `self.lsp` after an `is_none` check, and
