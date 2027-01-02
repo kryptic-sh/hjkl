@@ -9,22 +9,25 @@ mod hover;
 mod language;
 mod notify;
 mod position;
+mod state;
 
 use std::path::PathBuf;
 
 use serde_json::json;
 
-use super::{
-    App,
-    LspPendingRequest,
-    LspServerInfo,
-};
+use super::App;
 
 pub use completion::BufferWordsCache;
 pub(super) use document::ServerDocument;
 pub use hover::HoverTimer;
 pub(super) use language::language_id_for_ext;
 use position::row_col_to_wire;
+pub use state::{
+    DiagSeverity,
+    LspDiag,
+    LspPendingRequest,
+    LspServerInfo,
+};
 
 /// Resolve a (possibly relative) buffer path against `current_dir` so the
 /// resulting `PathBuf` is absolute. `url::Url::from_file_path` (used by

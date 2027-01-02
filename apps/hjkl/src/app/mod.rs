@@ -104,7 +104,13 @@ pub use disk_change::PendingDiskChange;
 pub use indent_flash::INDENT_FLASH_DURATION;
 pub use indent_flash::IndentFlash;
 pub use load::build_slot;
-pub use lsp_glue::HoverTimer;
+pub use lsp_glue::{
+    DiagSeverity,
+    HoverTimer,
+    LspDiag,
+    LspPendingRequest,
+    LspServerInfo,
+};
 pub use mouse::{
     BorderDrag,
     SPLIT_MIN_SIZE_COLS,
@@ -128,11 +134,7 @@ pub use types::BufferFeatures;
 pub use types::{
     BufKind,
     BufferSlot,
-    DiagSeverity,
     DiskState,
-    LspDiag,
-    LspPendingRequest,
-    LspServerInfo,
 };
 
 /// Height reserved for the status line at the bottom of the screen.

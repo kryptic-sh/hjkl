@@ -1548,7 +1548,7 @@ mod border_drag_tests {
     /// context menu led by "Show Diagnostic".
     #[test]
     fn gutter_right_click_with_diagnostic_offers_show_diagnostic() {
-        use crate::app::types::{
+        use crate::app::{
             DiagSeverity,
             LspDiag,
         };

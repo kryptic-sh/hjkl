@@ -7,7 +7,7 @@ use hjkl_quickfix::{
 };
 
 use super::QfWhich;
-use crate::app::types::DiagSeverity;
+use crate::app::DiagSeverity;
 
 /// Resolve the program + argument vector for `:make`.
 ///
