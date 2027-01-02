@@ -13,6 +13,7 @@ use super::{
     picker_preview,
     window,
 };
+use crate::keymap_actions::AppAction;
 use crate::syntax::{
     self,
     BufferId,
@@ -27,6 +28,7 @@ use hjkl_engine::CursorShape;
 #[cfg(doc)]
 use hjkl_engine::Options;
 use hjkl_holler::HollerBus;
+use hjkl_keymap::Keymap;
 use std::collections::{
     HashMap,
     HashSet,
@@ -227,6 +229,30 @@ fn seed_filename_register(
         .as_deref()
         .map(|p| p.to_string_lossy().into_owned());
     shared_registers.lock().unwrap().set_filename(fname);
+}
+
+/// The app keymap with the bundled chord timeout.
+fn default_app_keymap(leader: char) -> Keymap<AppAction, hjkl_vim::Mode> {
+    let mut km = keymap_build::build_app_keymap(leader);
+    // Chord timeout MUST exceed the default which-key delay
+    // (500 ms) or the same loop iteration that activates the
+    // popup also auto-resolves the chord and clears it. The
+    // canonical default is sourced from EditorConfig::default()
+    // so there is a single source of truth; with_config
+    // overrides this before the event loop starts.
+    km.set_timeout(std::time::Duration::from_millis(
+        hjkl_app::config::Config::default().editor.chord_timeout_ms,
+    ));
+    km
+}
+
+/// The explorer keymap with the bundled chord timeout.
+fn default_explorer_keymap(leader: char) -> Keymap<AppAction, hjkl_vim::Mode> {
+    let mut km = keymap_build::build_explorer_keymap(leader);
+    km.set_timeout(std::time::Duration::from_millis(
+        hjkl_app::config::Config::default().editor.chord_timeout_ms,
+    ));
+    km
 }
 
 impl App {
@@ -519,26 +545,8 @@ impl App {
             // with_config before mouse capture is enabled.
             mouse_enabled: hjkl_app::config::Config::default().editor.mouse,
             mouse_flags: MouseFlags::all(),
-            app_keymap: {
-                let mut km = keymap_build::build_app_keymap(default_leader);
-                // Chord timeout MUST exceed the default which-key delay
-                // (500 ms) or the same loop iteration that activates the
-                // popup also auto-resolves the chord and clears it. The
-                // canonical default is sourced from EditorConfig::default()
-                // so there is a single source of truth; with_config
-                // overrides this before the event loop starts.
-                km.set_timeout(std::time::Duration::from_millis(
-                    hjkl_app::config::Config::default().editor.chord_timeout_ms,
-                ));
-                km
-            },
-            explorer_keymap: {
-                let mut km = keymap_build::build_explorer_keymap(default_leader);
-                km.set_timeout(std::time::Duration::from_millis(
-                    hjkl_app::config::Config::default().editor.chord_timeout_ms,
-                ));
-                km
-            },
+            app_keymap: default_app_keymap(default_leader),
+            explorer_keymap: default_explorer_keymap(default_leader),
             anvil_pool: hjkl_anvil::InstallPool::new(),
             anvil_handles: HashMap::new(),
             anvil_log: HashMap::new(),
