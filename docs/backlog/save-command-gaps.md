@@ -15,6 +15,17 @@
 - The E13 checks (changed on disk, and another path that exists) run before
   format-on-save and the write, so a change made or a file created in between is
   overwritten.
+- Our own write has a gap too: `mark_slot_written` records the file after
+  `save_file_durable` returns, so a write by another program in between becomes
+  the baseline and the next `:w` overwrites it. Taking the time from the open
+  handle, inside the `write_atomic_with` closure, would need no change in
+  `hjkl-fs` but is not sound everywhere: Windows does not fully update the last
+  write time until the writing handles are closed
+  ([File Times](https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times)),
+  and a network file system may set it at close (inferred), so each save would
+  be followed by a false E13. Options: record the length written, not the length
+  found (misses a change of the same length); use the handle only where its time
+  is known to be final; compare the content.
 - `:w!` does not write over a read-only file; vim does (`'cpoptions'` without
   `W`).
 - `:w` to another path of the buffer's file's inode that `canonicalize` keeps
