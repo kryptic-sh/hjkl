@@ -68,26 +68,7 @@ impl App {
 
     pub(crate) fn handle_command_field_key(&mut self, key: ttyr::event::KeyEvent) {
         // ── Tab / S-Tab ──────────────────────────────────────────────────────
-        if key.key == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::CONTROL) {
-            // Tab-time inline expansion (%, #, <cword>) takes priority.
-            if self.expand_command_token() {
-                return;
-            }
-            if let Some(ref mut popup) = self.completion {
-                popup.cycle_down();
-                self.preview_selected_colorscheme();
-                return;
-            }
-            // No popup — refresh (may open one) then no-op.
-            self.refresh_command_completion();
-            return;
-        }
-        if key.key == KeyCode::BackTab {
-            if let Some(ref mut popup) = self.completion {
-                popup.cycle_up();
-                self.preview_selected_colorscheme();
-                return;
-            }
+        if self.command_completion_key(&key) {
             return;
         }
 
@@ -261,6 +242,33 @@ impl App {
         if text_changed {
             self.refresh_command_completion();
         }
+    }
+
+    /// Tab and S-Tab. `false` leaves the key to the caller.
+    fn command_completion_key(&mut self, key: &ttyr::event::KeyEvent) -> bool {
+        if key.key == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::CONTROL) {
+            // Tab-time inline expansion (%, #, <cword>) takes priority.
+            if self.expand_command_token() {
+                return true;
+            }
+            if let Some(ref mut popup) = self.completion {
+                popup.cycle_down();
+                self.preview_selected_colorscheme();
+                return true;
+            }
+            // No popup — refresh (may open one) then no-op.
+            self.refresh_command_completion();
+            return true;
+        }
+        if key.key == KeyCode::BackTab {
+            if let Some(ref mut popup) = self.completion {
+                popup.cycle_up();
+                self.preview_selected_colorscheme();
+                return true;
+            }
+            return true;
+        }
+        false
     }
 
     /// Expand the `%`, `#` or `<cword>` token at the caret in place, where
