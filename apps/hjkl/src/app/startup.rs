@@ -215,6 +215,20 @@ impl SharedBanks {
     }
 }
 
+/// Seed `"%` with the initial buffer's filename so `<C-r>%` / `"%p`
+/// work from the first keystroke without requiring a buffer switch.
+/// Written straight into the bank — no editor needed for a register op.
+fn seed_filename_register(
+    shared_registers: &std::sync::Mutex<hjkl_engine::Registers>,
+    slot: &BufferSlot,
+) {
+    let fname = slot
+        .filename
+        .as_deref()
+        .map(|p| p.to_string_lossy().into_owned());
+    shared_registers.lock().unwrap().set_filename(fname);
+}
+
 impl App {
     /// Build a fresh [`App`], optionally loading `filename` from disk.
     ///
@@ -300,16 +314,7 @@ impl App {
             change_banks,
         } = SharedBanks::new(buffer_id);
 
-        // Seed `"%` with the initial buffer's filename so `<C-r>%` / `"%p`
-        // work from the first keystroke without requiring a buffer switch.
-        // Written straight into the bank — no editor needed for a register op.
-        {
-            let fname = slot
-                .filename
-                .as_deref()
-                .map(|p| p.to_string_lossy().into_owned());
-            shared_registers.lock().unwrap().set_filename(fname);
-        }
+        seed_filename_register(&shared_registers, &slot);
 
         // Apply readonly after the slot is built — override the single field
         // here when requested. Writes the settings TEMPLATE directly (no
