@@ -14,6 +14,75 @@ use super::position::{
     wire_position_to_pos,
 };
 
+/// Apply one document's text edits, whose ranges all refer to the text `view`
+/// holds now, in `encoding`'s units.
+fn apply_text_edits(
+    view: &mut hjkl_buffer::View,
+    edits: Vec<lsp_types::TextEdit>,
+    encoding: hjkl_lsp::PositionEncoding,
+) {
+    use hjkl_engine::{
+        BufferEdit,
+        Pos,
+    };
+
+    // The buffer does not hold the file's final newline. A position on the row
+    // after the text's last line counts it, so the buffer gets it while the
+    // edits apply and gives up one `\n` afterwards. In text ending with a `\r`
+    // (CRLF endings), the empty row after that `\r` is such a row.
+    let rope = view.rope();
+    let last_row = rope.len_lines().saturating_sub(1);
+    let ends_in_cr = rope.len_chars() > 0 && rope.char(rope.len_chars() - 1) == '\r';
+    let text_rows = if ends_in_cr {
+        last_row
+    } else {
+        rope.len_lines()
+    };
+    let counts_final_newline = edits
+        .iter()
+        .any(|te| te.range.start.line.max(te.range.end.line) as usize >= text_rows);
+    if counts_final_newline {
+        let col = hjkl_buffer::rope_line_str(&rope, last_row).chars().count();
+        BufferEdit::insert_at(view, Pos::new(last_row as u32, col as u32), "\n");
+    }
+
+    // Resolve every range before the first edit: a column past the end of its
+    // line means the line's end as the server saw it.
+    let rope = view.rope();
+    let resolve =
+        |p: lsp_types::Position| wire_position_to_pos(&rope, p.line, p.character, encoding);
+    let mut resolved: Vec<(std::ops::Range<Pos>, String)> = edits
+        .into_iter()
+        .map(|te| {
+            let start = resolve(te.range.start);
+            // An inverted range inserts at its start.
+            let end = resolve(te.range.end).max(start);
+            (start..end, te.new_text)
+        })
+        .collect();
+
+    // Latest end first, so that no edit moves a position still to be used, and
+    // latest start first among equal ends, so that an insert goes in before the
+    // replacement ending where it stands. The sort is stable: reversing first
+    // applies edits with the same range last-first, which leaves their texts in
+    // array order, as the LSP specification asks of inserts at one position.
+    resolved.reverse();
+    resolved.sort_by_key(|(range, _)| std::cmp::Reverse((range.end, range.start)));
+    for (range, new_text) in resolved {
+        BufferEdit::replace_range(view, range, &new_text);
+    }
+
+    if counts_final_newline {
+        let rope = view.rope();
+        if rope.len_chars() > 0 && rope.char(rope.len_chars() - 1) == '\n' {
+            let rows = rope.len_lines();
+            let col = hjkl_buffer::rope_line_str(&rope, rows - 2).chars().count();
+            let from = Pos::new(rows as u32 - 2, col as u32);
+            BufferEdit::delete_range(view, from..Pos::new(rows as u32 - 1, 0));
+        }
+    }
+}
+
 impl App {
     // ── Code actions ──────────────────────────────────────────────────────
 
@@ -341,16 +410,14 @@ impl App {
         }
 
         // Merge entries that name the SAME file before applying anything.
-        // The end-descending sort below is what stops an applied edit from
-        // shifting the ranges of the edits still queued behind it — but that
-        // invariant only holds across the edits it actually sorts, i.e.
-        // WITHIN one entry. `documentChanges` is a JSON array and the spec
-        // lets a server emit several `TextDocumentEdit`s for one document;
-        // every one of them computed its ranges against the ORIGINAL
-        // document, so applying a second entry to a rope the first already
-        // mutated lands its edits at stale offsets — silent corruption of the
-        // user's buffer. Concatenating same-file entries puts all of a file's
-        // edits under the single sort, which restores the invariant.
+        // `documentChanges` is a JSON array and the spec lets a server emit
+        // several `TextDocumentEdit`s for one document, every one with ranges
+        // computed against the ORIGINAL document. `apply_text_edits` keeps
+        // applied edits from shifting queued ones only within one call, so
+        // applying a second entry on its own would land at stale offsets and
+        // silently corrupt the buffer. Concatenating a file's entries puts all
+        // of its edits in one call. Keep the entries in their order: it
+        // decides the order of the texts that inserts at one position leave.
         //
         // Group on the RESOLVED PATH, not the raw URL string: two spellings
         // (percent-encoding, `..` segments) can name the same file. A URL
@@ -391,7 +458,7 @@ impl App {
         // "{count} files changed", and a server that split one file across two
         // `TextDocumentEdit`s must not inflate it.
         let count = file_edits.len();
-        for (url, target_path, mut edits) in file_edits {
+        for (url, target_path, edits) in file_edits {
             // A server may direct edits at files OUTSIDE every workspace root
             // (e.g. `~/.bashrc`). Still apply them — buffers are not saved
             // automatically and legitimate multi-root / out-of-tree setups
@@ -432,15 +499,6 @@ impl App {
                 return Err(format!("non-file URI: {url}"));
             };
 
-            // Sort edits by range END descending so applying later edits
-            // doesn't shift the positions of earlier ones. This runs ONCE
-            // over every edit aimed at this file (merged above), which is
-            // what makes the ordering hold across entry boundaries too.
-            edits.sort_by(|a, b| {
-                let ea = (a.range.end.line, a.range.end.character);
-                let eb = (b.range.end.line, b.range.end.character);
-                eb.cmp(&ea)
-            });
             if edits.is_empty() {
                 continue;
             }
@@ -452,34 +510,11 @@ impl App {
             // One undo step per touched slot for the whole batch.
             self.push_undo_for_slot(slot_idx);
 
-            use hjkl_engine::BufferEdit;
-            for te in edits {
-                // Read the CURRENT rope for this slot on every iteration:
-                // edits are sorted end-descending (see above), so by the
-                // time we reach `te` every previously-applied edit in this
-                // batch sat strictly to `te`'s right — its own line's text
-                // left of `te.range.start` (and thus the wire->char
-                // conversion below) is unaffected and still valid.
-                let rope = self.slots[slot_idx].buffer().rope();
-                let start = wire_position_to_pos(
-                    &rope,
-                    te.range.start.line,
-                    te.range.start.character,
-                    encoding,
-                );
-                let end = wire_position_to_pos(
-                    &rope,
-                    te.range.end.line,
-                    te.range.end.character,
-                    encoding,
-                );
-                BufferEdit::replace_range(
-                    self.slots[slot_idx].buffer_mut(),
-                    start..end,
-                    &te.new_text,
-                );
-            }
-            // `replace_range` bumps `dirty_gen` only. Record the edit as a
+            // This runs ONCE over every edit aimed at this file (merged
+            // above), which is what makes the ordering hold across entry
+            // boundaries too.
+            apply_text_edits(self.slots[slot_idx].buffer_mut(), edits, encoding);
+            // The edits bump `dirty_gen` only. Record them as a
             // content reset + dirty so settle resets the syntax tree, tells
             // the LSP (full sync) and clears `[New File]` for every touched
             // slot, focused or not.
@@ -696,13 +731,6 @@ impl App {
             return;
         };
 
-        // Sort edits by range END descending.
-        let mut sorted = edits;
-        sorted.sort_by(|a, b| {
-            let ea = (a.range.end.line, a.range.end.character);
-            let eb = (b.range.end.line, b.range.end.character);
-            eb.cmp(&ea)
-        });
         // A `nomodifiable` buffer or the blame view refuses the format: E21,
         // no change and no undo entry.
         if let Some(reason) = self.slot_unmodifiable_reason(slot_idx) {
@@ -712,22 +740,8 @@ impl App {
         // One undo step for the whole format.
         self.push_undo_for_slot(slot_idx);
 
-        use hjkl_engine::BufferEdit;
-        for te in sorted {
-            // Same descending-order + current-rope-read reasoning as
-            // `apply_workspace_edit` (audit R2, UTF-16 fix).
-            let rope = self.slots[slot_idx].buffer().rope();
-            let start = wire_position_to_pos(
-                &rope,
-                te.range.start.line,
-                te.range.start.character,
-                encoding,
-            );
-            let end =
-                wire_position_to_pos(&rope, te.range.end.line, te.range.end.character, encoding);
-            BufferEdit::replace_range(self.slots[slot_idx].buffer_mut(), start..end, &te.new_text);
-        }
-        // `replace_range` bumps `dirty_gen` only; record the format as a
+        apply_text_edits(self.slots[slot_idx].buffer_mut(), edits, encoding);
+        // The edits bump `dirty_gen` only; record the format as a
         // content reset + dirty so settle resets the syntax tree, tells the
         // LSP and clears `[New File]`.
         let view = self.slots[slot_idx].buffer_mut();

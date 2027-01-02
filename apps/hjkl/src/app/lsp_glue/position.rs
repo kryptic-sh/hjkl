@@ -105,26 +105,26 @@ pub(super) fn wire_to_col(
 /// [`hjkl_engine::BufferEdit::replace_range`] silently slices the wrong
 /// bytes out of the buffer (audit R2's motivating corruption case).
 ///
-/// Falls back to the raw wire value when `line` is out of range for `rope`:
-/// `BufferEdit::replace_range` already rejects an out-of-bounds `Pos` as a
-/// no-op (see `hjkl_buffer::Position`'s doc comment), so an unconvertible
-/// column on an already-invalid row is harmless — and reading a
-/// nonexistent line here would panic instead (`ropey::Rope::line` panics
-/// out of range), which the pre-fix code never risked since it never
-/// touched the rope to interpret a column.
+/// A `character` past the end of its line means the line's end, as the LSP
+/// specification has it, and a `line` past the last row means the end of the
+/// last row. A CRLF row's `\r` belongs to its line break, so the line ends
+/// before it.
 pub(super) fn wire_position_to_pos(
     rope: &ropey::Rope,
     line: u32,
     character: u32,
     encoding: hjkl_lsp::PositionEncoding,
 ) -> hjkl_engine::Pos {
-    let col = if (line as usize) < rope.len_lines() {
-        let text = hjkl_buffer::rope_line_str(rope, line as usize);
-        wire_to_col(&text, character, encoding) as u32
+    let last_row = rope.len_lines().saturating_sub(1);
+    let row = (line as usize).min(last_row);
+    let content = hjkl_buffer::rope_line_str(rope, row);
+    let text = content.strip_suffix('\r').unwrap_or(&content);
+    let col = if row == line as usize {
+        wire_to_col(text, character, encoding)
     } else {
-        character
+        text.chars().count()
     };
-    hjkl_engine::Pos { line, col }
+    hjkl_engine::Pos::new(row as u32, col as u32)
 }
 
 impl App {

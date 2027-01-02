@@ -13,6 +13,8 @@ patch bumps.
 - The editor no longer crashes on a cursor or selection left outside its buffer.
 - LSP requests and location lists no longer crash the editor on an outdated
   diagnostic or position.
+- LSP formatting, rename and code actions apply edits correctly when several
+  meet at one position or reach past the end of a line or of the file.
 
 ## [0.50.1] - 2026-12-31
 

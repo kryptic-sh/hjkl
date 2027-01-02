@@ -239,9 +239,8 @@ impl App {
             // Convert wire units -> char index using this line's CURRENT
             // text. Falls back to the raw wire value when the row is out of
             // range (a server reporting a diagnostic past EOF, or racing a
-            // concurrent truncation) — matches `wire_position_to_pos`'s
-            // reasoning: reading a nonexistent line would panic, and a
-            // column on an already-nonsensical row is moot either way.
+            // concurrent truncation): reading a nonexistent line would panic,
+            // and a column on an already-nonsensical row is moot either way.
             let start_col = if start_row < rope.len_lines() {
                 wire_to_col(
                     &hjkl_buffer::rope_line_str(&rope, start_row),
