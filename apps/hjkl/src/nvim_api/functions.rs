@@ -426,8 +426,7 @@ fn parse_qf_list(fn_args: &[Value], list_idx: usize, app: &crate::app::App) -> V
 
 /// Expand a vimscript `%`-style filename expression against the current buffer.
 fn expand_expr(app: &crate::app::App, expr: &str) -> String {
-    // Resolve the current filename (use the stored path as-is first, then
-    // fall back to the canonical name string used elsewhere).
+    // The current buffer's stored path, as it is.
     let filename = app.active().filename.clone();
 
     // Alternate file "#" — not tracked yet.
@@ -438,7 +437,8 @@ fn expand_expr(app: &crate::app::App, expr: &str) -> String {
     let path: std::path::PathBuf = match &filename {
         Some(p) => p.clone(),
         None => {
-            // Try via nvim_buffer_name which may have been set explicitly.
+            // `nvim_buffer_name` reads the same `filename`, so this arm only
+            // ever returns the empty string.
             let cur_id = app.nvim_current_buffer_id();
             match app.nvim_buffer_name(cur_id) {
                 Some(s) if !s.is_empty() => PathBuf::from(s),
