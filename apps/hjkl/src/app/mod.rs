@@ -110,6 +110,8 @@ pub use outcome::{
     BusMark,
     Outcome,
 };
+pub use prompt::CmdLineKind;
+use prompt::CmdLineWindow;
 pub use recovery::PendingRecovery;
 pub use types::BufferFeatures;
 pub use types::{
@@ -126,52 +128,6 @@ pub use types::{
 
 /// Height reserved for the status line at the bottom of the screen.
 pub const STATUS_LINE_HEIGHT: u16 = 1;
-
-/// Which history ring feeds a command-line window (issue #37).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CmdLineKind {
-    /// `q:` — ex command history.
-    Ex,
-    /// `q/` — forward-search history.
-    SearchForward,
-    /// `q?` — backward-search history.
-    SearchBackward,
-}
-
-/// Transient state attached to an open command-line window.
-/// Keeps the window-id and kind so `<CR>` can re-dispatch correctly.
-#[derive(Debug, Clone)]
-pub struct CmdLineWindow {
-    /// The `WindowId` of the cmdline window in the active tab's layout.
-    ///
-    /// The slot backing the transient buffer is deliberately NOT recorded
-    /// here: `windows[win_id].slot` is the live answer, and a recorded index
-    /// silently drifts the moment an earlier slot is removed (closing the
-    /// explorer while `q:` is open) — which is exactly how
-    /// `close_cmdline_window` came to remove the wrong slot.
-    pub win_id: window::WindowId,
-    /// Which history ring this window shows.
-    pub kind: CmdLineKind,
-    /// Who opened the window: the origin whose key opened it — the feed
-    /// origin of a `q:`/`q/`/`q?` chord, the prompt's own origin when
-    /// `<C-f>` switches an ex prompt into the window, the `<C-f>` key's
-    /// origin for the search prompt (which keeps no origin of its own), or
-    /// the action's origin for `OpenCmdLineWindow`. A line committed from
-    /// the window runs with this origin, so a typed `q:` stays typed and a
-    /// mapping's `q:` records no history.
-    pub origin: Origin,
-}
-
-impl From<crate::keymap_actions::CmdLineWindowKind> for CmdLineKind {
-    fn from(k: crate::keymap_actions::CmdLineWindowKind) -> Self {
-        use crate::keymap_actions::CmdLineWindowKind as K;
-        match k {
-            K::Ex => Self::Ex,
-            K::SearchForward => Self::SearchForward,
-            K::SearchBackward => Self::SearchBackward,
-        }
-    }
-}
 
 /// Height of the unified top bar (buffers left, tabs right) at the top of the
 /// screen, when shown (either more than one slot or more than one tab).
