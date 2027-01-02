@@ -75,6 +75,7 @@ mod menu_actions;
 pub mod mouse;
 mod mouse_flags;
 mod nvim_access;
+mod operator_commit;
 mod origin;
 mod outcome;
 mod pending_actions;

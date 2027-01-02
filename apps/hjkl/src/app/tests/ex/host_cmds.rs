@@ -715,7 +715,7 @@ fn insert_ctrl_t_and_ctrl_d() {
 }
 
 /// Reproduce `==` through the REAL keypress path (handle_keypress →
-/// route_chord_key → chord_routing → submit_external_format), not a direct
+/// route_chord_key → commit_op_double → submit_external_format), not a direct
 /// call. Skipped where taplo isn't on PATH.
 #[test]
 fn double_equals_keypress_formats_toml() {
