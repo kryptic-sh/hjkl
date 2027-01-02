@@ -232,37 +232,8 @@ impl App {
 
             self.flush_recompute_before_draw();
 
-            if self.scroll_anim_expired() {
-                self.scroll_anim = None;
-                // Animation ended: the next frame shows the settled position.
-                self.needs_draw = true;
-            }
-
             // ── Draw ──────────────────────────────────────────────
-            // 120 ms bookkeeping runs on EVERY poll regardless of whether a
-            // draw happens: the inline-blame idle debounce (source-agnostic,
-            // so the blame ghost engages only after the cursor has settled
-            // for `BLAME_IDLE_DELAY`) and the start-screen expiry (it must
-            // retire on time even with no input at all). When the expiry
-            // actually clears the splash, the transition frame must draw.
-            self.note_blame_cursor_motion();
-            let had_start_screen = self.start_screen.is_some();
-            self.expire_start_screen();
-            if had_start_screen && self.start_screen.is_none() {
-                self.needs_draw = true;
-            }
-            // Same transition for toasts: while one is visible the repaints
-            // are continuous (`frame_is_time_animated`), but the tick it
-            // expires needs an explicit draw to clear it off the screen.
-            let toast_visible = self
-                .bus
-                .active(std::time::SystemTime::now())
-                .next()
-                .is_some();
-            if last_toast_visible && !toast_visible {
-                self.needs_draw = true;
-            }
-            last_toast_visible = toast_visible;
+            last_toast_visible = self.tick_draw_clocks(last_toast_visible);
             // Repaint only when something changed since the last frame, or a
             // wall-clock-driven element is animating (`frame_is_time_animated`).
             // Purely idle polls — no input, no async output, nothing animating
@@ -535,6 +506,43 @@ impl App {
             // New spans installed → the frame changed.
             self.needs_draw = true;
         }
+    }
+
+    /// Advance the wall-clock state an idle frame depends on: the scroll
+    /// animation, the blame debounce, the start screen and the toasts. Takes
+    /// whether a toast was visible at the previous call and returns whether one
+    /// is now.
+    fn tick_draw_clocks(&mut self, last_toast_visible: bool) -> bool {
+        if self.scroll_anim_expired() {
+            self.scroll_anim = None;
+            // Animation ended: the next frame shows the settled position.
+            self.needs_draw = true;
+        }
+
+        // 120 ms bookkeeping runs on EVERY poll regardless of whether a
+        // draw happens: the inline-blame idle debounce (source-agnostic,
+        // so the blame ghost engages only after the cursor has settled
+        // for `BLAME_IDLE_DELAY`) and the start-screen expiry (it must
+        // retire on time even with no input at all). When the expiry
+        // actually clears the splash, the transition frame must draw.
+        self.note_blame_cursor_motion();
+        let had_start_screen = self.start_screen.is_some();
+        self.expire_start_screen();
+        if had_start_screen && self.start_screen.is_none() {
+            self.needs_draw = true;
+        }
+        // Same transition for toasts: while one is visible the repaints
+        // are continuous (`frame_is_time_animated`), but the tick it
+        // expires needs an explicit draw to clear it off the screen.
+        let toast_visible = self
+            .bus
+            .active(std::time::SystemTime::now())
+            .next()
+            .is_some();
+        if last_toast_visible && !toast_visible {
+            self.needs_draw = true;
+        }
+        toast_visible
     }
 
     /// Tick the Phase 5 hover timer.
