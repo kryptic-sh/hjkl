@@ -13,6 +13,7 @@ mod tabs;
 mod write;
 
 use hjkl_ex::ExEffect;
+use std::borrow::Cow;
 
 use super::App;
 use super::Origin;
@@ -71,6 +72,31 @@ pub(super) fn split_ex_line(line: &str) -> Vec<&str> {
     hjkl_ex::split_commands(line, &classify_bar_rule)
 }
 
+/// `body` with its first word, an abbreviation or alias the `hjkl-ex`
+/// registry resolves, replaced by the command's canonical name.
+fn with_canonical_name(body: &str) -> Cow<'_, str> {
+    // Resolve abbreviations via hjkl-ex registry (replaces legacy
+    // ex::canonical_command_name). Splits the first word, resolves it
+    // through the registry's prefix-match table, and reconstructs the
+    // full command with the canonical name so the command table sees
+    // `"wall"` when the user typed `:wa`, etc.
+    let reg = hjkl_ex::default_registry::<TuiHost>();
+    let first_space = body.find(' ');
+    let first_word = first_space.map_or(body, |i| &body[..i]);
+    if let Some(resolved) = reg.resolve(first_word) {
+        if resolved.name != first_word {
+            Cow::Owned(match first_space {
+                Some(i) => format!("{}{}", resolved.name, &body[i..]),
+                None => resolved.name.to_string(),
+            })
+        } else {
+            Cow::Borrowed(body)
+        }
+    } else {
+        Cow::Borrowed(body)
+    }
+}
+
 impl App {
     /// Execute an ex command line (without the leading `:`) as a typed
     /// command, and settle.
@@ -127,30 +153,8 @@ impl App {
         let raw = cmd_expanded.as_str();
         let body = &raw[range_len..];
 
-        // Resolve abbreviations via hjkl-ex registry (replaces legacy
-        // ex::canonical_command_name). Splits the first word, resolves it
-        // through the registry's prefix-match table, and reconstructs the
-        // full command with the canonical name so the command table sees
-        // `"wall"` when the user typed `:wa`, etc.
-        let canon_buf: String;
-        let body: &str = {
-            let reg = hjkl_ex::default_registry::<TuiHost>();
-            let first_space = body.find(' ');
-            let first_word = first_space.map_or(body, |i| &body[..i]);
-            if let Some(resolved) = reg.resolve(first_word) {
-                if resolved.name != first_word {
-                    canon_buf = match first_space {
-                        Some(i) => format!("{}{}", resolved.name, &body[i..]),
-                        None => resolved.name.to_string(),
-                    };
-                    &canon_buf
-                } else {
-                    body
-                }
-            } else {
-                body
-            }
-        };
+        let canonical = with_canonical_name(body);
+        let body: &str = &canonical;
 
         // The app's command table: one lookup decides the app-side commands
         // (and the `:map` family). A range on an entry that declares none
