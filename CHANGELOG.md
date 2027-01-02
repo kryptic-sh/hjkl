@@ -32,6 +32,9 @@ patch bumps.
 
 ### Fixed
 
+- A language server no longer misses changes when a substitution or an undo
+  shares an ex line with another change, or when `:earlier` and `:later` go more
+  than one step.
 - `:r` reads the file when `%`, `#`, `<cWORD>` or completion gives a name that
   starts with `!`, and a glued `%` keeps the command as typed.
 - On the `:` line, completion is for the command the caret is in, and Tab

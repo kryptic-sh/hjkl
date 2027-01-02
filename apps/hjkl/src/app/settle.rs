@@ -123,7 +123,10 @@ impl App {
                 || dirty
                 || self.slots[idx].buffer().fold_gen() == self.slots[idx].settled_fold_gen;
             if content_changed {
-                self.lsp_notify_change_for_slot(idx, &edits);
+                // After a content reset the queue holds only what came after
+                // it, so the servers are sent the whole text.
+                let changes: &[_] = if content_reset { &[] } else { &edits };
+                self.lsp_notify_change_for_slot(idx, changes);
             }
             self.shift_sibling_folds(idx, excluded, &edits);
             self.rebase_sibling_cursors(idx, excluded, &edits);

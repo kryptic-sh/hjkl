@@ -656,6 +656,8 @@ pub mod hop;
 pub mod key_event_kind;
 pub mod keymap;
 pub mod lsp;
+#[cfg(unix)]
+pub mod lsp_changes;
 pub mod lsp_edit_order;
 #[cfg(unix)]
 pub mod lsp_final_newline;

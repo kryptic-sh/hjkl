@@ -252,8 +252,9 @@ impl<H: crate::types::Host> Editor<hjkl_buffer::View, H> {
         crate::types::BufferEdit::replace_all(&mut self.buffer, text);
         buf_set_cursor_rc(&mut self.buffer, cursor.0, cursor.1);
 
-        // Bulk replace supersedes any prior queued edits.
-        self.buffer.clear_pending_content_edits();
+        // `edit` starts from the text the queued edits leave, so it follows
+        // them: dropping them would leave a host that drains the queue without
+        // changes it never saw.
         self.buffer.push_pending_content_edit(edit);
         self.mark_content_dirty();
     }
