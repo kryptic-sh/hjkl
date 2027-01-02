@@ -149,8 +149,6 @@ fn dispatch(
         "nvim_feedkeys" => input::feedkeys(app, should_quit, params, stdout, msgid),
         "nvim_exec2" => input::exec2(app, should_quit, params, stdout, msgid),
 
-        // ── synchronisation barrier ───────────────────────────────────────────
-        // The oracle calls `nvim.command("echo 1")` as a barrier. Handle it.
         _ => err(stdout, msgid, &format!("method not implemented: {method}")),
     }
 }
