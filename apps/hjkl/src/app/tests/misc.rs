@@ -57,8 +57,8 @@ fn load_stdin_buffer_dismisses_start_screen() {
 //
 // The `-s` replay loop (`scriptin::replay`) feeds `scriptin_char_to_key`-decoded
 // keys through `App::handle_keypress`, falling through to
-// `App::dispatch_fallthrough_key` exactly like `App::run_event_loop`'s primary
-// key-read arm does. This proves that wiring actually drives an edit
+// `App::dispatch_fallthrough_key` exactly like `App::dispatch_event`'s key
+// arm does. This proves that wiring actually drives an edit
 // through the real input path — `handle_keypress` alone consumes
 // `:`-command / overlay keys, but Insert-mode text returns `FallThrough`
 // and needs the same fallthrough dispatch `run_event_loop` performs, or scripted
