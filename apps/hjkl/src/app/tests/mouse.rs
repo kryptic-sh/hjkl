@@ -561,7 +561,7 @@ mod border_drag_tests {
 
     // ── T2: hit_test_border ────────────────────────────────────────────────
 
-    // (Covered in mouse.rs unit tests; integration smoke here.)
+    // (Covered in mouse/mod.rs unit tests; integration smoke here.)
 
     // ── T7a: border_drag_resizes_vertical_split ──────────────────────────
 
@@ -908,7 +908,7 @@ mod border_drag_tests {
 
     /// Build a small App with `content` loaded into slot 0 and the window's
     /// last_rect + viewport set so hit_test_zone / cell_to_doc produce
-    /// well-defined results. Mirrors `mouse.rs::make_app_with_content`.
+    /// well-defined results. Mirrors `mouse/mod.rs::make_app_with_content`.
     fn make_app_with_window(content: &str, area: ratatui::layout::Rect) -> App {
         use hjkl_engine::BufferEdit;
         let mut app = App::new(None, false, None, None).unwrap();

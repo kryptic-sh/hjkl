@@ -30,13 +30,13 @@
   In the renderer: `buffer_pane`, named in the docs of `render/mod.rs`,
   `theme.rs` and `app/types.rs`, does not exist; the doc of
   `buffer_background_style` sits on `frame_background_style`;
-  `diag_severity_style` has two opening sentences; comments in `app/mouse.rs`
-  and `folds.rs` of `hjkl-buffer` name a `render.rs` that is a directory in
-  `hjkl-buffer-tui` now. In `nvim_api/`: `replace_termcodes` documents `<C-x>`
-  for letters only but also turns digits into control bytes, and
-  `byte_col_to_char_col` does not say that a negative column means the line end.
-  In the event loop: `handle_key_event` and `handle_resize` name `run()`, which
-  is `run_event_loop`; `tests/mouse.rs` counts three call sites of
+  `diag_severity_style` has two opening sentences; comments in
+  `app/mouse/mod.rs` and `folds.rs` of `hjkl-buffer` name a `render.rs` that is
+  a directory in `hjkl-buffer-tui` now. In `nvim_api/`: `replace_termcodes`
+  documents `<C-x>` for letters only but also turns digits into control bytes,
+  and `byte_col_to_char_col` does not say that a negative column means the line
+  end. In the event loop: `handle_key_event` and `handle_resize` name `run()`,
+  which is `run_event_loop`; `tests/mouse.rs` counts three call sites of
   `dismiss_hover_popup_on_click`, but there are two; comments in
   `chord_routing.rs`, `keymap_build.rs`, `hjkl-app`'s `keymap_actions.rs` and
   the tests `lsp.rs`, `splits_windows.rs` and `misc.rs` place code in
