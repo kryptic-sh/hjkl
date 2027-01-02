@@ -97,57 +97,7 @@ pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
 
     let loading_label = loading_label(app);
 
-    // Diag count content + segment color, computed in ONE pass over the
-    // active slot's diagnostics. The two used to scan the whole list
-    // separately — the tally here, and severity-presence `.any()` checks in
-    // the segment builder below. One scan per frame instead of two.
-    let (diag_count_content, diag_fg): (String, SlColor) = {
-        let diags = &app.active().lsp_diags;
-        if diags.is_empty() {
-            (String::new(), theme.diag_hint_fg)
-        } else {
-            let (mut e, mut w2, mut i, mut h) = (0usize, 0usize, 0usize, 0usize);
-            for d in diags {
-                match d.severity {
-                    DiagSeverity::Error => e += 1,
-                    DiagSeverity::Warning => w2 += 1,
-                    DiagSeverity::Info => i += 1,
-                    DiagSeverity::Hint => h += 1,
-                }
-            }
-            let mut parts = Vec::new();
-            if e > 0 {
-                parts.push(format!("E:{e}"));
-            }
-            if w2 > 0 {
-                parts.push(format!("W:{w2}"));
-            }
-            if i > 0 {
-                parts.push(format!("I:{i}"));
-            }
-            if h > 0 {
-                parts.push(format!("H:{h}"));
-            }
-            let content = if parts.is_empty() {
-                String::new()
-            } else {
-                format!(" {} ", parts.join(" "))
-            };
-            // Highest severity present wins the color, mirroring the old
-            // `.any()` presence checks (counts are equivalent: each diag has
-            // exactly one severity).
-            let fg = if e > 0 {
-                theme.diag_error_fg
-            } else if w2 > 0 {
-                theme.diag_warning_fg
-            } else if i > 0 {
-                theme.diag_info_fg
-            } else {
-                theme.diag_hint_fg
-            };
-            (content, fg)
-        }
-    };
+    let (diag_count_content, diag_fg) = diag_count(app, &theme);
 
     // Search count content.
     let search_count_content: String = search_count(app)
@@ -351,6 +301,58 @@ fn loading_label(app: &App) -> String {
                 n - 1
             ),
         }
+    }
+}
+
+/// Diag count content + segment color, computed in ONE pass over the
+/// active slot's diagnostics. The two used to scan the whole list
+/// separately — the tally here, and severity-presence `.any()` checks in
+/// the segment builder. One scan per frame instead of two.
+fn diag_count(app: &App, theme: &StatusTheme) -> (String, SlColor) {
+    let diags = &app.active().lsp_diags;
+    if diags.is_empty() {
+        (String::new(), theme.diag_hint_fg)
+    } else {
+        let (mut e, mut w2, mut i, mut h) = (0usize, 0usize, 0usize, 0usize);
+        for d in diags {
+            match d.severity {
+                DiagSeverity::Error => e += 1,
+                DiagSeverity::Warning => w2 += 1,
+                DiagSeverity::Info => i += 1,
+                DiagSeverity::Hint => h += 1,
+            }
+        }
+        let mut parts = Vec::new();
+        if e > 0 {
+            parts.push(format!("E:{e}"));
+        }
+        if w2 > 0 {
+            parts.push(format!("W:{w2}"));
+        }
+        if i > 0 {
+            parts.push(format!("I:{i}"));
+        }
+        if h > 0 {
+            parts.push(format!("H:{h}"));
+        }
+        let content = if parts.is_empty() {
+            String::new()
+        } else {
+            format!(" {} ", parts.join(" "))
+        };
+        // Highest severity present wins the color, mirroring the old
+        // `.any()` presence checks (counts are equivalent: each diag has
+        // exactly one severity).
+        let fg = if e > 0 {
+            theme.diag_error_fg
+        } else if w2 > 0 {
+            theme.diag_warning_fg
+        } else if i > 0 {
+            theme.diag_info_fg
+        } else {
+            theme.diag_hint_fg
+        };
+        (content, fg)
     }
 }
 
