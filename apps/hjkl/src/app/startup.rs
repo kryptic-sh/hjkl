@@ -539,7 +539,7 @@ impl App {
         // `icons=unicode`/`ascii` is the reliable fallback for non-Nerd setups.
         self.icon_mode = resolve_icon_mode(&config.editor.icons, self.glyphs);
         // Terminal-background painting (#303): store the transparent flag so
-        // `render.rs` can decide whether to fill the editor bg. The theme
+        // `render/mod.rs` can decide whether to fill the editor bg. The theme
         // itself is applied by `main` via `apply_named_theme` from
         // `config.theme.name`.
         self.theme_transparent = config.theme.transparent;

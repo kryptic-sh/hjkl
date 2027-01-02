@@ -270,7 +270,7 @@ impl App {
     /// like `vim -`. Cursor lands at the top of the buffer, matching vim.
     ///
     /// Clears `start_screen` — without this the splash (rendered by
-    /// `render.rs` whenever `start_screen.is_some()`, covering the whole
+    /// `render/mod.rs` whenever `start_screen.is_some()`, covering the whole
     /// buffer area) would hide the just-loaded content until the user's
     /// first keypress dismisses it (see `event_loop::handle_key`).
     pub(crate) fn load_stdin_buffer(&mut self, text: &str) {
