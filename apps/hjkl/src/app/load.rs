@@ -100,28 +100,7 @@ pub fn build_slot(
 
     restore_cursor(&mut buffer, path.as_deref(), is_new_file, config, session);
 
-    // Cross-session persistent undo. Best-effort,
-    // content-hash gated: if an undofile exists AND its stored hash matches the
-    // freshly-loaded file, install the saved delta tree so `u`/`<C-r>`/`g-`/`g+`
-    // walk history across the reopen. This must run BEFORE the first user edit
-    // (here, at load) and after the buffer text is populated — the tree's
-    // `current` node materializes to the loaded content. Any mismatch (external
-    // change), corruption, version drift, or missing file ⇒ leave the fresh
-    // single-node tree, never block or error. Skip new (nonexistent) files.
-    if session.persist_state
-        && config.editor.undofile
-        && let Some(ref p) = path
-        && !is_new_file
-    {
-        let canonical = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
-        let override_dir = config.editor.undodir.as_deref().map(std::path::Path::new);
-        if let Some(loaded) = hjkl_app::undofile::read(&canonical, override_dir) {
-            let hash = hjkl_app::filestate::content_hash(&buffer.as_string());
-            if loaded.content_hash == hash {
-                buffer.install_undo_tree(&loaded.tree);
-            }
-        }
-    }
+    restore_undo_tree(&mut buffer, path.as_deref(), is_new_file, config, session);
 
     let mut slot = BufferSlot {
         filename: path,
@@ -315,6 +294,37 @@ fn restore_cursor(
                 st.cursor.1 as usize,
             ));
             buffer.set_cursor(clamped);
+        }
+    }
+}
+
+fn restore_undo_tree(
+    buffer: &mut View,
+    path: Option<&Path>,
+    is_new_file: bool,
+    config: &hjkl_app::config::Config,
+    session: AppSession,
+) {
+    // Cross-session persistent undo. Best-effort,
+    // content-hash gated: if an undofile exists AND its stored hash matches the
+    // freshly-loaded file, install the saved delta tree so `u`/`<C-r>`/`g-`/`g+`
+    // walk history across the reopen. This must run BEFORE the first user edit
+    // (here, at load) and after the buffer text is populated — the tree's
+    // `current` node materializes to the loaded content. Any mismatch (external
+    // change), corruption, version drift, or missing file ⇒ leave the fresh
+    // single-node tree, never block or error. Skip new (nonexistent) files.
+    if session.persist_state
+        && config.editor.undofile
+        && let Some(p) = path
+        && !is_new_file
+    {
+        let canonical = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let override_dir = config.editor.undodir.as_deref().map(std::path::Path::new);
+        if let Some(loaded) = hjkl_app::undofile::read(&canonical, override_dir) {
+            let hash = hjkl_app::filestate::content_hash(&buffer.as_string());
+            if loaded.content_hash == hash {
+                buffer.install_undo_tree(&loaded.tree);
+            }
         }
     }
 }
