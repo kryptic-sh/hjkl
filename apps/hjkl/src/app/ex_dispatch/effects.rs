@@ -121,14 +121,14 @@ impl App {
             } => {
                 self.do_put_register(reg, above, target_line);
             }
-            ExEffect::SaveAndRename { path } => {
-                // `:saveas {path}`: write to path AND update the buffer's identity.
+            ExEffect::SaveAndRename { path, force } => {
+                // `:saveas[!] {path}`: write to path AND update the buffer's identity.
                 // save_slot already updates slot.filename when saving to a new path.
                 // `{path}` can be the buffer's own file, which the checks of
                 // `save_slot` then guard.
                 let p = PathBuf::from(&path);
                 let idx = self.focused_slot_idx();
-                self.save_slot(idx, Some(p), false);
+                self.save_slot(idx, Some(p), force);
             }
             ExEffect::RenameBuffer { name } => {
                 // `:file {name}`: rename buffer in-memory without writing.

@@ -20,7 +20,8 @@ pub enum ExEffect {
     /// `!` was given.
     Save { force: bool },
     /// Save to a specific path (`:w <path>`). The caller updates its
-    /// `filename` field so future `:w` writes there. `force` as for `Save`.
+    /// `filename` field so future `:w` writes there. `force` as for `Save`, and
+    /// only with it may another existing file be replaced.
     SaveAs { path: String, force: bool },
     /// Quit (`:q`, `:q!`, `:wq`, `:x`).
     Quit { force: bool, save: bool },
@@ -63,11 +64,12 @@ pub enum ExEffect {
         above: bool,
         target_line: Option<usize>,
     },
-    /// `:saveas {path}` / `:sav {path}` — write buffer to `path` AND rename
-    /// the buffer identity so future `:w` writes there.
-    /// Distinct from `SaveAs` (`:w <path>`) which writes elsewhere but keeps
-    /// the buffer's own filename unchanged.
-    SaveAndRename { path: String },
+    /// `:saveas[!] {path}` / `:sav[!] {path}` — write buffer to `path` AND
+    /// rename the buffer identity so future `:w` writes there. `force = true`
+    /// when `!` was given: another existing file may be replaced.
+    /// Distinct from `SaveAs` (`:w <path>`), where vim keeps the buffer's
+    /// name; the hjkl app renames it for both.
+    SaveAndRename { path: String, force: bool },
     /// `:file {name}` — rename the current buffer in-memory without writing.
     RenameBuffer { name: String },
     /// `:cd [{path}]` — change the working directory. An empty path means

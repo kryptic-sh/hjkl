@@ -4,8 +4,6 @@
 
 - `:w other` renames the buffer to `other`, so the next `:w` writes there (run);
   vim keeps the name. `save_slot` always sets the slot's file name.
-- `:w other` and `:saveas other` overwrite an existing file without `!`; vim
-  refuses with E13.
 - `:x other` and `:wq other` ignore the argument and write the buffer's own
   file.
 - `:w !cmd` and `:w >> f` are taken as file names.
@@ -14,8 +12,21 @@
   (hjkl-ex's `write_handler` ignores it too).
 - `:exit` is missing, and `:wal!`, `:wqal!` and `:xal!` answer E492.
 - `:wa` leaves the `%` register on the last buffer it wrote.
-- The changed-on-disk check runs before format-on-save, so a change made while
-  the formatter runs is overwritten.
+- The E13 checks (changed on disk, and another path that exists) run before
+  format-on-save and the write, so a change made or a file created in between is
+  overwritten.
+- `:w!` does not write over a read-only file; vim does (`'cpoptions'` without
+  `W`).
+- `:w` to another path of the buffer's file's inode that `canonicalize` keeps
+  distinct (a hard link, a bind mount, another letter case on a case-insensitive
+  mount; inferred) asks for `!`; vim goes by the inode and writes without
+  asking. For a hard link, `:w!` then replaces that path alone and detaches the
+  link.
+- nvim refuses `:w other`, `:w! other` and `:saveas! other` with E139 when
+  `other` is loaded in another buffer. We have no such check, so `!` overwrites
+  the file and leaves two buffers with one name.
+- `:w` to a dangling symlink fails (`Too many levels of symbolic links`); vim
+  creates the target (run).
 - `[New File]` stays after an ex command edits a new buffer.
 - A move in the explorer to a file system with coarser times than the source can
   cause a false E13 (not run).
