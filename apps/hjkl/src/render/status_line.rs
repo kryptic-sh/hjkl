@@ -67,10 +67,10 @@ fn app_status_theme(app: &App) -> StatusTheme {
     t
 }
 
-/// Build the normal-mode status bar as an agnostic `Bar`.
+/// Build the normal-mode status bar as a ratatui [`Line`].
 ///
-/// Populates left/right segments from app state. The caller converts
-/// to ratatui via `hjkl_statusline_tui::to_line`.
+/// Populates the left and right segments of a `Bar` from app state and converts
+/// it with `hjkl_statusline_tui::to_line`.
 pub fn build_normal_status_bar(app: &App, width: u16) -> Line<'static> {
     let theme = app_status_theme(app);
     let ui = &app.theme.ui;
@@ -320,7 +320,8 @@ fn name_width(
 
     // Reserve space for all right-side blocks + filename padding + suffix
     // to determine how many chars the filename itself can occupy.
-    // We use char counts to stay consistent with Bar::layout.
+    // The blocks are counted in chars, which are columns only while they hold no
+    // wide character.
     //
     // Compute available chars for filename:
     // total = left_fixed + " " + name + suffix + " " + dirty + search + diag + loading + pos + pct
@@ -379,7 +380,7 @@ fn push_extra_segments(
 
     if !search_count_content.is_empty() {
         bar.left.push(search_count_segment(
-            0, // dummy — we use raw content via loading_segment
+            0, // dummy — the content is replaced below
             0, theme,
         ));
         // Replace last segment with the actual pre-formatted content.
@@ -389,8 +390,8 @@ fn push_extra_segments(
     }
 
     if !diag_count_content.is_empty() {
-        // Color by highest severity — routed through StatusTheme so the host
-        // controls the palette (adapts to terminal-named colors vs RGB).
+        // Color by highest severity, from `StatusTheme`: `app_status_theme`
+        // leaves the diagnostic colours at their defaults.
         // `diag_fg` was computed in the same pass as `diag_count_content`,
         // in `diag_count`, so this does not re-scan the diagnostics.
         bar.left.push(SlSegment::Text {
@@ -579,9 +580,12 @@ pub fn search_count(app: &App) -> Option<(usize, usize)> {
 ///
 /// Priority (highest first):
 /// 1. Command input (user typing `:cmd`) — shows `:{typed_text}`.
-/// 2. Engine search prompt (`/` or `?`) — shows `/{typed_text}`.
-/// 3. Status message (ex-command result) — shown until next keypress.
-/// 4. Normal mode/filename/cursor line.
+/// 2. Filter prompt (`!`) — shows `!{typed_text}`.
+/// 3. Search prompt (`/` or `?`) — shows `/{typed_text}` or `?{typed_text}`.
+/// 4. A question waiting for a key: swap recovery, a file changed on disk,
+///    a git confirmation, then `:s///c`.
+/// 5. Macro recording indicator.
+/// 6. Normal mode/filename/cursor line.
 fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
     // ── Command prompt (`:`) ─────────────────────────────────────────────────
     if let Some(ref field) = app.command_field {
