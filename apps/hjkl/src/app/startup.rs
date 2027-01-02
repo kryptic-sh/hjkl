@@ -292,29 +292,24 @@ impl App {
         non_interactive: bool,
         session: AppSession,
     ) -> Result<Self> {
-        let SyntaxStack {
-            theme,
-            directory,
-            mut syntax,
-        } = load_syntax_stack()?;
+        let mut syntax_stack = load_syntax_stack()?;
         let buffer_id: BufferId = 1;
         let no_file = filename.is_none();
         // The app's default swap root: XDG, resolved per use. Tests replace
         // `app.swap_root` with an explicit root after construction; the first
         // slot's swap path (computed here) uses this same default.
         let swap_root = hjkl_app::swap::SwapRoot::Xdg;
-        let mut slot = load_first_slot(&mut syntax, buffer_id, filename, &swap_root, session)?;
+        let mut slot = load_first_slot(
+            &mut syntax_stack.syntax,
+            buffer_id,
+            filename,
+            &swap_root,
+            session,
+        )?;
 
-        let SharedBanks {
-            registers: shared_registers,
-            global_marks: shared_global_marks,
-            last_substitute: shared_last_substitute,
-            abbrevs: shared_abbrevs,
-            search: shared_search,
-            change_banks,
-        } = SharedBanks::new(buffer_id);
+        let banks = SharedBanks::new(buffer_id);
 
-        seed_filename_register(&shared_registers, &slot);
+        seed_filename_register(&banks.registers, &slot);
 
         // Apply readonly after the slot is built — override the single field
         // here when requested. Writes the settings TEMPLATE directly (no
@@ -328,17 +323,113 @@ impl App {
         }
 
         let start_screen = if no_file {
-            Some(crate::start_screen::new_with_theme(&theme))
+            Some(crate::start_screen::new_with_theme(&syntax_stack.theme))
         } else {
             None
         };
 
+        let mut app = Self::assemble(
+            slot,
+            syntax_stack,
+            banks,
+            start_screen,
+            swap_root,
+            session,
+            non_interactive,
+        );
+        // Build the per-window view editor for the initial window (#151 Phase D).
+        app.reconcile_window_editors();
+
+        // +N line jump / +/pattern initial search — now that the initial
+        // window's editor exists, drive it directly (#151 Stage 2b: this
+        // used to run on the slot bridge editor before any window existed,
+        // relying on `reconcile_window_editors` to copy the resulting
+        // cursor/scroll into the window; now it runs after reconcile, on
+        // the window editor itself, which is simpler and needs no copy).
+        //
+        // +N line jump — 1-based, clamp to buffer.
+        if let Some(n) = goto_line {
+            app.active_editor_mut().goto_line(n);
+        }
+        // +/pattern initial search — compile the pattern and set it.
+        if let Some(pat) = search_pattern {
+            match regex::Regex::new(&pat) {
+                Ok(re) => {
+                    app.active_editor_mut().set_search_pattern(Some(re));
+                    app.active_editor_mut().search_advance_forward(false);
+                    // search_advance_forward moves the cursor without
+                    // going through vim::step's end-of-step scrolloff
+                    // hook, so the editor's viewport stays at row 0.
+                    // Reveal the cursor here so the focused window's
+                    // initial top_row (read below) picks up the scroll.
+                    app.active_editor_mut().ensure_cursor_in_scrolloff();
+                    // Persist direction so a subsequent `n` repeats
+                    // forward; without this, vim.last_search_forward
+                    // stays at its bool default (false) and `n` jumps
+                    // backward as if `?pat<CR>` had been typed.
+                    app.active_editor_mut().set_last_search(Some(pat), true);
+                }
+                Err(e) => {
+                    eprintln!(
+                        "hjkl: bad search pattern: {}",
+                        crate::printable::message(&e.to_string())
+                    );
+                }
+            }
+        }
+
+        // Reveal the cursor on the initial window. `build_slot` may have
+        // restored a cross-session cursor that sits off-screen, and
+        // nothing above scrolled to it unless `+N` / `+/pat` ran. This is a
+        // no-op when the cursor is already visible (the default (0,0), or after
+        // a `+N` jump / initial search which reveal themselves).
+        app.active_editor_mut().ensure_cursor_in_scrolloff();
+
+        // Check for crash recovery on the initial file slot (#185).
+        // If no recovery prompt is needed, arm the PID-lock swap immediately so
+        // a concurrent second open of the same file sees it (even on unmodified
+        // buffers). Crashes/kills leave the swap behind for recovery; graceful
+        // exits remove it via cleanup_swaps_on_exit.
+        if session.swap_recovery && !no_file {
+            let recovery = app.check_recovery_on_open(0);
+            if !recovery {
+                app.arm_swap_on_open(0);
+            }
+        }
+        Ok(app)
+    }
+
+    /// The App over its already built parts, with one window on `slot` and no
+    /// window editor yet.
+    fn assemble(
+        slot: BufferSlot,
+        syntax_stack: SyntaxStack,
+        banks: SharedBanks,
+        start_screen: Option<crate::start_screen::StartScreen>,
+        swap_root: hjkl_app::swap::SwapRoot,
+        session: AppSession,
+        non_interactive: bool,
+    ) -> Self {
+        let SyntaxStack {
+            syntax,
+            directory,
+            theme,
+        } = syntax_stack;
+        let SharedBanks {
+            registers: shared_registers,
+            global_marks: shared_global_marks,
+            last_substitute: shared_last_substitute,
+            abbrevs: shared_abbrevs,
+            search: shared_search,
+            change_banks,
+        } = banks;
+
         // Single window pointing at slot 0. Its view editor is built by
-        // `reconcile_window_editors()` (below).
+        // `reconcile_window_editors()` (called by `new_inner`).
         let initial_window = window::Window::new(0);
 
         let default_leader = hjkl_app::config::Config::default().editor.leader;
-        let mut app = Self {
+        Self {
             slots: vec![slot],
             windows: vec![Some(initial_window)],
             window_folds: std::collections::HashMap::new(),
@@ -499,67 +590,7 @@ impl App {
             persist_state: session.persist_state,
             swap_recovery: session.swap_recovery,
             buffer_words_cache: None,
-        };
-        // Build the per-window view editor for the initial window (#151 Phase D).
-        app.reconcile_window_editors();
-
-        // +N line jump / +/pattern initial search — now that the initial
-        // window's editor exists, drive it directly (#151 Stage 2b: this
-        // used to run on the slot bridge editor before any window existed,
-        // relying on `reconcile_window_editors` to copy the resulting
-        // cursor/scroll into the window; now it runs after reconcile, on
-        // the window editor itself, which is simpler and needs no copy).
-        //
-        // +N line jump — 1-based, clamp to buffer.
-        if let Some(n) = goto_line {
-            app.active_editor_mut().goto_line(n);
         }
-        // +/pattern initial search — compile the pattern and set it.
-        if let Some(pat) = search_pattern {
-            match regex::Regex::new(&pat) {
-                Ok(re) => {
-                    app.active_editor_mut().set_search_pattern(Some(re));
-                    app.active_editor_mut().search_advance_forward(false);
-                    // search_advance_forward moves the cursor without
-                    // going through vim::step's end-of-step scrolloff
-                    // hook, so the editor's viewport stays at row 0.
-                    // Reveal the cursor here so the focused window's
-                    // initial top_row (read below) picks up the scroll.
-                    app.active_editor_mut().ensure_cursor_in_scrolloff();
-                    // Persist direction so a subsequent `n` repeats
-                    // forward; without this, vim.last_search_forward
-                    // stays at its bool default (false) and `n` jumps
-                    // backward as if `?pat<CR>` had been typed.
-                    app.active_editor_mut().set_last_search(Some(pat), true);
-                }
-                Err(e) => {
-                    eprintln!(
-                        "hjkl: bad search pattern: {}",
-                        crate::printable::message(&e.to_string())
-                    );
-                }
-            }
-        }
-
-        // Reveal the cursor on the initial window. `build_slot` may have
-        // restored a cross-session cursor that sits off-screen, and
-        // nothing above scrolled to it unless `+N` / `+/pat` ran. This is a
-        // no-op when the cursor is already visible (the default (0,0), or after
-        // a `+N` jump / initial search which reveal themselves).
-        app.active_editor_mut().ensure_cursor_in_scrolloff();
-
-        // Check for crash recovery on the initial file slot (#185).
-        // If no recovery prompt is needed, arm the PID-lock swap immediately so
-        // a concurrent second open of the same file sees it (even on unmodified
-        // buffers). Crashes/kills leave the swap behind for recovery; graceful
-        // exits remove it via cleanup_swaps_on_exit.
-        if session.swap_recovery && !no_file {
-            let recovery = app.check_recovery_on_open(0);
-            if !recovery {
-                app.arm_swap_on_open(0);
-            }
-        }
-        Ok(app)
     }
 
     /// Set the resolved glyph set. `icons = "auto"` follows it, so the icon
