@@ -42,19 +42,7 @@ pub(super) fn call_function(
     };
 
     match fn_name.as_str() {
-        // ── getreg ────────────────────────────────────────────────────
-        "getreg" => {
-            let reg_name = match fn_args.first() {
-                Some(Value::String(s)) => s.as_str().unwrap_or("\"").to_owned(),
-                _ => "\"".to_owned(),
-            };
-            let reg_char = reg_name.chars().next().unwrap_or('"');
-            let text = app
-                .active_editor()
-                .with_registers(|r| r.read(reg_char).map(|slot| slot.text.clone()))
-                .unwrap_or_default();
-            ok(stdout, msgid, Value::from(text.as_str()))
-        }
+        "getreg" => getreg(app, fn_args, stdout, msgid),
 
         // ── getqflist ─────────────────────────────────────────────────
         "getqflist" => {
@@ -277,6 +265,24 @@ pub(super) fn call_function(
             &format!("nvim_call_function: unsupported function: {fn_name}"),
         ),
     }
+}
+
+fn getreg(
+    app: &crate::app::App,
+    fn_args: &[Value],
+    stdout: &mut impl Write,
+    msgid: u32,
+) -> Result<()> {
+    let reg_name = match fn_args.first() {
+        Some(Value::String(s)) => s.as_str().unwrap_or("\"").to_owned(),
+        _ => "\"".to_owned(),
+    };
+    let reg_char = reg_name.chars().next().unwrap_or('"');
+    let text = app
+        .active_editor()
+        .with_registers(|r| r.read(reg_char).map(|slot| slot.text.clone()))
+        .unwrap_or_default();
+    ok(stdout, msgid, Value::from(text.as_str()))
 }
 
 /// Convert a `QfEntry` into the `Value::Map` dict that `getqflist` /
