@@ -80,6 +80,7 @@ mod pending_actions;
 mod picker_glue;
 mod prompt;
 pub mod quickfix;
+mod recovery;
 mod recovery_queue;
 mod run;
 mod settle;
@@ -2925,7 +2926,7 @@ impl App {
             self.config.options.apply_to_settings(slot.settings_mut());
             // Also push it into every window ALREADY showing this slot, for
             // immediate effect (mirrors the readonly-swap-lock dual-write in
-            // `swap_owner::check_recovery_on_open`).
+            // `recovery::check_recovery_on_open`).
             for wid in self.windows_for_slot(idx) {
                 if let Some(ed) = self.window_editors.get_mut(&wid) {
                     ed.apply_options(&opts);

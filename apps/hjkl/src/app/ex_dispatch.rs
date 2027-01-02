@@ -894,12 +894,12 @@ impl App {
         let outcome = if !arg.is_empty() {
             self.check_and_arm_opened_slot(new_slot)
         } else {
-            super::swap_owner::RecoveryOutcome::None
+            super::recovery::RecoveryOutcome::None
         };
         if !matches!(
             outcome,
-            super::swap_owner::RecoveryOutcome::Prompted
-                | super::swap_owner::RecoveryOutcome::LiveLocked
+            super::recovery::RecoveryOutcome::Prompted
+                | super::recovery::RecoveryOutcome::LiveLocked
         ) {
             self.bus.info("split");
         }
@@ -967,12 +967,12 @@ impl App {
         let outcome = if !arg.is_empty() {
             self.check_and_arm_opened_slot(new_slot)
         } else {
-            super::swap_owner::RecoveryOutcome::None
+            super::recovery::RecoveryOutcome::None
         };
         if !matches!(
             outcome,
-            super::swap_owner::RecoveryOutcome::Prompted
-                | super::swap_owner::RecoveryOutcome::LiveLocked
+            super::recovery::RecoveryOutcome::Prompted
+                | super::recovery::RecoveryOutcome::LiveLocked
         ) {
             self.bus.info("vsplit");
         }
@@ -1871,12 +1871,12 @@ impl App {
         let outcome = if !arg.is_empty() {
             self.check_and_arm_opened_slot(new_slot_idx)
         } else {
-            super::swap_owner::RecoveryOutcome::None
+            super::recovery::RecoveryOutcome::None
         };
         if !matches!(
             outcome,
-            super::swap_owner::RecoveryOutcome::Prompted
-                | super::swap_owner::RecoveryOutcome::LiveLocked
+            super::recovery::RecoveryOutcome::Prompted
+                | super::recovery::RecoveryOutcome::LiveLocked
         ) {
             self.bus.info("tabnew");
         }
