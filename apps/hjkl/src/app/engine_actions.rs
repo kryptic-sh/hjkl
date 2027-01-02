@@ -68,14 +68,12 @@ impl App {
             | AppAction::PasteBefore { .. }
             | AppAction::Undo
             | AppAction::Redo => self.dispatch_edit_action(action),
-            AppAction::Motion {
-                kind,
-                count: action_count,
-            } => {
-                // Use buffered count-prefix if present, otherwise the action count.
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().apply_motion(kind, n);
-            }
+            AppAction::Motion { .. }
+            | AppAction::JumpBack { .. }
+            | AppAction::JumpForward { .. }
+            | AppAction::ScrollLine { .. }
+            | AppAction::SearchRepeat { .. }
+            | AppAction::WordSearch { .. } => self.dispatch_motion_action(action),
             AppAction::VisualOp {
                 op,
                 count: action_count,
@@ -87,52 +85,6 @@ impl App {
             | AppAction::EnterInsertO { .. }
             | AppAction::EnterInsertShiftO { .. }
             | AppAction::EnterReplace { .. } => self.dispatch_insert_entry_action(action),
-
-            // ── Phase 6.4: jumplist ───────────────────────────────────────
-            AppAction::JumpBack {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().jump_back(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::JumpForward {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().jump_forward(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-
-            // ── Phase 6.4: scroll ops ──────────────────────────────────────
-            AppAction::ScrollLine {
-                dir,
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().scroll_line(dir, n.max(1));
-                self.sync_after_engine_mutation();
-            }
-
-            // ── Phase 6.4: search repeat ───────────────────────────────────
-            AppAction::SearchRepeat {
-                forward,
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().search_repeat(forward, n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::WordSearch {
-                forward,
-                whole_word,
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut()
-                    .word_search(forward, whole_word, n.max(1));
-                self.sync_after_engine_mutation();
-            }
             AppAction::EnterVisualChar
             | AppAction::EnterVisualLine
             | AppAction::EnterVisualBlock
@@ -314,6 +266,69 @@ impl App {
             }
 
             // Any non-edit action routed here is a logic error — ignore silently.
+            _ => {}
+        }
+    }
+
+    /// Move the cursor or scroll the view.
+    fn dispatch_motion_action(&mut self, action: AppAction) {
+        match action {
+            AppAction::Motion {
+                kind,
+                count: action_count,
+            } => {
+                // Use buffered count-prefix if present, otherwise the action count.
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().apply_motion(kind, n);
+            }
+
+            // ── Phase 6.4: jumplist ───────────────────────────────────────
+            AppAction::JumpBack {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().jump_back(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::JumpForward {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().jump_forward(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+
+            // ── Phase 6.4: scroll ops ──────────────────────────────────────
+            AppAction::ScrollLine {
+                dir,
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().scroll_line(dir, n.max(1));
+                self.sync_after_engine_mutation();
+            }
+
+            // ── Phase 6.4: search repeat ───────────────────────────────────
+            AppAction::SearchRepeat {
+                forward,
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().search_repeat(forward, n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::WordSearch {
+                forward,
+                whole_word,
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut()
+                    .word_search(forward, whole_word, n.max(1));
+                self.sync_after_engine_mutation();
+            }
+
+            // Any non-motion action routed here is a logic error — ignore silently.
             _ => {}
         }
     }
