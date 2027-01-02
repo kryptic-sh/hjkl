@@ -27,3 +27,9 @@
   `App::new` always passes a path; `slots_mut` names `active_slot_mut` and
   `load_stdin_buffer` names `event_loop::handle_key`, which do not exist; a
   comment in `syntax.rs` lists the files that use its re-exports, incompletely.
+  In the renderer: `buffer_pane`, named in the docs of `render/mod.rs`,
+  `theme.rs` and `app/types.rs`, does not exist; the doc of
+  `buffer_background_style` sits on `frame_background_style`;
+  `diag_severity_style` has two opening sentences; comments in `app/mouse.rs`
+  and `folds.rs` of `hjkl-buffer` name a `render.rs` that is a directory in
+  `hjkl-buffer-tui` now.
