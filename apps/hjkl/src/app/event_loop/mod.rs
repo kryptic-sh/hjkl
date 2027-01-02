@@ -225,21 +225,7 @@ impl App {
             // window editor only on a real content change (Arc::ptr_eq).
             self.reconcile_window_editors();
             self.fit_viewport_to_terminal(terminal.size()?);
-            // LSP async events can push toasts, update diagnostics/signs,
-            // show hover/completion popups, or drop stale pending requests —
-            // all render-visible. Fingerprint the LSP-driven state before and
-            // after the drain (the drain itself can't be observed otherwise)
-            // and repaint when it changed.
-            if self.lsp.is_some() {
-                let lsp_pre = self.lsp_render_fingerprint();
-                self.drain_lsp_events();
-                if self.lsp_render_fingerprint() != lsp_pre {
-                    self.needs_draw = true;
-                }
-            } else {
-                // No LSP manager — the drain is a guaranteed no-op.
-                self.drain_lsp_events();
-            }
+            self.drain_lsp_for_redraw();
 
             // ── Cursor shape ──────────────────────────────────────
             let current_shape = if let Some(ref f) = self.command_field {
@@ -519,6 +505,25 @@ impl App {
             .is_none_or(|r| r.width != size.width || r.height != size.height)
         {
             self.needs_draw = true;
+        }
+    }
+
+    /// Drain the LSP events, and request a draw when they changed the frame.
+    fn drain_lsp_for_redraw(&mut self) {
+        // LSP async events can push toasts, update diagnostics/signs,
+        // show hover/completion popups, or drop stale pending requests —
+        // all render-visible. Fingerprint the LSP-driven state before and
+        // after the drain (the drain itself can't be observed otherwise)
+        // and repaint when it changed.
+        if self.lsp.is_some() {
+            let lsp_pre = self.lsp_render_fingerprint();
+            self.drain_lsp_events();
+            if self.lsp_render_fingerprint() != lsp_pre {
+                self.needs_draw = true;
+            }
+        } else {
+            // No LSP manager — the drain is a guaranteed no-op.
+            self.drain_lsp_events();
         }
     }
 
