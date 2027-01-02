@@ -399,7 +399,7 @@ and the same for `crates/hjkl-engine/fuzz/Cargo.toml`.
   commit that moves the code. That includes three comments in the oracle corpus
   (`tier1.toml`, `tier2_round2b.toml`, `tier2_round3_b5_counted_visual.toml`),
   which name `normal.rs` and `vim/vim/text_object.rs`; only the comments change.
-  [The kitty keyboard plan](./kitty-keyboard.md) names `app/event_loop/mod.rs`
+  [The kitty keyboard plan](./kitty-keyboard.md) names `app/event_loop/keys.rs`
   and `app/keymap.rs`.
 - **The config writer.** `persist_option` writes option names into the user's
   file, so an option rename reaches user data.
