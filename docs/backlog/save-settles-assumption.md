@@ -2,7 +2,7 @@
 
 2026-12-30
 
-`do_save` (`app/ex_dispatch/mod.rs`) is `pub(crate)` and called directly by
+`do_save` (`app/ex_dispatch/write.rs`) is `pub(crate)` and called directly by
 `app/tests/misc.rs`, so the stale-tree protection that used to sit in the save
 path now depends on the caller being inside `dispatch_ex` (which settles). A
 direct caller that saves after a format-on-save change would draw against a
