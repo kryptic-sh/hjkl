@@ -4,11 +4,21 @@
 use hjkl_engine::Query;
 
 use super::App;
-use super::DiskState;
 use super::disk_baseline::{
     DiskBaseline,
     OnDisk,
 };
+
+/// Whether the on-disk file is in sync with what was last loaded/saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskState {
+    /// File matches what we loaded/saved last.
+    Synced,
+    /// File changed on disk since last load/save (and buffer is dirty — no auto-reload).
+    ChangedOnDisk,
+    /// File no longer exists on disk.
+    DeletedOnDisk,
+}
 
 /// Pending dirty-buffer disk-change prompt state (issue #241).
 ///

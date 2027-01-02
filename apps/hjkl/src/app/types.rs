@@ -1,9 +1,12 @@
-//! Shared types: disk state and buffer slot.
+//! Shared types: the buffer slot and its swap state.
 
-use super::LspDiag;
 use super::disk_baseline::{
     DiskBaseline,
     OnDisk,
+};
+use super::{
+    DiskState,
+    LspDiag,
 };
 use std::cell::Cell;
 use std::path::{
@@ -23,17 +26,6 @@ use hjkl_engine::{
 };
 
 use crate::syntax::BufferId;
-
-/// Whether the on-disk file is in sync with what was last loaded/saved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiskState {
-    /// File matches what we loaded/saved last.
-    Synced,
-    /// File changed on disk since last load/save (and buffer is dirty — no auto-reload).
-    ChangedOnDisk,
-    /// File no longer exists on disk.
-    DeletedOnDisk,
-}
 
 /// What a buffer is compared with to tell it is modified.
 #[derive(Debug, Clone)]

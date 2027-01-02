@@ -99,7 +99,10 @@ use hjkl_info_popup::InfoPopup;
 
 pub use confirm_substitute::ConfirmingSubstitute;
 use diff_mode::DiffCacheEntry;
-pub use disk_change::PendingDiskChange;
+pub use disk_change::{
+    DiskState,
+    PendingDiskChange,
+};
 #[cfg(doc)]
 pub use indent_flash::INDENT_FLASH_DURATION;
 pub use indent_flash::IndentFlash;
@@ -134,7 +137,6 @@ pub use types::BufferFeatures;
 pub use types::{
     BufKind,
     BufferSlot,
-    DiskState,
 };
 
 /// Height reserved for the status line at the bottom of the screen.
