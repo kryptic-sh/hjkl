@@ -112,7 +112,7 @@ pub enum ExpandRule {
 ///
 /// - file commands: `write`, `write!`, `edit`, `edit!`, `read` (a file
 ///   argument, `:r %`, and a shell command, `:r !echo %`, both probed),
-///   `saveas`, `file`, `cd`, `recover`;
+///   `saveas`, `saveas!`, `file`, `cd`, `recover`;
 /// - commands that read a file named in their argument: `cfile`, `lfile`,
 ///   `cgetfile`, `lgetfile`, `caddfile`, `laddfile` (probed: `:cfile %`
 ///   reads the current file);
@@ -147,9 +147,9 @@ pub fn expand_rule(canonical_name: &str) -> ExpandRule {
 /// spellings today (as `bar_rule` notes for splitting); the rows keep the
 /// expansion rule vim-shaped.
 const ARGS: &[&str] = &[
-    "!", "read!", "r!", "write", "write!", "edit", "edit!", "read", "saveas", "file", "cd", "grep",
-    "lgrep", "make", "lmake", "cfile", "lfile", "cgetfile", "lgetfile", "caddfile", "laddfile",
-    "recover",
+    "!", "read!", "r!", "write", "write!", "edit", "edit!", "read", "saveas", "saveas!", "file",
+    "cd", "grep", "lgrep", "make", "lmake", "cfile", "lfile", "cgetfile", "lgetfile", "caddfile",
+    "laddfile", "recover",
 ];
 
 /// Split `line` into its `|`-separated commands the way vim does.

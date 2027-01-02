@@ -8,6 +8,13 @@ patch bumps.
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- `:w {file}` and `:saveas {file}` no longer replace another existing file: as
+  in vim they fail with `E13`, and `:w!` or `:saveas!` (new) overwrites. Scripts
+  and RPC clients that overwrote with the bare command must add `!`.
+- `hjkl-ex`: `ExEffect::SaveAndRename` has a new field, `force`.
+
 ## [0.50.1] - 2026-12-31
 
 ### Added

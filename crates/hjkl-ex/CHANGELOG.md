@@ -8,6 +8,15 @@ patch bumps.
 
 ## [Unreleased]
 
+### Added
+
+- `:saveas!` / `:sav!`.
+
+### Changed (BREAKING)
+
+- `ExEffect::SaveAndRename` has a new field, `force`: `true` for `:saveas!`. A
+  host must refuse to replace another existing file when it is `false`.
+
 ## [0.50.1] - 2026-12-31
 
 ### Added

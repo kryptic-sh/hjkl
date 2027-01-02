@@ -82,8 +82,8 @@ fn strip_trailing_ws_preserving_breaks(s: &str) -> String {
 
 impl App {
     /// Write buffer content to `path` (or `self.active().filename` if `path` is `None`).
-    /// `force` corresponds to `:w!` — overrides the guards on writing the
-    /// buffer's own file.
+    /// `force` corresponds to `:w!` — overrides the guards of
+    /// [`Self::save_slot`].
     /// Returns `true` on success, `false` on any failure (E13 / E32 / E45 / IO
     /// error).
     pub(crate) fn do_save(&mut self, path: Option<PathBuf>, force: bool) -> bool {
@@ -94,12 +94,14 @@ impl App {
     /// Write slot `idx`'s buffer to `path` (or the slot's own filename if
     /// `path` is `None`). Pushes a notification on success or failure.
     /// Writing the buffer's own file is refused when the buffer is readonly
-    /// (E45) or the file changed on disk (E13), unless `force`.
+    /// (E45) or the file changed on disk (E13), and writing any other path is
+    /// refused when something other than a directory is there (E13), unless
+    /// `force`.
     /// Does NOT change `self.active`. Returns `true` on success.
     pub(super) fn save_slot(&mut self, idx: usize, path: Option<PathBuf>, force: bool) -> bool {
-        // Vim semantics: `readonly` and a change on disk only block writing the
-        // buffer's OWN file, and only when not forced (`:w!` overrides). Writing
-        // to a different path (`:w other` / `:saveas`) is always allowed.
+        // Vim semantics: `readonly` and a change on disk block writing the
+        // buffer's OWN file; a different path (`:w other` / `:saveas`) is
+        // blocked when it already exists. `!` overrides all three.
         // `self.slots[idx].settings()` is the single source of truth for
         // buffer-local options.
         let readonly = self.slots[idx].is_readonly();
@@ -124,8 +126,8 @@ impl App {
                 let own = self.slots[idx].filename.as_deref();
                 let writing_own =
                     !typed || own.is_some_and(|own| p == own || is_same_file(&dest, own));
-                if writing_own && !force {
-                    if readonly {
+                if !force {
+                    if writing_own && readonly {
                         self.bus.error(format!(
                             "E45: \"{}\": 'readonly' option is set (add ! to override)",
                             p.display()
@@ -134,11 +136,16 @@ impl App {
                     }
                     // Asks the disk itself: the watcher and `:checktime` may not
                     // have noticed a change. A deleted file is written anew, and
-                    // the write itself reports a directory in the way.
-                    let why = match self.slots[idx].on_disk(&dest) {
-                        Ok(OnDisk::Changed(_)) => Some("file has changed on disk"),
-                        Ok(OnDisk::Appeared(_)) => Some("file exists"),
-                        Ok(OnDisk::Unchanged | OnDisk::Deleted) | Err(_) => None,
+                    // the write itself reports a directory in the way. A device
+                    // or a fifo exists too, and needs `!` as in vim.
+                    let why = if writing_own {
+                        match self.slots[idx].on_disk(&dest) {
+                            Ok(OnDisk::Changed(_)) => Some("file has changed on disk"),
+                            Ok(OnDisk::Appeared(_)) => Some("file exists"),
+                            Ok(OnDisk::Unchanged | OnDisk::Deleted) | Err(_) => None,
+                        }
+                    } else {
+                        dest.exists().then_some("file exists")
                     };
                     if let Some(why) = why
                         && !dest.is_dir()

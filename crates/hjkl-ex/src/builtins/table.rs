@@ -33,6 +33,7 @@ use super::{
         qall_handler,
         quit_force_handler,
         quit_handler,
+        saveas_force_handler,
         saveas_handler,
         wall_force_handler,
         wall_handler,
@@ -427,6 +428,16 @@ pub fn register_builtins<H: Host>(reg: &mut Registry<H>) {
         arg_kind: ArgKind::Path,
         min_prefix: 3,
         run: saveas_handler::<H>,
+    });
+
+    // `:saveas!` / `:sav!` — `min_prefix` keeps a shorter prefix on the form
+    // without `!`
+    reg.add(ExCommand {
+        name: "saveas!",
+        aliases: &["sav!", "save!", "savea!"],
+        arg_kind: ArgKind::Path,
+        min_prefix: 7,
+        run: saveas_force_handler::<H>,
     });
 
     // `:file [{name}]` — no-arg: show filename; with-arg: rename buffer (min_prefix=1).

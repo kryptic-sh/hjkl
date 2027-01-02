@@ -229,13 +229,27 @@ pub(super) fn saveas_handler<H: Host>(
     args: &str,
     _range: Option<LineRange>,
 ) -> Option<ExEffect> {
+    Some(saveas_effect(args, false))
+}
+
+/// `:saveas! {path}` / `:sav! {path}`.
+pub(super) fn saveas_force_handler<H: Host>(
+    _editor: &mut hjkl_engine::Editor<hjkl_buffer::View, H>,
+    args: &str,
+    _range: Option<LineRange>,
+) -> Option<ExEffect> {
+    Some(saveas_effect(args, true))
+}
+
+fn saveas_effect(args: &str, force: bool) -> ExEffect {
     let path = args.trim();
     if path.is_empty() {
-        return Some(ExEffect::Error("E471: Argument required".into()));
+        return ExEffect::Error("E471: Argument required".into());
     }
-    Some(ExEffect::SaveAndRename {
+    ExEffect::SaveAndRename {
         path: path.to_string(),
-    })
+        force,
+    }
 }
 
 /// `:file [{name}]` — no-arg: print filename + status; with-arg: rename

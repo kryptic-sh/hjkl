@@ -44,17 +44,19 @@ clients can drive it. The methods each one serves are the arms of its dispatch
 `hjkl_command` runs through the editor's command seam like the other modes: `|`
 splits commands, `%` expands only where the command says so, the app and host
 commands apply with their needs (shell, file, modifiable), saves and quits
-enforce the E45, E13, E32 and E37 guards, `:x` writes only when dirty, `:e`
-opens a second buffer (`:bprevious` returns), `:bd` on the last buffer leaves an
-empty `[No Name]` and keeps the session, and `:s///c` is refused because an RPC
-caller cannot answer a prompt. Error responses carry the App's message text
-(`E: …`, `E492: …`, `E484: …`). `hjkl_input` feeds its keys through the same key
-route typed keys take, as `Origin::Rpc`: mappings expand, `:` opens the command
-line and runs it (so `hjkl_input(":w\r")` writes), and a key the route does not
-consume falls through to the editor. A command run directly as `Origin::Rpc`
-that needs a prompt (`:s///c`) is refused and leaves the buffer unchanged,
-because the `Rpc` origin cannot prompt; a mapping's rhs runs as
-`Origin::Mapping`, which may prompt and answer it with the rest of its rhs.
+enforce the E45, E13, E32 and E37 guards (so `:w` and `:saveas` to another
+existing file need `!`, as in `--nvim-api` and nvim), `:x` writes only when
+dirty, `:e` opens a second buffer (`:bprevious` returns), `:bd` on the last
+buffer leaves an empty `[No Name]` and keeps the session, and `:s///c` is
+refused because an RPC caller cannot answer a prompt. Error responses carry the
+App's message text (`E: …`, `E492: …`, `E484: …`). `hjkl_input` feeds its keys
+through the same key route typed keys take, as `Origin::Rpc`: mappings expand,
+`:` opens the command line and runs it (so `hjkl_input(":w\r")` writes), and a
+key the route does not consume falls through to the editor. A command run
+directly as `Origin::Rpc` that needs a prompt (`:s///c`) is refused and leaves
+the buffer unchanged, because the `Rpc` origin cannot prompt; a mapping's rhs
+runs as `Origin::Mapping`, which may prompt and answer it with the rest of its
+rhs.
 
 ## `--nvim-api` conventions
 

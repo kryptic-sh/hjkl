@@ -7,8 +7,8 @@
 //!
 //! The commands are the app's own: `|` splitting, `%` expansion, the command
 //! table, the needs gates (shell, file, modifiable) and the save guards
-//! (readonly E45, changed-on-disk E13). This module only turns each
-//! [`Outcome`] into stderr and the exit code.
+//! (readonly E45, changed-on-disk or existing-file E13). This module only turns
+//! each [`Outcome`] into stderr and the exit code.
 //!
 //! # No persistent state
 //!
