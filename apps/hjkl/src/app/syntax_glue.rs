@@ -10,6 +10,7 @@ use hjkl_buffer::{
 
 use super::App;
 use super::syntax::{
+    BufferId,
     DetectOptions,
     RenderOutput,
 };
@@ -187,6 +188,86 @@ impl App {
         self.refresh_git_signs();
         self.refresh_blame();
 
+        self.apply_auto_folds(active_idx, buffer_id);
+    }
+
+    /// `(top, height)` of the rows that the windows showing the focused slot
+    /// cover between them.
+    fn shown_rows(&self) -> (usize, usize) {
+        // Compute union viewport across all windows showing the same slot.
+        let focused_slot = self.focused_slot_idx();
+        let (focused_top, focused_height) = {
+            let vp = self.active_editor().host().viewport();
+            (vp.top_row, vp.height as usize)
+        };
+        let mut union_top = focused_top;
+        let mut union_bot = focused_top + focused_height;
+        // Each window's scroll comes from its own editor (#151 Phase D);
+        // collect (win_id, rect) first to avoid borrowing self twice.
+        let wins: Vec<(crate::app::window::WindowId, crate::app::window::LayoutRect)> = self
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, w)| {
+                let w = w.as_ref()?;
+                if w.slot == focused_slot {
+                    w.last_rect.map(|r| (i, r))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (wid, rect) in wins {
+            let top = self.window_scroll(wid).0;
+            union_top = union_top.min(top);
+            union_bot = union_bot.max(top + rect.h as usize);
+        }
+        (union_top, union_bot - union_top)
+    }
+
+    fn sync_highlight_options(&mut self) {
+        // Push colorizer option state from the active editor's settings before
+        // rendering — Options own the source of truth, SyntaxLayer mirrors so
+        // walk_rows can gate without a re-borrow into the editor.
+        let (clz, clz_ft, rb) = {
+            let s = self.active_editor().settings();
+            (
+                s.colorizer,
+                s.colorizer_filetypes.clone(),
+                s.rainbow_brackets,
+            )
+        };
+        self.syntax.set_colorizer(clz, clz_ft);
+        self.syntax.set_rainbow_brackets(rb);
+    }
+
+    /// Put the spans and the tree-sitter gutter signs of a render on slot
+    /// `active_idx`, or clear its spans where there was none.
+    fn install_rendered(&mut self, active_idx: usize, out: Option<RenderOutput>) {
+        // When a language server owns this buffer's diagnostics, drop the
+        // tree-sitter parse-error gutter signs: one syntax error makes TS
+        // error-recovery flag a cascade of downstream lines, which conflicts
+        // with the server's precise per-line diagnostics. Keep TS signs only
+        // as a fallback for buffers with no LSP attached.
+        let suppress_ts_diag_signs = self.slot_has_lsp(active_idx);
+
+        if let Some(out) = out {
+            let start = out.key.1;
+            let end = start + out.spans.len();
+            self.patch_syntax_spans_for_slot(active_idx, start..end, &out.spans);
+            self.slots[active_idx].diag_signs = if suppress_ts_diag_signs {
+                Vec::new()
+            } else {
+                out.signs
+            };
+        } else {
+            // No spans available (no language or grammar still loading).
+            // Clear stale spans and let the renderer draw plain text.
+            self.install_syntax_spans_for_slot(active_idx, &[]);
+        }
+    }
+
+    fn apply_auto_folds(&mut self, active_idx: usize, buffer_id: BufferId) {
         // --- Auto-folds (foldmethod=expr / marker) ---
         // After render_viewport triggers a reparse, extract fold ranges and
         // apply them to the buffer. Runs only when dirty_gen has advanced
@@ -283,82 +364,6 @@ impl App {
                     self.slots[active_idx].last_fold_applied = Some(fold_key);
                 }
             }
-        }
-    }
-
-    /// `(top, height)` of the rows that the windows showing the focused slot
-    /// cover between them.
-    fn shown_rows(&self) -> (usize, usize) {
-        // Compute union viewport across all windows showing the same slot.
-        let focused_slot = self.focused_slot_idx();
-        let (focused_top, focused_height) = {
-            let vp = self.active_editor().host().viewport();
-            (vp.top_row, vp.height as usize)
-        };
-        let mut union_top = focused_top;
-        let mut union_bot = focused_top + focused_height;
-        // Each window's scroll comes from its own editor (#151 Phase D);
-        // collect (win_id, rect) first to avoid borrowing self twice.
-        let wins: Vec<(crate::app::window::WindowId, crate::app::window::LayoutRect)> = self
-            .windows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, w)| {
-                let w = w.as_ref()?;
-                if w.slot == focused_slot {
-                    w.last_rect.map(|r| (i, r))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        for (wid, rect) in wins {
-            let top = self.window_scroll(wid).0;
-            union_top = union_top.min(top);
-            union_bot = union_bot.max(top + rect.h as usize);
-        }
-        (union_top, union_bot - union_top)
-    }
-
-    fn sync_highlight_options(&mut self) {
-        // Push colorizer option state from the active editor's settings before
-        // rendering — Options own the source of truth, SyntaxLayer mirrors so
-        // walk_rows can gate without a re-borrow into the editor.
-        let (clz, clz_ft, rb) = {
-            let s = self.active_editor().settings();
-            (
-                s.colorizer,
-                s.colorizer_filetypes.clone(),
-                s.rainbow_brackets,
-            )
-        };
-        self.syntax.set_colorizer(clz, clz_ft);
-        self.syntax.set_rainbow_brackets(rb);
-    }
-
-    /// Put the spans and the tree-sitter gutter signs of a render on slot
-    /// `active_idx`, or clear its spans where there was none.
-    fn install_rendered(&mut self, active_idx: usize, out: Option<RenderOutput>) {
-        // When a language server owns this buffer's diagnostics, drop the
-        // tree-sitter parse-error gutter signs: one syntax error makes TS
-        // error-recovery flag a cascade of downstream lines, which conflicts
-        // with the server's precise per-line diagnostics. Keep TS signs only
-        // as a fallback for buffers with no LSP attached.
-        let suppress_ts_diag_signs = self.slot_has_lsp(active_idx);
-
-        if let Some(out) = out {
-            let start = out.key.1;
-            let end = start + out.spans.len();
-            self.patch_syntax_spans_for_slot(active_idx, start..end, &out.spans);
-            self.slots[active_idx].diag_signs = if suppress_ts_diag_signs {
-                Vec::new()
-            } else {
-                out.signs
-            };
-        } else {
-            // No spans available (no language or grammar still loading).
-            // Clear stale spans and let the renderer draw plain text.
-            self.install_syntax_spans_for_slot(active_idx, &[]);
         }
     }
 
