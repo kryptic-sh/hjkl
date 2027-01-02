@@ -202,32 +202,10 @@ impl App {
             .map(|b| b.trim().to_string())
             .filter(|b| !b.is_empty());
 
-        // hjkl-ex is the sole dispatcher — no legacy fallback. Runs against the
-        // focused window's editor (#151 Phase D) so `:set`, `:42`, `:s`, register
-        // ex commands, etc. mutate the per-window editor that render reads.
         let before_settings = self.active_editor().settings().clone();
-        let new_reg = hjkl_ex::default_registry::<TuiHost>();
-        let effect =
-            if let Some(eff) = hjkl_ex::try_dispatch(&new_reg, self.active_editor_mut(), cmd) {
-                match eff {
-                    ExEffect::EditFile { path, force } => {
-                        self.do_edit(&path, force);
-                        return;
-                    }
-                    ExEffect::BufferDelete { force, wipe } => {
-                        if wipe {
-                            self.buffer_wipe(force);
-                        } else {
-                            self.buffer_delete(force);
-                        }
-                        return;
-                    }
-                    other => other,
-                }
-            } else {
-                // No command matched — surface as E492.
-                ExEffect::Unknown(cmd.to_string())
-            };
+        let Some(effect) = self.run_registry_command(cmd) else {
+            return;
+        };
         self.sync_settings_from_active(&before_settings);
         // ex commands like `:100` (goto-line), `:/pat` (search address),
         // and `:nohl` mutate engine cursor / viewport without flipping
@@ -253,6 +231,36 @@ impl App {
             }
         }
         self.handle_ex_effect(effect, origin);
+    }
+
+    /// Run `cmd` through the `hjkl-ex` registry and return the effect still
+    /// to apply. `None` for an edit or a buffer delete, which are applied
+    /// here, with none of the caller's syncing and persisting after them.
+    fn run_registry_command(&mut self, cmd: &str) -> Option<ExEffect> {
+        // hjkl-ex is the sole dispatcher — no legacy fallback. Runs against the
+        // focused window's editor (#151 Phase D) so `:set`, `:42`, `:s`, register
+        // ex commands, etc. mutate the per-window editor that render reads.
+        let new_reg = hjkl_ex::default_registry::<TuiHost>();
+        if let Some(eff) = hjkl_ex::try_dispatch(&new_reg, self.active_editor_mut(), cmd) {
+            match eff {
+                ExEffect::EditFile { path, force } => {
+                    self.do_edit(&path, force);
+                    None
+                }
+                ExEffect::BufferDelete { force, wipe } => {
+                    if wipe {
+                        self.buffer_wipe(force);
+                    } else {
+                        self.buffer_delete(force);
+                    }
+                    None
+                }
+                other => Some(other),
+            }
+        } else {
+            // No command matched — surface as E492.
+            Some(ExEffect::Unknown(cmd.to_string()))
+        }
     }
 
     /// Format a one-line summary of the active clipboard backend for the
