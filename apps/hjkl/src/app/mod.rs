@@ -100,6 +100,7 @@ pub use outcome::{
     BusMark,
     Outcome,
 };
+pub use recovery::PendingRecovery;
 pub use types::BufferFeatures;
 pub use types::{
     BufKind,
@@ -797,28 +798,6 @@ pub struct App {
     /// per buffer and clones a String per unique word. `None` until the
     /// first harvest runs.
     buffer_words_cache: Option<lsp_glue::BufferWordsCache>,
-}
-
-/// Pending crash-recovery prompt state (issue #185).
-///
-/// Set when a file is opened that has a swap file newer than the on-disk
-/// content.  Key presses route to [`App::handle_recovery_key`] while this
-/// is `Some`.
-pub struct PendingRecovery {
-    /// The loaded swap header.
-    pub header: hjkl_app::swap::SwapHeader,
-    /// The swap body text.
-    pub body: String,
-    /// The v3 undo section (serialized undo tree + live current node), if the
-    /// swap carried one. Installed on `y` so `:recover` restores undo/redo, not
-    /// just the text. `None` ⇒ content-only.
-    pub undo: Option<hjkl_app::swap::SwapUndo>,
-    /// Buffer whose content should be replaced on `y`.
-    pub buffer_id: u64,
-    /// Human-readable relative time string for the prompt ("42s ago", "3m ago", …).
-    pub written_ago: String,
-    /// Path to the swap file on disk that triggered this prompt.
-    pub swap_path: PathBuf,
 }
 
 /// Pending dirty-buffer disk-change prompt state (issue #241).
