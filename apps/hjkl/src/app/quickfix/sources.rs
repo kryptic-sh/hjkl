@@ -5,6 +5,7 @@ use hjkl_quickfix::{
     QfEntry,
     QfKind,
 };
+use std::path::Path;
 
 use super::QfWhich;
 use crate::app::DiagSeverity;
@@ -246,11 +247,11 @@ impl crate::app::App {
     /// If `append` is `true` the new entries are appended; otherwise the list is
     /// replaced. When `jump` is `true` and the resulting list is non-empty the
     /// editor cursor is moved to the FIRST entry.
-    pub(super) fn qf_run_from_file(&mut self, w: QfWhich, path: &str, append: bool, jump: bool) {
-        let resolved = if path.is_empty() {
-            "errors.err".to_string()
+    pub(super) fn qf_run_from_file(&mut self, w: QfWhich, path: &Path, append: bool, jump: bool) {
+        let path = if path.as_os_str().is_empty() {
+            Path::new("errors.err")
         } else {
-            path.to_string()
+            path
         };
         // Confine `:cfile`/`:caddfile` reads to the working-directory subtree
         // while the RPC filesystem policy is active — the same two-stage gate
@@ -258,20 +259,20 @@ impl crate::app::App {
         // outright, `resolve_under` catches symlink escapes. No-op in the TUI,
         // where the policy is off.
         let resolved = if hjkl_engine::policy::fs_restricted() {
-            if let Err(e) = hjkl_engine::policy::check_fs_path(std::path::Path::new(&resolved)) {
-                self.bus.error(format!("{resolved}: {e}"));
+            if let Err(e) = hjkl_engine::policy::check_fs_path(path) {
+                self.bus.error(format!("{}: {e}", path.display()));
                 return;
             }
             let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-            match hjkl_fs::resolve_under(&cwd, std::path::Path::new(&resolved)) {
+            match hjkl_fs::resolve_under(&cwd, path) {
                 Ok(p) => p,
                 Err(e) => {
-                    self.bus.error(format!("{resolved}: {e}"));
+                    self.bus.error(format!("{}: {e}", path.display()));
                     return;
                 }
             }
         } else {
-            std::path::PathBuf::from(&resolved)
+            path.to_path_buf()
         };
         let read = if hjkl_engine::policy::fs_restricted() {
             hjkl_fs::read_to_string_capped(&resolved, hjkl_engine::policy::rpc_read_cap())

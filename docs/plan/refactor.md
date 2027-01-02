@@ -278,7 +278,7 @@ one in the editor that is matched by its text:
 | I4d   | `hjkl-app`       | the four copies of `fnv1a64` (the fourth is `fnv1a_64` in `picker_git`, which picks a colour and has the same constants). **Values kept on disk:** swap and undo paths depend on them, so pin the values with a test first |
 | I4e   | `hjkl-syntax`    | `build_by_row` and `build_by_row_range`                                                                                                                                                                                    |
 | I4f   | `hjkl-clipboard` | the paste MIME tables in `wayland_thread`, written three times                                                                                                                                                             |
-| I4g   | `apps/hjkl`      | `do_split`, `do_vsplit`, `do_vnew`, `do_new`; the `"[No Name]"` text (`BufferSlot::display_name`); the tab label in `tabs_total_width` and `tab_x_ranges`; the value of `MAX_STEPS` repeated in a message                  |
+| I4g   | `apps/hjkl`      | `open_split`, `open_vsplit`, `do_vnew`, `do_new`; the `"[No Name]"` text (`BufferSlot::display_name`); the tab label in `tabs_total_width` and `tab_x_ranges`; the value of `MAX_STEPS` repeated in a message              |
 | I4h   | `apps/hjkl`      | **Behaviour change:** `event_loop` repeats the after-insert-edit sequence four times, and three copies skip `shift_syntax_spans_for_edits`, `take_fold_ops` and `drain_engine_errors`. With a test                         |
 
 The near copies among the `highlight_range*` methods are joined by their cut in

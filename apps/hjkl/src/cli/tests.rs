@@ -1,6 +1,7 @@
 //! Tests of the command line.
 
 use super::*;
+use std::path::Path;
 
 #[test]
 fn version_flag_returns_pkg_version() {
@@ -250,13 +251,13 @@ fn parse_argv_dash_q_quickfix_flag() {
         .map(|s| s.to_string())
         .collect();
     let (args, _) = parse_argv(raw).expect("parse_argv");
-    assert_eq!(args.quickfix.as_deref(), Some("errs.txt"));
+    assert_eq!(args.quickfix.as_deref(), Some(Path::new("errs.txt")));
     assert_eq!(args.files, vec![PathBuf::from("f.txt")]);
 
     // Bare `-q` with nothing after it to consume as a value.
     let raw: Vec<String> = ["hjkl", "-q"].iter().map(|s| s.to_string()).collect();
     let (args, _) = parse_argv(raw).expect("parse_argv");
-    assert_eq!(args.quickfix.as_deref(), Some("errors.err"));
+    assert_eq!(args.quickfix.as_deref(), Some(Path::new("errors.err")));
 
     let raw: Vec<String> = ["hjkl", "f.txt"].iter().map(|s| s.to_string()).collect();
     let (args, _) = parse_argv(raw).expect("parse_argv");

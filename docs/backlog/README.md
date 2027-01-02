@@ -34,7 +34,7 @@ deletes its file and its line.
 - [Action and menu needs: unwalked spawns and guards](action-needs-coverage.md)
 - [`\|` is not unescaped in `:set`/`:map`, and `<Bar>` has no key tag](bar-unescape-and-bar-tag.md)
 - [Colour depth for the editor, on `capr`](colour-depth-capr.md)
-- [The command line and `-r` fail on unusual input](command-line-faults.md)
+- [The command line, `-r` and listed files fail on unusual input](command-line-faults.md)
 - [Completion resolves every name even for an empty prefix](completion-on-empty-prefix.md)
 - [Migrate cursor writes to `Editor::move_cursor`](cursor-move-migration.md)
 - [Dispatch canonicalises through `hjkl-ex` twice](dispatch-resolves-twice.md)

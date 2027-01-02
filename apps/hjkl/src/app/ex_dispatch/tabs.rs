@@ -1,6 +1,7 @@
 //! The tab page commands.
 
 use hjkl_info_popup::InfoPopup;
+use std::path::Path;
 
 use super::super::App;
 
@@ -187,6 +188,12 @@ impl App {
     /// Without: open an empty unnamed buffer. The new tab gets its own layout
     /// and focused window; windows and slots are shared globally.
     pub(crate) fn do_tabnew(&mut self, arg: &str) {
+        self.open_tab(Path::new(arg));
+    }
+
+    /// [`Self::do_tabnew`] for a path taken as it is: nothing in it is parsed
+    /// or expanded. An empty one opens an unnamed buffer.
+    pub(crate) fn open_tab(&mut self, file: &Path) {
         use crate::app::window::{
             LayoutTree,
             Tab,
@@ -198,7 +205,7 @@ impl App {
         self.sync_viewport_from_editor();
 
         // Determine the slot for the new tab.
-        let new_slot_idx = if arg.is_empty() {
+        let new_slot_idx = if file.as_os_str().is_empty() {
             // Empty scratch buffer. No editor built here (#151 Stage 2b —
             // see `do_vnew` / `build_slot`'s doc).
             let buffer_id = self.next_buffer_id;
@@ -208,7 +215,7 @@ impl App {
             self.slots.push(slot);
             self.slots.len() - 1
         } else {
-            match self.open_new_slot(std::path::PathBuf::from(arg)) {
+            match self.open_new_slot(file.to_path_buf()) {
                 Ok(idx) => idx,
                 Err(msg) => {
                     self.bus.error(msg);
@@ -236,7 +243,7 @@ impl App {
 
         // Sync viewport for the new tab's editor.
         self.sync_viewport_to_editor();
-        let outcome = if !arg.is_empty() {
+        let outcome = if !file.as_os_str().is_empty() {
             self.check_and_arm_opened_slot(new_slot_idx)
         } else {
             super::super::recovery::RecoveryOutcome::None

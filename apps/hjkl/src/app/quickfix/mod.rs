@@ -24,6 +24,7 @@ mod tests;
 
 use hjkl_ex::QfCommand;
 use hjkl_quickfix::QfList;
+use std::path::Path;
 
 /// Which list a quickfix action targets: the global quickfix list (`:c*`) or
 /// the location list (`:l*`).
@@ -71,6 +72,12 @@ impl crate::app::App {
 
     // ── command dispatch ────────────────────────────────────────────────────
 
+    /// `:cfile` for a path taken as it is: nothing in it is parsed or
+    /// expanded.
+    pub(crate) fn load_errorfile(&mut self, path: &Path) {
+        self.qf_run_from_file(QfWhich::Quickfix, path, false, true);
+    }
+
     /// Dispatch a quickfix ex command (`:copen`, `:cnext`, `:grep`, …).
     pub(crate) fn handle_quickfix_command(&mut self, cmd: QfCommand) {
         self.handle_qf_command(QfWhich::Quickfix, cmd);
@@ -92,7 +99,7 @@ impl crate::app::App {
                 self.qf_run_from_buffer(w, append, jump);
             }
             QfCommand::FromFile { path, append, jump } => {
-                self.qf_run_from_file(w, &path, append, jump);
+                self.qf_run_from_file(w, Path::new(&path), append, jump);
             }
             QfCommand::Open => {
                 if self.qf_list(w).is_empty() {

@@ -1,5 +1,7 @@
 //! Opening a new split window.
 
+use std::path::Path;
+
 use super::super::App;
 
 impl App {
@@ -8,6 +10,12 @@ impl App {
     /// With no argument: duplicates the current window (same slot, same
     /// scroll).  With a filename: opens a new slot in the upper half.
     pub(crate) fn do_split(&mut self, arg: &str) {
+        self.open_split(Path::new(arg));
+    }
+
+    /// [`Self::do_split`] for a path taken as it is: nothing in it is parsed or
+    /// expanded. An empty one duplicates the current window.
+    pub(crate) fn open_split(&mut self, file: &Path) {
         use crate::app::window::{
             LayoutTree,
             SplitDir,
@@ -27,11 +35,11 @@ impl App {
         let (top_row, top_col) = self.window_scroll(focused);
         let (cursor_row, cursor_col) = self.active_editor().cursor();
 
-        let new_slot = if arg.is_empty() {
+        let new_slot = if file.as_os_str().is_empty() {
             // Duplicate — same slot.
             cur_slot
         } else {
-            match self.open_new_slot(std::path::PathBuf::from(arg)) {
+            match self.open_new_slot(file.to_path_buf()) {
                 Ok(idx) => idx,
                 Err(msg) => {
                     self.bus.error(msg);
@@ -64,7 +72,7 @@ impl App {
                 last_rect: None,
             });
         self.set_focused_window(new_win_id);
-        let outcome = if !arg.is_empty() {
+        let outcome = if !file.as_os_str().is_empty() {
             self.check_and_arm_opened_slot(new_slot)
         } else {
             super::super::recovery::RecoveryOutcome::None
@@ -84,12 +92,18 @@ impl App {
     /// scroll).  With a filename: opens a new slot in the left half.
     /// New window goes on the left (vim convention).
     pub(crate) fn do_vsplit(&mut self, arg: &str) {
+        self.open_vsplit(Path::new(arg));
+    }
+
+    /// [`Self::do_vsplit`] for a path taken as it is: nothing in it is parsed or
+    /// expanded. An empty one duplicates the current window.
+    pub(crate) fn open_vsplit(&mut self, file: &Path) {
         use crate::app::window::{
             LayoutTree,
             SplitDir,
             Window,
         };
-        // See `do_split`: reroute off a dock before splitting (#63 Phase A).
+        // See `open_split`: reroute off a dock before splitting (#63 Phase A).
         self.focus_editor_window_for_open();
         let focused = self.focused_window();
         let cur_slot = self.windows[focused]
@@ -100,11 +114,11 @@ impl App {
         let (top_row, top_col) = self.window_scroll(focused);
         let (cursor_row, cursor_col) = self.active_editor().cursor();
 
-        let new_slot = if arg.is_empty() {
+        let new_slot = if file.as_os_str().is_empty() {
             // Duplicate — same slot.
             cur_slot
         } else {
-            match self.open_new_slot(std::path::PathBuf::from(arg)) {
+            match self.open_new_slot(file.to_path_buf()) {
                 Ok(idx) => idx,
                 Err(msg) => {
                     self.bus.error(msg);
@@ -137,7 +151,7 @@ impl App {
                 last_rect: None,
             });
         self.set_focused_window(new_win_id);
-        let outcome = if !arg.is_empty() {
+        let outcome = if !file.as_os_str().is_empty() {
             self.check_and_arm_opened_slot(new_slot)
         } else {
             super::super::recovery::RecoveryOutcome::None
@@ -158,7 +172,7 @@ impl App {
             SplitDir,
             Window,
         };
-        // See `do_split`: reroute off a dock before splitting (#63 Phase A).
+        // See `open_split`: reroute off a dock before splitting (#63 Phase A).
         self.focus_editor_window_for_open();
         let focused = self.focused_window();
         // Inherit the source window's scroll from its own editor (#151 Phase D).
@@ -208,7 +222,7 @@ impl App {
             SplitDir,
             Window,
         };
-        // See `do_split`: reroute off a dock before splitting (#63 Phase A).
+        // See `open_split`: reroute off a dock before splitting (#63 Phase A).
         self.focus_editor_window_for_open();
         let focused = self.focused_window();
         // Inherit the source window's scroll from its own editor (#151 Phase D).

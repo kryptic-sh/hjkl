@@ -688,6 +688,7 @@ pub mod scroll_anim;
 pub mod settle;
 pub mod slot_view_handle;
 pub mod splits_windows;
+pub mod startup_open;
 pub mod stubs;
 pub mod swap_names;
 pub mod syntax;

@@ -12,8 +12,8 @@
 pub enum Origin {
     /// Typed on the `:` line (or in the command-line window).
     Typed,
-    /// Startup flags (`-c`, `+cmd`, `-o`/`-O`/`-p`, `-q`) and the inner
-    /// command of `:cdo`/`:cfdo`.
+    /// Startup commands (`-c`, `+cmd`) and the inner command of
+    /// `:cdo`/`:cfdo`.
     Script,
     /// A key action, menu, picker, explorer or `@:` replay running the action
     /// directly.

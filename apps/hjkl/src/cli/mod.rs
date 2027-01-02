@@ -85,7 +85,7 @@ struct Cli {
     /// 'errorformat', populate the quickfix list, and jump to the first
     /// error. Mirrors `nvim -q`.
     #[arg(short = 'q', value_name = "ERRORFILE", num_args = 0..=1, default_missing_value = "errors.err")]
-    quickfix: Option<String>,
+    quickfix: Option<PathBuf>,
 
     /// Open each file in a horizontal split (nvim `-o`).
     #[arg(short = 'o', conflicts_with_all = ["open_vsplit", "open_tabs"])]
@@ -194,7 +194,7 @@ pub struct Args {
     /// `-q [ERRORFILE]`: read `ERRORFILE` (default `errors.err`) through
     /// `&errorformat`, populate the quickfix list, and jump to the first
     /// error at startup. Mirrors `nvim -q`. `None` when the flag is absent.
-    pub quickfix: Option<String>,
+    pub quickfix: Option<PathBuf>,
     /// `-o` / `-O` / `-p`: how files beyond the first are laid out on
     /// startup. Mirrors nvim's layout flags (bare form only — no `-o2`
     /// window-count variant).

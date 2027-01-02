@@ -24,6 +24,7 @@ patch bumps.
 
 ### Fixed
 
+- `-o`, `-O`, `-p` and `-q` take file names literally.
 - The stash picker applies, pops and drops the stash in the row, also when
   stashes were made or dropped since the list was read; one that is gone is
   reported. Alt+D now asks before dropping.

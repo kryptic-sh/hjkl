@@ -1,4 +1,4 @@
-# The command line and `-r` fail on unusual input
+# The command line, `-r` and listed files fail on unusual input
 
 2027-01-02
 
@@ -14,3 +14,8 @@ Read from the code, not run.
 - When `Reader::open` or `enter_terminal` fails, `run_terminal` drops the app
   without `shutdown` or the swap cleanup, so a language server can be orphaned
   and a swap file stays.
+- Opens from the explorer, the pickers and the quickfix list pass the path
+  through `to_string_lossy`, so a name that is not UTF-8 opens the wrong path.
+  The split and tab opens can call `open_split`, `open_vsplit` and `open_tab`.
+- `do_edit` refuses the argument `%`, so those callers get `E499` for a file
+  whose path is exactly that.

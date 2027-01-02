@@ -54,7 +54,10 @@ use std::io::{
     stdout,
 };
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{
+    Path,
+    PathBuf,
+};
 use swap_list::list_swap_files;
 use tracing_subscriber::EnvFilter;
 use ttyr::backend::TtyrBackend;
@@ -368,9 +371,11 @@ fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_
     // Load any additional files (argv order beyond the first). By default
     // they become extra buffers (bufferline); `-o`/`-O`/`-p` instead lay
     // each one out in its own horizontal split / vertical split / tab page,
-    // mirroring nvim's layout flags. Errors are printed to stderr but do not
-    // abort — the editor opens with whatever could be loaded. This only
-    // affects the TUI path — headless/embed/nvim-api already exited in `main`.
+    // mirroring nvim's layout flags. Each is opened by path, never through an
+    // ex line, so its name is taken literally. Errors are printed to stderr (a
+    // layout's are shown in the editor) but do not abort — the editor opens
+    // with whatever could be loaded. This only affects the TUI path —
+    // headless/embed/nvim-api already exited in `main`.
     let extra_files: Vec<PathBuf> = files.into_iter().skip(1).collect();
     match layout {
         FileLayout::Buffers => {
@@ -382,10 +387,8 @@ fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_
         }
         FileLayout::HSplit => {
             for path in &extra_files {
-                app.dispatch_ex_from(
-                    &format!("split {}", path.display()),
-                    crate::app::Origin::Script,
-                );
+                app.open_split(path);
+                app.settle();
             }
             if !extra_files.is_empty() {
                 // Return focus to the first file's window (id 0, allocated
@@ -396,10 +399,8 @@ fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_
         }
         FileLayout::VSplit => {
             for path in &extra_files {
-                app.dispatch_ex_from(
-                    &format!("vsplit {}", path.display()),
-                    crate::app::Origin::Script,
-                );
+                app.open_vsplit(path);
+                app.settle();
             }
             if !extra_files.is_empty() {
                 app.switch_focus(0);
@@ -407,10 +408,8 @@ fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_
         }
         FileLayout::Tabs => {
             for path in &extra_files {
-                app.dispatch_ex_from(
-                    &format!("tabnew {}", path.display()),
-                    crate::app::Origin::Script,
-                );
+                app.open_tab(path);
+                app.settle();
             }
             if !extra_files.is_empty() {
                 // Return focus to the first tab (index 0), matching nvim's
@@ -423,7 +422,7 @@ fn open_files(app: &mut app::App, files: Vec<PathBuf>, layout: FileLayout, read_
 
 /// What startup adds once the files are open: the picker, the explorer dock,
 /// recovered scratch buffers and the quickfix list.
-fn finish_opening(app: &mut app::App, picker: bool, quickfix: Option<&str>) {
+fn finish_opening(app: &mut app::App, picker: bool, quickfix: Option<&Path>) {
     if picker {
         app.open_picker();
     }
@@ -445,11 +444,11 @@ fn finish_opening(app: &mut app::App, picker: bool, quickfix: Option<&str>) {
     // `&errorformat`, populate the quickfix list, and jump to the first
     // error. Runs BEFORE `-c`/`+cmd` — nvim populates the quickfix list
     // during startup, then runs `-c`/`+cmd` afterward, so a `-c cnext` or
-    // similar can act on the list `-q` just built. `:cfile` already
-    // implements exactly this read-parse-populate-jump sequence (see
-    // `App::qf_run_from_file`), so `-q` just dispatches it as an ex command.
+    // similar can act on the list `-q` just built. This is what `:cfile` does,
+    // without an ex line: the name is a path, not a command's argument.
     if let Some(errfile) = quickfix {
-        app.dispatch_ex_from(&format!("cfile {errfile}"), crate::app::Origin::Script);
+        app.load_errorfile(errfile);
+        app.settle();
     }
 }
 
