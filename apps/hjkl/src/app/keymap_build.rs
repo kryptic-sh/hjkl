@@ -27,7 +27,8 @@ pub fn build_app_keymap(leader: char) -> Keymap<AppAction, hjkl_vim::Mode> {
     let bindings: &[(&str, AppAction, &str)] = &[
         // ── Prompt / overlay entry (Phase 2 — issue #120) ─────────────────
         // These chords are registered in the keymap trie and dispatched via
-        // dispatch_action, removing the need for inline intercepts in run().
+        // dispatch_action, removing the need for inline intercepts in
+        // run_event_loop.
         // `:` in Normal mode is gated on pending_state.is_none() at the
         // dispatch site (see dispatch_action arm) to preserve `@:` behaviour.
         (":", AppAction::OpenCommandPrompt, "open command prompt"),

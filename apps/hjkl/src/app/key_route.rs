@@ -62,8 +62,9 @@ impl App {
         outcome
     }
 
-    /// Handle a typed key event. Returns a [`KeyOutcome`] that tells `run()`
-    /// whether to `continue`, `break`, or fall through to the engine dispatch.
+    /// Handle a typed key event. Returns a [`KeyOutcome`] that tells the
+    /// event loop whether to `continue`, `break`, or fall through to the engine
+    /// dispatch.
     ///
     /// Overlay handling, Normal-mode pre-routing (count prefix, Esc, which-key
     /// Backspace) and keymap chord routing are all steps of [`App::feed_key`].

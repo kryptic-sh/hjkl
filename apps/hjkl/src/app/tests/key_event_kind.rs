@@ -4,8 +4,8 @@
 //! each keystroke arrives there as a Press + Release pair. Acting on the
 //! release handled every key twice: `:qa` typed `::qqaa`, Backspace deleted
 //! two chars. These tests feed Windows-shaped event streams through the same
-//! method both `run()` read arms use, so they guard the fix on every platform
-//! CI runs, not only on a Windows console.
+//! method both key arms of the event loop use, so they guard the fix on every
+//! platform CI runs, not only on a Windows console.
 
 use super::*;
 use ttyr::event::{
