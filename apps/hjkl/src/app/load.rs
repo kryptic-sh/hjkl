@@ -80,31 +80,14 @@ pub fn build_slot(
         live_modeline,
     );
     let mut settings = slot_settings(&ec_opts, config);
-    // Non-blocking: returns immediately; Loading case is handled by
-    // poll_grammar_loads each tick. Detection runs through the filetype seam
-    // (`hjkl_lang::detect`): known basename → extension → modeline `ft=` →
-    // shebang. The modeline step honours the same `modeline`/`modelines`
-    // settings the option overlay above used.
-    if let Some(ref p) = path {
-        let opts = DetectOptions {
-            modeline: ec_opts.modeline,
-            modelines: ec_opts.modelines as usize,
-        };
-        match syntax.detect_language(p, file_content.as_deref(), &opts) {
-            Some(lang) => {
-                // Mirror the detected language onto the engine's filetype
-                // setting so filetype-aware features (comment-continuation,
-                // `gcc` toggle, `:set commentstring` defaults, modeline knobs)
-                // light up automatically on file open. Attach by name — the
-                // detected name may not be derivable from the path alone.
-                settings.filetype.clone_from(&lang);
-                let _ = syntax.set_language_by_name(buffer_id, &lang);
-            }
-            None => {
-                let _ = syntax.set_language_for_path(buffer_id, p);
-            }
-        }
-    }
+    set_slot_language(
+        syntax,
+        buffer_id,
+        path.as_deref(),
+        file_content.as_deref(),
+        &ec_opts,
+        &mut settings,
+    );
 
     // No manual "sync render for immediate paint" here (#151 Stage 2b removed
     // it): styled_spans live on the per-window Editor, and this slot has no
@@ -314,6 +297,42 @@ fn slot_settings(ec_opts: &Options, config: &hjkl_app::config::Config) -> hjkl_e
     // precedence.
     config.options.apply_to_settings(&mut settings);
     settings
+}
+
+/// Attach the file's grammar and set `filetype` to its language.
+fn set_slot_language(
+    syntax: &mut SyntaxLayer,
+    buffer_id: BufferId,
+    path: Option<&Path>,
+    content: Option<&str>,
+    ec_opts: &Options,
+    settings: &mut hjkl_engine::Settings,
+) {
+    // Non-blocking: returns immediately; Loading case is handled by
+    // poll_grammar_loads each tick. Detection runs through the filetype seam
+    // (`hjkl_lang::detect`): known basename → extension → modeline `ft=` →
+    // shebang. The modeline step honours the same `modeline`/`modelines`
+    // settings `layered_options` used.
+    if let Some(p) = path {
+        let opts = DetectOptions {
+            modeline: ec_opts.modeline,
+            modelines: ec_opts.modelines as usize,
+        };
+        match syntax.detect_language(p, content, &opts) {
+            Some(lang) => {
+                // Mirror the detected language onto the engine's filetype
+                // setting so filetype-aware features (comment-continuation,
+                // `gcc` toggle, `:set commentstring` defaults, modeline knobs)
+                // light up automatically on file open. Attach by name — the
+                // detected name may not be derivable from the path alone.
+                settings.filetype.clone_from(&lang);
+                let _ = syntax.set_language_by_name(buffer_id, &lang);
+            }
+            None => {
+                let _ = syntax.set_language_for_path(buffer_id, p);
+            }
+        }
+    }
 }
 
 impl App {
