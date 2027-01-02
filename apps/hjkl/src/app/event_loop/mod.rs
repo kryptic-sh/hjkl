@@ -198,8 +198,8 @@ impl App {
     ///    it must fall through to the drain block below so queued events
     ///    fold into the same flush. Use the `consumed_inline` flag pattern.
     /// 3. `render::frame` MUST NOT call `recompute_and_install()` — the
-    ///    flush above already handled it. `App::new` seeds
-    ///    `pending_recompute = true` so the first frame still runs an
+    ///    flush in `flush_recompute_before_draw` already handled it.
+    ///    `App::new` seeds `pending_recompute = true` so the first frame still runs an
     ///    initial parse via this flush.
     /// 4. Order is fixed: lsp drain → viewport → cursor shape → FLUSH →
     ///    draw → async polls → poll(timeout) → read → handle + drain.
@@ -230,17 +230,7 @@ impl App {
             // ── Cursor shape ──────────────────────────────────────
             self.update_cursor_shape(terminal);
 
-            // Flush any deferred syntax recompute before drawing so the
-            // frame sees the latest spans. Insert-mode arms `return
-            // KeyOutcome::Continue` and skip the end-of-drain flush, so
-            // without this the highlights would only catch up when the
-            // user pressed a non-insert-arm key (e.g. ESC).
-            if self.pending_recompute {
-                self.pending_recompute = false;
-                self.recompute_and_install();
-                // New spans installed → the frame changed.
-                self.needs_draw = true;
-            }
+            self.flush_recompute_before_draw();
 
             if self.scroll_anim_expired() {
                 self.scroll_anim = None;
@@ -529,6 +519,21 @@ impl App {
                 }
             }
             self.last_cursor_shape = current_shape;
+        }
+    }
+
+    /// Run a queued syntax recompute, so the frame shows its spans.
+    fn flush_recompute_before_draw(&mut self) {
+        // Flush any deferred syntax recompute before drawing so the
+        // frame sees the latest spans. Insert-mode arms `return
+        // KeyOutcome::Continue` and skip the end-of-drain flush, so
+        // without this the highlights would only catch up when the
+        // user pressed a non-insert-arm key (e.g. ESC).
+        if self.pending_recompute {
+            self.pending_recompute = false;
+            self.recompute_and_install();
+            // New spans installed → the frame changed.
+            self.needs_draw = true;
         }
     }
 
