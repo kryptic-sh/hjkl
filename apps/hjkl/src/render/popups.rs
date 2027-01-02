@@ -41,7 +41,7 @@ pub(super) fn completion_popup(frame: &mut Frame, app: &App, buf_area: Rect) {
     // per-window editors own scroll, but the SLOT bridge editor's viewport
     // stays pinned at its creation top_row. Reading the slot viewport here
     // (as this used to) anchored the popup using a stale top_row once the
-    // window had scrolled independently of the slot (mouse/mod.rs's
+    // window had scrolled independently of the slot (mouse/coords.rs's
     // `hit_test_window` reads the window editor first for the same reason).
     let focused_editor = app.window_editor(fw);
     let vp = focused_editor.host().viewport();
