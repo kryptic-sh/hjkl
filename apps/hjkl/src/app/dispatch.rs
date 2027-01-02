@@ -253,7 +253,7 @@ impl App {
     }
 
     /// Force-resolve a pending chord buffer after the keymap timeout has
-    /// elapsed. Called from the event loop's poll-timeout branch when a chord
+    /// elapsed. Called from the event loop's `on_poll_timeout` when a chord
     /// is pending (typically `Ambiguous`: e.g. both `g` and `gd` bound — the
     /// shorter binding fires after `timeoutlen`).
     ///

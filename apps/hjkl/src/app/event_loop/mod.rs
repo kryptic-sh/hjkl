@@ -250,60 +250,7 @@ impl App {
 
             // ── Wait for event ────────────────────────────────────
             if !reader.poll(poll_timeout)? {
-                let now = std::time::Instant::now();
-                // Timeout-triggered UI changes (which-key popup, chord
-                // resolution, hover popup show/expiry, indent-flash end) all
-                // need a repaint — tracked here so a purely idle timeout
-                // (nothing to show) stays draw-free.
-                let mut repaint = false;
-                if !self.which_key_active
-                    && !self.active_which_key_prefix().is_empty()
-                    && hjkl_which_key::should_show(
-                        self.pending_prefix_at,
-                        self.which_key_delay,
-                        self.which_key_enabled,
-                        now,
-                    )
-                {
-                    self.which_key_active = true;
-                    repaint = true;
-                }
-                // Chord timeout: resolves an ambiguous prefix (only while the
-                // which-key popup is not visible — see `tick_chord_timeout`)
-                // and repaints when a binding fired or keys were replayed.
-                if self.tick_chord_timeout(now) {
-                    repaint = true;
-                }
-                // ── Idle swap-write (issue #185, audit-r2 fix 3) ───────
-                self.tick_idle_swap_write(now);
-                // The hover timer can show a popup (blame-mode hover sets it
-                // synchronously), and the expiry check below can clear one —
-                // both change the frame.
-                let had_hover = self.hover_popup.is_some();
-                self.tick_hover_timer();
-                if self
-                    .hover_popup
-                    .as_ref()
-                    .is_some_and(|p| p.is_expired(std::time::Instant::now()))
-                {
-                    self.hover_popup = None;
-                    self.hover_timer = None;
-                }
-                if self.hover_popup.is_some() != had_hover {
-                    repaint = true;
-                }
-                // Indent flash: repaint while it animates (it is also part of
-                // `frame_is_time_animated`), and repaint on the tick that
-                // expires it so the flash's disappearance shows.
-                if self.indent_flash.is_some() {
-                    self.indent_flash_active();
-                    if self.indent_flash.is_none() {
-                        repaint = true;
-                    }
-                }
-                if repaint {
-                    self.needs_draw = true;
-                }
+                self.on_poll_timeout();
                 continue;
             }
 
@@ -549,6 +496,64 @@ impl App {
             );
         }
         Ok(())
+    }
+
+    /// Run the timers that are due when the poll wait ends with no event.
+    fn on_poll_timeout(&mut self) {
+        let now = std::time::Instant::now();
+        // Timeout-triggered UI changes (which-key popup, chord
+        // resolution, hover popup show/expiry, indent-flash end) all
+        // need a repaint — tracked here so a purely idle timeout
+        // (nothing to show) stays draw-free.
+        let mut repaint = false;
+        if !self.which_key_active
+            && !self.active_which_key_prefix().is_empty()
+            && hjkl_which_key::should_show(
+                self.pending_prefix_at,
+                self.which_key_delay,
+                self.which_key_enabled,
+                now,
+            )
+        {
+            self.which_key_active = true;
+            repaint = true;
+        }
+        // Chord timeout: resolves an ambiguous prefix (only while the
+        // which-key popup is not visible — see `tick_chord_timeout`)
+        // and repaints when a binding fired or keys were replayed.
+        if self.tick_chord_timeout(now) {
+            repaint = true;
+        }
+        // ── Idle swap-write (issue #185, audit-r2 fix 3) ───────
+        self.tick_idle_swap_write(now);
+        // The hover timer can show a popup (blame-mode hover sets it
+        // synchronously), and the expiry check below can clear one —
+        // both change the frame.
+        let had_hover = self.hover_popup.is_some();
+        self.tick_hover_timer();
+        if self
+            .hover_popup
+            .as_ref()
+            .is_some_and(|p| p.is_expired(std::time::Instant::now()))
+        {
+            self.hover_popup = None;
+            self.hover_timer = None;
+        }
+        if self.hover_popup.is_some() != had_hover {
+            repaint = true;
+        }
+        // Indent flash: repaint while it animates (it is also part of
+        // `frame_is_time_animated`), and repaint on the tick that
+        // expires it so the flash's disappearance shows.
+        if self.indent_flash.is_some() {
+            self.indent_flash_active();
+            if self.indent_flash.is_none() {
+                repaint = true;
+            }
+        }
+        if repaint {
+            self.needs_draw = true;
+        }
     }
 
     /// Tick the Phase 5 hover timer.
