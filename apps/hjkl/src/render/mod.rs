@@ -7,6 +7,7 @@
 mod annotations;
 mod explorer_overlay;
 mod gutter;
+mod overlays;
 mod pane;
 mod picker;
 mod popups;
