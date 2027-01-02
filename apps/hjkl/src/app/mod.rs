@@ -70,6 +70,7 @@ mod key_route;
 pub mod keymap;
 pub mod keymap_build;
 pub mod lsp_glue;
+mod lsp_info;
 pub mod mappings_dispatch;
 pub mod mouse;
 mod origin;
