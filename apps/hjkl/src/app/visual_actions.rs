@@ -1,5 +1,6 @@
 //! Visual-mode key actions.
 
+use crate::keymap_actions::AppAction;
 use hjkl_vim::VimEditorExt;
 
 use super::{
@@ -280,5 +281,37 @@ impl App {
         }
         // Exit visual mode after the op (except Change above).
         self.exit_visual_mode();
+    }
+
+    /// Enter, restore or flip a visual selection.
+    pub(super) fn dispatch_visual_mode_action(&mut self, action: AppAction) {
+        match action {
+            // ── Phase 6.4: visual entry / toggle ──────────────────────────
+            AppAction::EnterVisualChar => {
+                self.pending_count.reset();
+                self.active_editor_mut().enter_visual_char();
+            }
+            AppAction::EnterVisualLine => {
+                self.pending_count.reset();
+                self.active_editor_mut().enter_visual_line();
+            }
+            AppAction::EnterVisualBlock => {
+                self.pending_count.reset();
+                self.active_editor_mut().enter_visual_block();
+            }
+            AppAction::ReenterLastVisual => {
+                self.pending_count.reset();
+                self.active_editor_mut().reenter_last_visual();
+                self.sync_viewport_from_editor();
+            }
+            AppAction::VisualToggleAnchor => {
+                self.pending_count.reset();
+                self.active_editor_mut().visual_o_toggle();
+                self.sync_viewport_from_editor();
+            }
+
+            // Any non-visual-mode action routed here is a logic error — ignore silently.
+            _ => {}
+        }
     }
 }

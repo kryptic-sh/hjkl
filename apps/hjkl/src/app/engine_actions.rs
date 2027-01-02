@@ -15,8 +15,9 @@
 //!   - JumpBack / JumpForward
 //!   - ScrollLine
 //!   - SearchRepeat / WordSearch
-//!   - EnterVisualChar / EnterVisualLine / EnterVisualBlock
-//!   - ReenterLastVisual / VisualToggleAnchor
+//!   - EnterVisualChar / EnterVisualLine / EnterVisualBlock (in
+//!     `visual_actions`)
+//!   - ReenterLastVisual / VisualToggleAnchor (in `visual_actions`)
 //!   - Replay (in `mapping_replay`)
 
 use crate::keymap_actions::AppAction;
@@ -265,30 +266,11 @@ impl App {
                     .word_search(forward, whole_word, n.max(1));
                 self.sync_after_engine_mutation();
             }
-
-            // ── Phase 6.4: visual entry / toggle ──────────────────────────
-            AppAction::EnterVisualChar => {
-                self.pending_count.reset();
-                self.active_editor_mut().enter_visual_char();
-            }
-            AppAction::EnterVisualLine => {
-                self.pending_count.reset();
-                self.active_editor_mut().enter_visual_line();
-            }
-            AppAction::EnterVisualBlock => {
-                self.pending_count.reset();
-                self.active_editor_mut().enter_visual_block();
-            }
-            AppAction::ReenterLastVisual => {
-                self.pending_count.reset();
-                self.active_editor_mut().reenter_last_visual();
-                self.sync_viewport_from_editor();
-            }
-            AppAction::VisualToggleAnchor => {
-                self.pending_count.reset();
-                self.active_editor_mut().visual_o_toggle();
-                self.sync_viewport_from_editor();
-            }
+            AppAction::EnterVisualChar
+            | AppAction::EnterVisualLine
+            | AppAction::EnterVisualBlock
+            | AppAction::ReenterLastVisual
+            | AppAction::VisualToggleAnchor => self.dispatch_visual_mode_action(action),
 
             AppAction::Replay { keys, recursive } => self.replay_mapping(keys, recursive),
 
