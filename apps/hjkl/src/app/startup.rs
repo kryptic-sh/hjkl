@@ -462,8 +462,8 @@ impl App {
             preview_highlighters: std::sync::Mutex::new(picker_preview::PreviewCache::default()),
             syntax_enabled: true,
             search_count_cache: std::cell::RefCell::new(None),
-            // Seed the first-frame recompute via the event-loop's drain
-            // flush so render::frame doesn't need a redundant sync parse.
+            // Seed the first-frame recompute via the event loop's flush before
+            // the draw, so render::frame doesn't need a redundant sync parse.
             pending_recompute: true,
             // First frame must draw — the loop's gate starts dirty.
             needs_draw: true,

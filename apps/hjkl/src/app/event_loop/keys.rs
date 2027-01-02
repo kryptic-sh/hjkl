@@ -118,9 +118,10 @@ impl App {
         }
     }
 
-    /// Handle one raw terminal key event, as read by both `run()` read arms:
-    /// drop key releases, normalize kitty-disambiguated keys, route through
-    /// [`Self::handle_keypress`], and dispatch to the engine on fall-through.
+    /// Handle one raw terminal key event, as read by both key arms of the
+    /// event loop: drop key releases, normalize kitty-disambiguated keys, route
+    /// through [`Self::handle_keypress`], and dispatch to the engine on
+    /// fall-through.
     ///
     /// Releases must be dropped here, before anything acts on the key: the
     /// Windows console reports a `Release` for every key-up (its key records

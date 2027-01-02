@@ -40,7 +40,7 @@ impl App {
     /// Handle a terminal `Event::Resize(w, h)` — update the active editor's
     /// viewport dims and request a syntax recompute.
     ///
-    /// Both `run()`'s primary read arm and the same-tick drain-loop mirror
+    /// Both `dispatch_event` and its mirror in `drain_ready_events`
     /// previously updated the viewport dims inline but never set
     /// `pending_recompute`, so growing the terminal exposed new rows with no
     /// syntax spans until the next keypress forced a recompute for an
@@ -53,7 +53,7 @@ impl App {
         vp.height = h.saturating_sub(STATUS_LINE_HEIGHT);
         self.pending_recompute = true;
         // Resize always repaints — even when called outside the event arm
-        // (both `run()` read arms set `needs_draw` too, but self-contained
+        // (the event loop sets `needs_draw` too, but self-contained
         // here so the draw-on-resize contract holds for any caller).
         self.needs_draw = true;
     }
@@ -106,10 +106,11 @@ impl App {
 
     /// Compute how long to wait for the next event.
     ///
-    /// Normally 120 ms (splash animation cadence), but shortened to the soonest
-    /// of (a) which-key popup deadline while a chord is pending, (b) chord-timeout
-    /// deadline (Ambiguous → timeout_resolve), (c) active indent-flash so each
-    /// 75 ms phase paints.
+    /// Normally 120 ms, but shortened to the soonest of (a) which-key popup
+    /// deadline while a chord is pending, (b) chord-timeout deadline (Ambiguous →
+    /// timeout_resolve), (c) active indent-flash so each 75 ms phase paints,
+    /// (d) the idle swap-write deadline, (e) the next scroll animation frame,
+    /// (f) the start screen's next frame or its expiry.
     pub(crate) fn compute_poll_timeout(&self) -> Duration {
         let base = Duration::from_millis(120);
         let now = std::time::Instant::now();
@@ -184,8 +185,9 @@ impl App {
         }
     }
 
-    /// Main event loop. Draws every frame, routes key events through
-    /// the vim FSM, handles resize, exits on Ctrl-C.
+    /// Main event loop. Draws when something changed or is animating, routes
+    /// key events through the vim FSM, handles resize, and returns once a
+    /// command or Ctrl-C has asked to quit.
     ///
     /// WARN: This loop batches expensive sync work (tree-sitter reparse,
     /// span query, git signs) via `self.pending_recompute = true` flushed
@@ -197,12 +199,12 @@ impl App {
     ///    and never call `recompute_and_install()` inline.
     /// 2. `KeyOutcome::Continue` MUST NOT `continue` to the top of the loop —
     ///    it must fall through to `drain_ready_events` so queued events
-    ///    fold into the same flush. Use the `consumed_inline` flag pattern.
+    ///    fold into the same flush.
     /// 3. `render::frame` MUST NOT call `recompute_and_install()` — the
     ///    flush in `flush_recompute_before_draw` already handled it.
     ///    `App::new` seeds `pending_recompute = true` so the first frame still runs an
     ///    initial parse via this flush.
-    /// 4. Order is fixed: lsp drain → viewport → cursor shape → FLUSH →
+    /// 4. Order is fixed: viewport → lsp drain → cursor shape → FLUSH →
     ///    draw → async polls → poll(timeout) → read → handle + drain.
     pub fn run_event_loop(
         &mut self,
@@ -361,10 +363,10 @@ impl App {
     /// Run a queued syntax recompute, so the frame shows its spans.
     fn flush_recompute_before_draw(&mut self) {
         // Flush any deferred syntax recompute before drawing so the
-        // frame sees the latest spans. Insert-mode arms `return
-        // KeyOutcome::Continue` and skip the end-of-drain flush, so
-        // without this the highlights would only catch up when the
-        // user pressed a non-insert-arm key (e.g. ESC).
+        // frame sees the latest spans. The flush after the event drain does
+        // not cover one queued by the async polls, or by an action a chord
+        // timeout runs (that path `continue`s past it), or by `App::new` for
+        // the first frame.
         if self.pending_recompute {
             self.pending_recompute = false;
             self.recompute_and_install();

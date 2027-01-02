@@ -44,16 +44,15 @@
   documented as "e.g. the status line", which has `Zone::StatusLine`. In
   `nvim_api/`: `replace_termcodes` documents `<C-x>` for letters only but also
   turns digits into control bytes, and `byte_col_to_char_col` does not say that
-  a negative column means the line end. In the event loop: `handle_key_event`
-  and `handle_resize` name `run()`, which is `run_event_loop`; comments in
-  `chord_routing.rs`, `keymap_build.rs`, `hjkl-app`'s `keymap_actions.rs` and
-  the tests `lsp.rs`, `splits_windows.rs` and `misc.rs` place code in
-  `event_loop.rs` that is not there. In `app/quickfix/`:
-  `qf_rebuild_dock_buffer` points at an argument in the module doc that is not
-  there and lists `directory` and `preview_highlighters`, which `qf_dock_spans`
-  does not read; the doc of `set_loclist` says it opens the popup, but it fills
-  the list and closes the dock; other docs say "popup" for what is the dock now.
-  In `app/prompt/completion.rs`, the doc of `accept_command_completion` sits on
+  a negative column means the line end. Comments in `chord_routing.rs`,
+  `keymap_build.rs`, `hjkl-app`'s `keymap_actions.rs` and the tests `lsp.rs`,
+  `splits_windows.rs` and `misc.rs` place code in `event_loop.rs` that is not
+  there. In `app/quickfix/`: `qf_rebuild_dock_buffer` points at an argument in
+  the module doc that is not there and lists `directory` and
+  `preview_highlighters`, which `qf_dock_spans` does not read; the doc of
+  `set_loclist` says it opens the popup, but it fills the list and closes the
+  dock; other docs say "popup" for what is the dock now. In
+  `app/prompt/completion.rs`, the doc of `accept_command_completion` sits on
   `computed_command_accept_text`. In `app/explorer/`: the module doc of `mod.rs`
   calls the explorer a read-only buffer, but it is modifiable; the doc of
   `ID_SEP` says it is re-exported, but it is only imported; the doc of

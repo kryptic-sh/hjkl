@@ -313,7 +313,7 @@ fn explorer_o_type_esc_creates_file_real_flow() {
 
     // Replicate the event loop: handle each key; on FallThrough, route to
     // the insert dispatcher (insert mode) or the engine (otherwise); then
-    // run the post-key reconcile hook exactly as run() does.
+    // run the post-key reconcile hook exactly as `run_event_loop` does.
     use crate::app::event_loop::KeyOutcome;
     use hjkl_engine::VimMode;
     let press = |app: &mut super::super::App, code: KeyCode| {

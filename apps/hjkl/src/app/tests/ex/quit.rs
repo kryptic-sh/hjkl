@@ -235,7 +235,7 @@ fn ctrl_c_with_clean_buffers_exits_normally() {
     );
     assert!(
         matches!(outcome, KeyOutcome::Break),
-        "handle_keypress must return Break so `run()` stops the loop"
+        "handle_keypress must return Break so `run_event_loop` stops"
     );
 }
 
