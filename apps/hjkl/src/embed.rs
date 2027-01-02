@@ -106,17 +106,7 @@ fn dispatch(
         "hjkl_set_buffer" => set_buffer(app, params, id),
         "hjkl_get_cursor" => get_cursor(app, id),
         "hjkl_set_cursor" => set_cursor(app, params, id),
-
-        "hjkl_get_mode" => {
-            let mode_str = match app.active_editor().vim_mode() {
-                VimMode::Normal => "normal",
-                VimMode::Insert => "insert",
-                VimMode::Visual => "visual",
-                VimMode::VisualLine => "visual_line",
-                VimMode::VisualBlock => "visual_block",
-            };
-            success(id, Value::String(mode_str.to_string()))
-        }
+        "hjkl_get_mode" => get_mode(app, id),
 
         "hjkl_get_register" => {
             let reg_str = match params_positional_str(params, 0) {
@@ -248,6 +238,17 @@ fn set_cursor(app: &mut App, params: &Value, id: &Value) -> Value {
     app.active_editor_mut().buffer_mut().set_cursor(pos);
     non_tty::settle(app);
     success(id, Value::Null)
+}
+
+fn get_mode(app: &App, id: &Value) -> Value {
+    let mode_str = match app.active_editor().vim_mode() {
+        VimMode::Normal => "normal",
+        VimMode::Insert => "insert",
+        VimMode::Visual => "visual",
+        VimMode::VisualLine => "visual_line",
+        VimMode::VisualBlock => "visual_block",
+    };
+    success(id, Value::String(mode_str.to_string()))
 }
 
 // ---------------------------------------------------------------------------
