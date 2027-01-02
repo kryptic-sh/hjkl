@@ -49,6 +49,7 @@ use std::collections::HashSet;
 mod banks;
 mod buffer_ops;
 pub mod chord_routing;
+mod colorscheme;
 mod command_table;
 mod confirm_substitute;
 pub mod count_prefix;
