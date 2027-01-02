@@ -625,6 +625,87 @@ fn typed_prompt_row(app: &App, width: u16) -> Option<(Line<'static>, Option<u16>
     None
 }
 
+/// The question waiting for a key, as a full-width banner.
+fn question_row(app: &App, width: u16) -> Option<Line<'static>> {
+    // ── Crash-recovery prompt (issue #185) ─────────────────────────────────
+    // While pending_recovery is Some, show the recovery prompt in the status
+    // line (mirrors the confirm-substitute pattern).
+    if let Some(pr) = app.pending_recovery.as_ref() {
+        let name = std::path::Path::new(&pr.header.canonical_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or("[No Name]");
+        let content = format!(
+            "E325: swap file found for {name} (written {} ago). Recover? [y/N/q]",
+            pr.written_ago
+        );
+        let padded = format!("{content:<width$}", width = width as usize);
+        return Some(Line::from(vec![Span::styled(
+            padded,
+            Style::default()
+                .bg(app.theme.ui.search_bg)
+                .fg(app.theme.ui.search_fg)
+                .add_modifier(Modifier::BOLD),
+        )]));
+    }
+
+    // ── Dirty-buffer disk-change prompt (issue #241) ────────────────────────
+    // While pending_disk_change is Some, offer keep / reload / diff in place of
+    // the normal status bar (mirrors the recovery-prompt pattern).
+    if let Some(pdc) = app.pending_disk_change.as_ref() {
+        let name = pdc.path.file_name().map_or_else(
+            || pdc.path.to_string_lossy().into_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let content =
+            format!("W12: \"{name}\" changed on disk since editing — [k]eep / [r]eload / [d]iff");
+        let padded = format!("{content:<width$}", width = width as usize);
+        return Some(Line::from(vec![Span::styled(
+            padded,
+            Style::default()
+                .bg(app.theme.ui.search_bg)
+                .fg(app.theme.ui.search_fg)
+                .add_modifier(Modifier::BOLD),
+        )]));
+    }
+
+    // ── Git confirm (discard changes, drop a stash) ─────────────────────────
+    if let Some(confirm) = app.git_confirm.as_ref() {
+        let content = confirm.prompt();
+        let padded = format!("{content:<width$}", width = width as usize);
+        return Some(Line::from(vec![Span::styled(
+            padded,
+            Style::default()
+                .bg(app.theme.ui.search_bg)
+                .fg(app.theme.ui.search_fg)
+                .add_modifier(Modifier::BOLD),
+        )]));
+    }
+
+    // ── Interactive substitute confirm (:s/pat/rep/c) ──────────────────────
+    // While confirming_substitute is Some, show the per-match prompt instead
+    // of the normal status bar.
+    if let Some(cs) = app.confirming_substitute.as_ref() {
+        let rep = if cs.idx < cs.matches.len() {
+            cs.matches[cs.idx].replacement.as_str()
+        } else {
+            ""
+        };
+        let content = format!("replace with \"{rep}\"? (y/n/a/q/l)");
+        let padded = format!("{content:<width$}", width = width as usize);
+        return Some(Line::from(vec![Span::styled(
+            padded,
+            Style::default()
+                .bg(app.theme.ui.search_bg)
+                .fg(app.theme.ui.search_fg)
+                .add_modifier(Modifier::BOLD),
+        )]));
+    }
+
+    None
+}
+
 /// Build the status line text as a ratatui [`Line`].
 ///
 /// Returns `(line, Some(cursor_col))` when a prompt is active so the
@@ -643,92 +724,8 @@ fn build_status_line(app: &App, width: u16) -> (Line<'static>, Option<u16>) {
         return row;
     }
 
-    // ── Crash-recovery prompt (issue #185) ─────────────────────────────────
-    // While pending_recovery is Some, show the recovery prompt in the status
-    // line (mirrors the confirm-substitute pattern).
-    if let Some(pr) = app.pending_recovery.as_ref() {
-        let name = std::path::Path::new(&pr.header.canonical_path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| !n.is_empty())
-            .unwrap_or("[No Name]");
-        let content = format!(
-            "E325: swap file found for {name} (written {} ago). Recover? [y/N/q]",
-            pr.written_ago
-        );
-        let padded = format!("{content:<width$}", width = width as usize);
-        return (
-            Line::from(vec![Span::styled(
-                padded,
-                Style::default()
-                    .bg(app.theme.ui.search_bg)
-                    .fg(app.theme.ui.search_fg)
-                    .add_modifier(Modifier::BOLD),
-            )]),
-            None,
-        );
-    }
-
-    // ── Dirty-buffer disk-change prompt (issue #241) ────────────────────────
-    // While pending_disk_change is Some, offer keep / reload / diff in place of
-    // the normal status bar (mirrors the recovery-prompt pattern).
-    if let Some(pdc) = app.pending_disk_change.as_ref() {
-        let name = pdc.path.file_name().map_or_else(
-            || pdc.path.to_string_lossy().into_owned(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let content =
-            format!("W12: \"{name}\" changed on disk since editing — [k]eep / [r]eload / [d]iff");
-        let padded = format!("{content:<width$}", width = width as usize);
-        return (
-            Line::from(vec![Span::styled(
-                padded,
-                Style::default()
-                    .bg(app.theme.ui.search_bg)
-                    .fg(app.theme.ui.search_fg)
-                    .add_modifier(Modifier::BOLD),
-            )]),
-            None,
-        );
-    }
-
-    // ── Git confirm (discard changes, drop a stash) ─────────────────────────
-    if let Some(confirm) = app.git_confirm.as_ref() {
-        let content = confirm.prompt();
-        let padded = format!("{content:<width$}", width = width as usize);
-        return (
-            Line::from(vec![Span::styled(
-                padded,
-                Style::default()
-                    .bg(app.theme.ui.search_bg)
-                    .fg(app.theme.ui.search_fg)
-                    .add_modifier(Modifier::BOLD),
-            )]),
-            None,
-        );
-    }
-
-    // ── Interactive substitute confirm (:s/pat/rep/c) ──────────────────────
-    // While confirming_substitute is Some, show the per-match prompt instead
-    // of the normal status bar.
-    if let Some(cs) = app.confirming_substitute.as_ref() {
-        let rep = if cs.idx < cs.matches.len() {
-            cs.matches[cs.idx].replacement.as_str()
-        } else {
-            ""
-        };
-        let content = format!("replace with \"{rep}\"? (y/n/a/q/l)");
-        let padded = format!("{content:<width$}", width = width as usize);
-        return (
-            Line::from(vec![Span::styled(
-                padded,
-                Style::default()
-                    .bg(app.theme.ui.search_bg)
-                    .fg(app.theme.ui.search_fg)
-                    .add_modifier(Modifier::BOLD),
-            )]),
-            None,
-        );
+    if let Some(line) = question_row(app, width) {
+        return (line, None);
     }
 
     // ── Macro recording indicator ───────────────────────────────────────────
