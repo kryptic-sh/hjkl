@@ -235,20 +235,44 @@ impl std::error::Error for HunkApplyError {}
 /// workdir-relative path `rel`, suitable for `git apply`.
 ///
 /// `git apply` needs the `a/`,`b/` path headers to know which file the hunk
-/// targets; the `@@` header + body come straight from [`Hunk`].
+/// targets; the `@@` header + body come straight from [`Hunk`]. The names are
+/// always quoted, so that no byte of one is read as part of the patch.
 pub(super) fn build_patch(rel: &Path, hunk: &Hunk) -> String {
     // Git paths always use `/`. `rel` comes from a native path, which on
     // Windows is `src\main.rs`, and `git apply` takes a backslash literally —
     // staging a hunk in any subdirectory failed there.
     let p = rel
         .components()
-        .map(|c| c.as_os_str().to_string_lossy())
+        .map(|c| escape_name(c.as_os_str().as_encoded_bytes()))
         .collect::<Vec<_>>()
         .join("/");
     format!(
-        "diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n{}\n{}",
+        "diff --git \"a/{p}\" \"b/{p}\"\n--- \"a/{p}\"\n+++ \"b/{p}\"\n{}\n{}",
         hunk.header, hunk.body
     )
+}
+
+/// `name` as it goes between the quotes of a quoted name in a patch: C style,
+/// with an octal escape for every byte outside printable ASCII, which `git`
+/// reads back as the same bytes.
+fn escape_name(name: &[u8]) -> String {
+    let mut out = String::with_capacity(name.len());
+    for &byte in name {
+        match byte {
+            b'"' | b'\\' => {
+                out.push('\\');
+                out.push(char::from(byte));
+            }
+            b' '..=b'~' => out.push(char::from(byte)),
+            _ => {
+                out.push('\\');
+                for shift in [6, 3, 0] {
+                    out.push(char::from(b'0' + ((byte >> shift) & 7)));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Resolve `path` to `(repo_workdir, workdir_relative_path)`.

@@ -1,5 +1,6 @@
 //! Unit and integration tests for git operations.
 
+use std::ffi::OsString;
 use std::process::Command;
 
 use git2::{
@@ -8,6 +9,7 @@ use git2::{
 };
 use tempfile::TempDir;
 
+use super::commands::path_command;
 use super::hunks::{
     build_patch,
     hunks_from_patch,
@@ -442,8 +444,8 @@ fn build_patch_uses_forward_slashes() {
     let rel = Path::new("src").join("deep").join("main.rs");
     assert_eq!(
         build_patch(&rel, &hunk),
-        "diff --git a/src/deep/main.rs b/src/deep/main.rs\n\
-         --- a/src/deep/main.rs\n+++ b/src/deep/main.rs\n@@ -1 +1 @@\n-a\n+b"
+        "diff --git \"a/src/deep/main.rs\" \"b/src/deep/main.rs\"\n\
+         --- \"a/src/deep/main.rs\"\n+++ \"b/src/deep/main.rs\"\n@@ -1 +1 @@\n-a\n+b"
     );
 }
 
@@ -929,4 +931,245 @@ fn the_git_command_drops_the_repository_the_environment_names() {
     for name in ["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"] {
         assert!(!removed.contains(&std::ffi::OsStr::new(name)), "{name}");
     }
+}
+
+// Read off the `Command`, as above.
+#[test]
+fn the_command_on_a_path_drops_the_pathspec_variables() {
+    let command = path_command();
+    let removed: Vec<_> = command
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name)
+        .collect();
+
+    for name in [
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_DIR",
+    ] {
+        assert!(removed.contains(&std::ffi::OsStr::new(name)), "{name}");
+    }
+}
+
+// ── File names that git could read as something else ─────────────────────
+
+/// The staged content of `name`, which is relative to the root of `repo`.
+fn staged_content(repo: &Path, name: &str) -> String {
+    let repo = git2::Repository::open(repo).unwrap();
+    let blob = super::index_blob(&repo, Path::new(name)).unwrap();
+    let bytes = blob.expect("an index entry").content().to_vec();
+    String::from_utf8(bytes).unwrap()
+}
+
+fn content(repo: &Path, name: &str) -> String {
+    std::fs::read_to_string(repo.join(name)).unwrap()
+}
+
+fn commit_all(repo: &Path, names: &[&str]) {
+    for name in names {
+        std::fs::write(repo.join(name), "one\n").unwrap();
+    }
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "-q", "-m", "init"]);
+}
+
+#[test]
+fn an_action_on_a_pattern_name_leaves_its_neighbours_alone() {
+    let mut cases = vec![("[ab].txt", "a.txt")];
+    // Windows refuses `*` and `?` in a file name.
+    if cfg!(unix) {
+        cases.extend([("*.txt", "a.txt"), ("a?c", "abc")]);
+    }
+    for (name, neighbour) in cases {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        init_repo(root);
+        commit_all(root, &[name, neighbour]);
+        for file in [name, neighbour] {
+            std::fs::write(root.join(file), "two\n").unwrap();
+        }
+
+        stage_path(root, &root.join(name)).unwrap();
+        assert_eq!(staged_content(root, name), "two\n", "stage {name}");
+        assert_eq!(staged_content(root, neighbour), "one\n", "stage {name}");
+
+        git(root, &["add", "-A"]);
+        unstage_path(root, &root.join(name)).unwrap();
+        assert_eq!(staged_content(root, name), "one\n", "unstage {name}");
+        assert_eq!(staged_content(root, neighbour), "two\n", "unstage {name}");
+
+        git(root, &["reset", "-q"]);
+        discard_path(root, &root.join(name)).unwrap();
+        assert_eq!(content(root, name), "one\n", "discard {name}");
+        assert_eq!(content(root, neighbour), "two\n", "discard {name}");
+    }
+}
+
+// Windows refuses `:` in a file name.
+#[cfg(unix)]
+#[test]
+fn a_relative_name_that_starts_like_pathspec_magic_is_that_file() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_repo(root);
+    commit_all(root, &[":(top)x", "x"]);
+    for file in [":(top)x", "x"] {
+        std::fs::write(root.join(file), "two\n").unwrap();
+    }
+
+    discard_path(root, Path::new(":(top)x")).unwrap();
+
+    assert_eq!(content(root, ":(top)x"), "one\n");
+    assert_eq!(content(root, "x"), "two\n");
+}
+
+#[test]
+fn an_empty_path_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_repo(root);
+    commit_all(root, &["a"]);
+    std::fs::write(root.join("a"), "two\n").unwrap();
+
+    assert!(discard_path(root, Path::new("")).is_err());
+
+    assert_eq!(content(root, "a"), "two\n");
+}
+
+#[test]
+fn a_directory_is_staged_unstaged_and_discarded_as_a_whole() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_repo(root);
+    for dir in ["[d]", "d"] {
+        std::fs::create_dir(root.join(dir)).unwrap();
+    }
+    commit_all(root, &["[d]/kept", "[d]/gone", "d/kept"]);
+    std::fs::write(root.join("[d]/kept"), "two\n").unwrap();
+    std::fs::write(root.join("d/kept"), "two\n").unwrap();
+    std::fs::remove_file(root.join("[d]/gone")).unwrap();
+    let dir = root.join("[d]");
+    let in_index = |name: &str| {
+        let repo = git2::Repository::open(root).unwrap();
+        let index = repo.index().unwrap();
+        index.get_path(Path::new(name), 0).is_some()
+    };
+
+    stage_path(root, &dir).unwrap();
+    assert_eq!(staged_content(root, "[d]/kept"), "two\n");
+    assert!(!in_index("[d]/gone"), "the deletion is staged");
+    assert_eq!(staged_content(root, "d/kept"), "one\n");
+
+    unstage_path(root, &dir).unwrap();
+    assert_eq!(staged_content(root, "[d]/kept"), "one\n");
+    assert!(in_index("[d]/gone"), "the deletion is unstaged");
+
+    discard_path(root, &dir).unwrap();
+    assert_eq!(content(root, "[d]/kept"), "one\n");
+    assert_eq!(content(root, "[d]/gone"), "one\n");
+    assert_eq!(content(root, "d/kept"), "two\n");
+}
+
+#[test]
+fn a_deleted_file_is_staged_unstaged_and_restored_by_name() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_repo(root);
+    std::fs::create_dir(root.join("d")).unwrap();
+    commit_all(root, &["d/gone", "d/kept"]);
+    std::fs::write(root.join("d/kept"), "two\n").unwrap();
+    std::fs::remove_file(root.join("d/gone")).unwrap();
+    let gone = root.join("d").join("gone");
+
+    stage_path(root, &gone).unwrap();
+    unstage_path(root, &gone).unwrap();
+    discard_path(root, &gone).unwrap();
+
+    assert_eq!(content(root, "d/gone"), "one\n");
+    assert_eq!(content(root, "d/kept"), "two\n");
+}
+
+/// Names with characters that a patch header has to quote, or that only Unix
+/// file systems take.
+#[cfg(unix)]
+fn names_only_unix_takes() -> Vec<OsString> {
+    use std::os::unix::ffi::OsStringExt;
+
+    let mut names: Vec<OsString> = [
+        "na\nme",
+        "q\"uote",
+        "back\\slash",
+        "ta\tb",
+        "c\rr",
+        "ctl\u{1}\u{7f}",
+        "trail ",
+    ]
+    .map(OsString::from)
+    .to_vec();
+    names.push(OsString::from_vec(b"bad\xff".to_vec()));
+    names
+}
+
+#[cfg(not(unix))]
+fn names_only_unix_takes() -> Vec<OsString> {
+    Vec::new()
+}
+
+#[test]
+fn a_hunk_of_a_file_with_an_unusual_name_is_applied_to_that_file() {
+    let mut names = ["a b", "caf\u{e9}", "[ab]"].map(OsString::from).to_vec();
+    names.extend(names_only_unix_takes());
+    for name in names {
+        let tmp = TempDir::new().unwrap();
+        init_repo(tmp.path());
+        let file = tmp.path().join(&name);
+        if let Err(e) = std::fs::write(&file, "one\n") {
+            // APFS stores UTF-8 names only.
+            #[cfg(unix)]
+            if e.raw_os_error() == Some(libc::EILSEQ) {
+                continue;
+            }
+            panic!("could not create {name:?}: {e}");
+        }
+        git(tmp.path(), &["add", "-A"]);
+        git(tmp.path(), &["commit", "-q", "-m", "init"]);
+        std::fs::write(&file, "two\n").unwrap();
+
+        let unstaged = unstaged_hunks_for_bytes(&file, b"two\n");
+        assert_eq!(unstaged.len(), 1, "{name:?}");
+        stage_hunk(&file, &unstaged[0]).unwrap_or_else(|e| panic!("stage {name:?}: {e}"));
+        let staged = staged_hunks_for_path(&file);
+        assert_eq!(staged.len(), 1, "{name:?}");
+
+        unstage_hunk(&file, &staged[0]).unwrap_or_else(|e| panic!("unstage {name:?}: {e}"));
+        assert!(staged_hunks_for_path(&file).is_empty(), "{name:?}");
+
+        revert_hunk(&file, &unstaged[0]).unwrap_or_else(|e| panic!("revert {name:?}: {e}"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n", "{name:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn commit_edit_path_keeps_a_directory_name_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().join(std::ffi::OsStr::from_bytes(b"bad\xff"));
+    if let Err(e) = std::fs::create_dir(&root) {
+        // APFS stores UTF-8 names only.
+        assert_eq!(e.raw_os_error(), Some(libc::EILSEQ), "{e}");
+        return;
+    }
+    init_repo(&root);
+
+    let path = commit_edit_path(&root).expect("in a repo");
+
+    assert_eq!(
+        path.parent().unwrap().canonicalize().unwrap(),
+        root.join(".git").canonicalize().unwrap()
+    );
 }

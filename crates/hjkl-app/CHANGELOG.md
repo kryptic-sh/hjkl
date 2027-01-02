@@ -23,6 +23,12 @@ and this project adheres to
 - The `git` functions no longer act on the repository `GIT_DIR` or
   `GIT_INDEX_FILE` names instead of the one of the path. The ref and object
   storage variables of newer git and `GIT_ATTR_SOURCE` are ignored too.
+- `git::stage_path`, `unstage_path` and `discard_path` act only on the file or
+  directory named, whatever characters its name has, and refuse an empty path.
+- `git::stage_hunk`, `unstage_hunk` and `revert_hunk` work on a file with any
+  name.
+- The git status preview shows the diff of the selected file only.
+- `git::commit_edit_path` keeps a directory name that is not UTF-8.
 
 ## [0.48.0] - 2026-12-23
 

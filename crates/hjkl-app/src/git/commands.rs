@@ -1,6 +1,11 @@
 //! Subprocess git commands for path staging, discard, commits and stashes.
 
+use std::ffi::{
+    OsStr,
+    OsString,
+};
 use std::path::Path;
+use std::process::Command;
 
 use super::open_repo_for;
 use super::process::git_command;
@@ -19,26 +24,63 @@ pub fn repo_root(path: &Path) -> Option<std::path::PathBuf> {
     repo.workdir().map(|w| w.to_path_buf())
 }
 
-/// Run `git -C <root> <args...> <path>` with no stdin.
+/// The variables that change how `git` reads a pathspec. They are cleared for
+/// a command on a path: an inherited `GIT_LITERAL_PATHSPECS` turns the magic
+/// of [`run_git_path_cmd`] into part of the name, and `GIT_ICASE_PATHSPECS`
+/// widens it to names that differ in case.
+const PATHSPEC_VARS: [&str; 4] = [
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+];
+
+/// Run `git -C <root> <args...> :(literal)<path>`: the command acts on the file
+/// or directory of that name, whatever characters the name has. Callers put
+/// the `--` separator at the end of `args`.
 ///
-/// `path` is appended verbatim as the final argument — callers put the `--`
-/// pathspec separator at the end of `args`. It is deliberately *not* routed
-/// through `Path::to_str`: a non-UTF-8 path has no `&str` form, and the obvious
-/// `to_str().unwrap_or("")` fallback would hand git an empty pathspec. That is
-/// not a harmless no-op — git before 2.16 reads an empty pathspec as "match
-/// everything", so a per-file `checkout --` would blow away the whole worktree.
-/// `Command::arg` takes `AsRef<OsStr>`, so the raw bytes pass through untouched
-/// and git always receives the pathspec the caller asked for.
+/// The magic is per pathspec, unlike `--literal-pathspecs`, which hooks and
+/// filters would inherit and read their own patterns by.
+///
+/// An empty `path` is refused: behind the magic it matches the whole tree.
+///
+/// The path is not routed through `Path::to_str`: a non-UTF-8 path has no
+/// `&str` form, and `Command::arg` passes the raw bytes on.
+fn run_git_path_cmd(root: &Path, args: &[&str], path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("empty path".to_string());
+    }
+    let mut pathspec = OsString::from(":(literal)");
+    pathspec.push(path);
+    run_git_cmd(path_command(), root, args, &pathspec)
+}
+
+/// The `git` command of [`run_git_path_cmd`]: [`git_command`] without the
+/// [`PATHSPEC_VARS`].
+pub(super) fn path_command() -> Command {
+    let mut command = git_command();
+    for name in PATHSPEC_VARS {
+        command.env_remove(name);
+    }
+    command
+}
+
+/// Run `git -C <root> <args...> <last>` on `command`, with no stdin.
 ///
 /// Returns `Ok(())` on exit-code 0 and `Err(stderr)` otherwise.
-fn run_git_cmd(root: &Path, args: &[&str], path: &Path) -> Result<(), String> {
+fn run_git_cmd(
+    mut command: Command,
+    root: &Path,
+    args: &[&str],
+    last: &OsStr,
+) -> Result<(), String> {
     use std::process::Stdio;
 
-    let out = git_command()
+    let out = command
         .arg("-C")
         .arg(root)
         .args(args)
-        .arg(path)
+        .arg(last)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -52,29 +94,32 @@ fn run_git_cmd(root: &Path, args: &[&str], path: &Path) -> Result<(), String> {
     }
 }
 
-/// Stage `path` into the git index (`git -C <root> add -- <path>`).
+/// Stage `path` into the git index (`git -C <root> add -- :(literal)<path>`).
+/// An empty `path` is refused.
 ///
 /// Works for files, directories (stages all changes recursively), new
 /// (untracked) files, and deletions. `root` should come from [`repo_root`].
 pub fn stage_path(root: &Path, path: &Path) -> Result<(), String> {
-    run_git_cmd(root, &["add", "--"], path)
+    run_git_path_cmd(root, &["add", "--"], path)
 }
 
-/// Unstage `path` from the index (`git -C <root> reset -q -- <path>`).
+/// Unstage `path` from the index
+/// (`git -C <root> reset -q -- :(literal)<path>`). An empty `path` is refused.
 ///
 /// Works with or without a HEAD commit (unborn branch). Does not touch
 /// the worktree — staged changes return to worktree-modified status.
 pub fn unstage_path(root: &Path, path: &Path) -> Result<(), String> {
-    run_git_cmd(root, &["reset", "-q", "--"], path)
+    run_git_path_cmd(root, &["reset", "-q", "--"], path)
 }
 
-/// Discard worktree changes to `path` (`git -C <root> checkout -- <path>`).
+/// Discard worktree changes to `path`
+/// (`git -C <root> checkout -- :(literal)<path>`). An empty `path` is refused.
 ///
 /// Restores the file(s) from the index (or HEAD when the index matches HEAD).
 /// Untracked files are never touched by this operation. For directories the
 /// checkout is recursive over all tracked descendants.
 pub fn discard_path(root: &Path, path: &Path) -> Result<(), String> {
-    run_git_cmd(root, &["checkout", "--"], path)
+    run_git_path_cmd(root, &["checkout", "--"], path)
 }
 
 // ---------------------------------------------------------------------------
@@ -91,7 +136,7 @@ pub fn discard_path(root: &Path, path: &Path) -> Result<(), String> {
 /// may have been written to even then.
 pub fn stash_apply(root: &Path, commit: git2::Oid) -> Result<(), String> {
     let id = commit.to_string();
-    run_git_cmd(root, &["stash", "apply"], Path::new(&id))
+    run_git_cmd(git_command(), root, &["stash", "apply"], OsStr::new(&id))
 }
 
 /// Drop the stash at `index` in the list (`git -C <root> stash drop
@@ -104,7 +149,7 @@ pub fn stash_apply(root: &Path, commit: git2::Oid) -> Result<(), String> {
 pub fn stash_drop(root: &Path, index: usize) -> Result<(), String> {
     // Spelled out: beside a branch named `stash`, git refuses `stash@{n}`.
     let entry = format!("refs/stash@{{{index}}}");
-    run_git_cmd(root, &["stash", "drop"], Path::new(&entry))
+    run_git_cmd(git_command(), root, &["stash", "drop"], OsStr::new(&entry))
 }
 
 // ---------------------------------------------------------------------------
@@ -143,31 +188,14 @@ pub fn commit_with_file(root: &Path, msg_file: &Path) -> Result<String, String> 
 
 /// Resolve the absolute path to `COMMIT_EDITMSG` inside the git dir for `root`.
 ///
-/// Runs `git -C root rev-parse --absolute-git-dir` to handle `.git`-as-file
-/// worktrees correctly. Returns `None` when not in a repo or the command fails.
+/// A `.git` file (linked worktree, separate git dir) is followed. Returns
+/// `None` when not in a repo.
+///
+/// libgit2 answers rather than `git rev-parse`, whose output would have to be
+/// parsed back into a path.
 pub fn commit_edit_path(root: &Path) -> Option<std::path::PathBuf> {
-    use std::process::Stdio;
-
-    let out = git_command()
-        .arg("-C")
-        .arg(root)
-        .arg("rev-parse")
-        .arg("--absolute-git-dir")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-
-    if !out.status.success() {
-        return None;
-    }
-
-    let git_dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if git_dir.is_empty() {
-        return None;
-    }
-    Some(std::path::PathBuf::from(git_dir).join("COMMIT_EDITMSG"))
+    let repo = git2::Repository::discover(root).ok()?;
+    Some(repo.path().join("COMMIT_EDITMSG"))
 }
 
 /// Build the initial commit message template written to `COMMIT_EDITMSG`.

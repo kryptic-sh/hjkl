@@ -96,7 +96,9 @@ fn status_flags_to_xy(st: Status) -> [u8; 2] {
 fn git_diff_for_path(repo: &Repository, root: &std::path::Path, path: &std::path::Path) -> String {
     let path_str = path.to_string_lossy();
     let mut opts = DiffOptions::new();
-    opts.pathspec(path_str.as_ref());
+    // A file name, not a pattern.
+    opts.pathspec(path_str.as_ref())
+        .disable_pathspec_match(true);
 
     let diff = match repo.head() {
         Ok(head) => {
@@ -307,5 +309,30 @@ impl PickerLogic for GitStatusPicker {
             .name("hjkl-picker-git-status".into())
             .spawn(move || scan_git_status(root, items, done, sentinel, cancel))
             .ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_diff_of_a_pattern_name_leaves_its_neighbours_out() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let repo = Repository::init(tmp.path()).unwrap();
+        let mut index = repo.index().unwrap();
+        for name in ["[ab].txt", "a.txt"] {
+            std::fs::write(tmp.path().join(name), "one\n").unwrap();
+            index.add_path(std::path::Path::new(name)).unwrap();
+        }
+        index.write().unwrap();
+        for name in ["[ab].txt", "a.txt"] {
+            std::fs::write(tmp.path().join(name), "two\n").unwrap();
+        }
+
+        let diff = git_diff_for_path(&repo, tmp.path(), std::path::Path::new("[ab].txt"));
+
+        assert!(diff.contains("[ab].txt"), "{diff}");
+        assert!(!diff.contains("a/a.txt"), "{diff}");
     }
 }

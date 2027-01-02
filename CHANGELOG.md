@@ -24,6 +24,9 @@ patch bumps.
 
 ### Fixed
 
+- Git actions and the status preview act only on the file or directory named,
+  whatever characters its name has.
+- A hunk is staged, unstaged or reverted in a file with an unusual name.
 - `-o`, `-O`, `-p` and `-q` take file names literally.
 - Control characters are shown as symbols in virtual text, gutter marks and
   printed messages.
