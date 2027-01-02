@@ -96,43 +96,7 @@ impl App {
             return;
         }
 
-        if self.command_field.is_none() {
-            return;
-        }
-
-        // ── Backspace on an empty prompt dismisses it ────────────────────────
-        if input.key == EngineKey::Backspace
-            && self
-                .command_field
-                .as_ref()
-                .is_some_and(|f| f.text().is_empty())
-        {
-            self.command_field = None;
-            self.command_prompt_origin = Origin::Typed;
-            self.completion = None;
-            self.command_completion_range = None;
-            self.prompt_history_index = None;
-            self.prompt_user_input = None;
-            self.restore_previewed_theme();
-            return;
-        }
-
-        // ── Any other key resets history navigation ──────────────────────────
-        if self.prompt_history_index.is_some() {
-            self.prompt_history_index = None;
-            self.prompt_user_input = None;
-        }
-
-        // Still Some here: every path above that clears the field returns. Match
-        // the earlier Esc/Enter guards and ignore the key rather than panic.
-        let Some(field) = self.command_field.as_mut() else {
-            return;
-        };
-        let text_changed = field.handle_input(input);
-        // Recompute popup live when text actually changed.
-        if text_changed {
-            self.refresh_command_completion();
-        }
+        self.edit_command_field(input);
     }
 
     /// Tab and S-Tab. `false` leaves the key to the caller.
@@ -350,5 +314,46 @@ impl App {
         // line later; anything else gets the scheme the user came in with.
         self.restore_previewed_theme();
         self.dispatch_ex_from(text.trim(), origin);
+    }
+
+    /// A key the field edits with; Backspace on an empty line closes the prompt.
+    fn edit_command_field(&mut self, input: EngineInput) {
+        if self.command_field.is_none() {
+            return;
+        }
+
+        // ── Backspace on an empty prompt dismisses it ────────────────────────
+        if input.key == EngineKey::Backspace
+            && self
+                .command_field
+                .as_ref()
+                .is_some_and(|f| f.text().is_empty())
+        {
+            self.command_field = None;
+            self.command_prompt_origin = Origin::Typed;
+            self.completion = None;
+            self.command_completion_range = None;
+            self.prompt_history_index = None;
+            self.prompt_user_input = None;
+            self.restore_previewed_theme();
+            return;
+        }
+
+        // ── Any other key resets history navigation ──────────────────────────
+        if self.prompt_history_index.is_some() {
+            self.prompt_history_index = None;
+            self.prompt_user_input = None;
+        }
+
+        // Still Some here: every path above that clears the field returns. Match
+        // the Esc/Enter guards and ignore the key rather than panic.
+        let Some(field) = self.command_field.as_mut() else {
+            return;
+        };
+        let text_changed = field.handle_input(input);
+        // Recompute popup live when text actually changed.
+        if text_changed {
+            self.refresh_command_completion();
+        }
     }
 }
