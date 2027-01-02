@@ -37,11 +37,9 @@ mod theme;
 #[cfg(test)]
 pub(crate) mod test_cwd;
 
-use anyhow::{
-    Context,
-    Result,
-};
+use anyhow::Result;
 use cli::{
+    Args,
     FileLayout,
     is_stdin_arg,
     parse_args,
@@ -136,44 +134,8 @@ fn main() -> Result<()> {
     }
 
     if args.nvim_api || args.embed || args.headless {
-        if args.clean || args.config.is_some() {
-            anyhow::bail!("--config and --clean are unsupported outside TUI mode");
-        }
-        let (cfg, _) = hjkl_app::config::load().context("config error")?;
-        use hjkl_config::Validate;
-        cfg.validate().context("config validation")?;
-        // Non-TUI modes may be driven by a remote/automated client, not the
-        // local user. Disable shell-out unless explicitly opted in.
-        if !args.allow_shell {
-            hjkl_engine::policy::disable_shell();
-        }
-        // The RPC server modes take file paths from that same untrusted caller,
-        // so confine `:w`/`:e`/`:r` to the working-directory subtree. Headless
-        // (`-c` scripts) is local/user-driven, so it keeps full filesystem
-        // access.
-        if args.embed || args.nvim_api {
-            hjkl_engine::policy::restrict_fs();
-        }
-    }
-
-    // nvim-api mode (msgpack-rpc server, nvim-compatible) — check FIRST since
-    // it is the most specific. +cmd / -c CMD are silently ignored.
-    if args.nvim_api {
-        let code = nvim_api::run(args.files)?;
-        std::process::exit(code);
-    }
-
-    // Embed mode (JSON-RPC 2.0 server) — check BEFORE headless since it is
-    // more specific. +cmd / -c CMD are silently ignored in this mode.
-    if args.embed {
-        let code = embed::run(args.files)?;
-        std::process::exit(code);
-    }
-
-    // Headless script mode — no TUI, no terminal, no ratatui.
-    if args.headless {
-        let code = headless::run(args.files, args.commands)?;
-        std::process::exit(code);
+        non_tty::prepare(&args)?;
+        std::process::exit(run_without_terminal(args)?);
     }
 
     // `--clean` and `--config` are mutually exclusive intents: clean starts
@@ -490,6 +452,25 @@ fn main() -> Result<()> {
     app.shutdown();
 
     result
+}
+
+/// Run the mode with no terminal that `args` asks for, and return its exit
+/// code. One of `--nvim-api`, `--embed` and `--headless` is set.
+fn run_without_terminal(args: Args) -> Result<i32> {
+    // nvim-api mode (msgpack-rpc server, nvim-compatible) — check FIRST since
+    // it is the most specific. +cmd / -c CMD are silently ignored.
+    if args.nvim_api {
+        return nvim_api::run(args.files);
+    }
+
+    // Embed mode (JSON-RPC 2.0 server) — check BEFORE headless since it is
+    // more specific. +cmd / -c CMD are silently ignored in this mode.
+    if args.embed {
+        return embed::run(args.files);
+    }
+
+    // Headless script mode — no TUI, no terminal, no ratatui.
+    headless::run(args.files, args.commands)
 }
 
 /// Puts the terminal in the state the editor runs in: raw mode, the

@@ -2,17 +2,19 @@
 //! fixed headless viewport.
 //!
 //! `--headless`, `--embed` and `--nvim-api` drive an [`App`] with no terminal
-//! attached. The fixed geometry and the settle/teardown helpers they share
-//! live here, so the modes cannot drift apart.
+//! attached. The startup checks, the fixed geometry and the settle/teardown
+//! helpers they share live here, so the modes cannot drift apart.
 
 use std::path::PathBuf;
 
+use anyhow::Context;
 use hjkl_engine::Host;
 
 use crate::app::{
     App,
     STATUS_LINE_HEIGHT,
 };
+use crate::cli::Args;
 
 /// Width of the fixed headless viewport, in cells: the 80 columns a headless
 /// neovim reports.
@@ -21,6 +23,30 @@ const HEADLESS_WIDTH: u16 = 80;
 /// Height of the fixed headless terminal, in rows; the view pane gets this
 /// minus [`STATUS_LINE_HEIGHT`].
 const HEADLESS_TERMINAL_HEIGHT: u16 = 24;
+
+/// Refuse `--config`, `--clean` and a bad user config, then confine the
+/// process to what its caller may do. Runs before any [`App`] is built.
+pub fn prepare(args: &Args) -> anyhow::Result<()> {
+    if args.clean || args.config.is_some() {
+        anyhow::bail!("--config and --clean are unsupported outside TUI mode");
+    }
+    let (cfg, _) = hjkl_app::config::load().context("config error")?;
+    use hjkl_config::Validate;
+    cfg.validate().context("config validation")?;
+    // Non-TUI modes may be driven by a remote/automated client, not the
+    // local user. Disable shell-out unless explicitly opted in.
+    if !args.allow_shell {
+        hjkl_engine::policy::disable_shell();
+    }
+    // The RPC server modes take file paths from that same untrusted caller,
+    // so confine `:w`/`:e`/`:r` to the working-directory subtree. Headless
+    // (`-c` scripts) is local/user-driven, so it keeps full filesystem
+    // access.
+    if args.embed || args.nvim_api {
+        hjkl_engine::policy::restrict_fs();
+    }
+    Ok(())
+}
 
 /// Seed `app`'s focused window viewport to the fixed headless geometry.
 ///
