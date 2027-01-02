@@ -335,7 +335,10 @@ impl App {
                     .map_or_else(|| path.display().to_string(), |p| p.display().to_string());
                 let label = format!("{display_path}:{}: col {}", row + 1, col + 1);
                 // Use OpenPathAtLine for the action — goto_line is 1-based.
-                Some((label, AppAction::OpenPathAtLine(path, row as u32 + 1)))
+                Some((
+                    label,
+                    AppAction::OpenPathAtLine(path, (row as u32).saturating_add(1)),
+                ))
             })
             .collect();
 

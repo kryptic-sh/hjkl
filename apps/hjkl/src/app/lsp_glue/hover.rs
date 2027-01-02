@@ -8,7 +8,7 @@ use crate::app::{
 };
 
 use super::absolutize;
-use super::position::col_to_wire;
+use super::position::row_col_to_wire;
 
 /// Tracks how long the mouse has been stationary at a given terminal cell.
 /// Used to fire the LSP `textDocument/hover` request after [`HOVER_DELAY`].
@@ -73,8 +73,8 @@ impl App {
         };
         let buffer_id = slot.buffer_id as hjkl_lsp::BufferId;
         let encoding = self.active_position_encoding();
-        let line = hjkl_buffer::rope_line_str(&self.active_editor().buffer().rope(), doc_row);
-        let wire_col = col_to_wire(&line, doc_col, encoding);
+        let rope = self.active_editor().buffer().rope();
+        let wire_col = row_col_to_wire(&rope, doc_row, doc_col, encoding);
         let params = serde_json::json!({
             "textDocument": { "uri": uri.as_str() },
             "position": { "line": doc_row as u32, "character": wire_col },

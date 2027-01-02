@@ -22,7 +22,7 @@ use super::{
 pub use completion::BufferWordsCache;
 pub use hover::HoverTimer;
 pub(super) use language::language_id_for_ext;
-use position::col_to_wire;
+use position::row_col_to_wire;
 
 /// Resolve a (possibly relative) buffer path against `current_dir` so the
 /// resulting `PathBuf` is absolute. `url::Url::from_file_path` (used by
@@ -166,7 +166,7 @@ impl App {
     /// Build `TextDocumentPositionParams` JSON for the current cursor position.
     ///
     /// `character` is converted from hjkl's internal char-index column to the
-    /// active server's negotiated wire units via [`col_to_wire`] — sending
+    /// active server's negotiated wire units via [`row_col_to_wire`] — sending
     /// the raw char index would be wrong for any line with a multi-byte char
     /// before the cursor, for BOTH encodings (UTF-8 wants byte offsets,
     /// UTF-16 wants code-unit offsets; only ASCII lines have all three
@@ -188,8 +188,8 @@ impl App {
         let row = cursor.row;
         let col = cursor.col;
         let encoding = self.active_position_encoding();
-        let line = hjkl_buffer::rope_line_str(&self.active_editor().buffer().rope(), row);
-        let wire_col = col_to_wire(&line, col, encoding);
+        let rope = self.active_editor().buffer().rope();
+        let wire_col = row_col_to_wire(&rope, row, col, encoding);
         let params = json!({
             "textDocument": { "uri": uri.as_str() },
             "position": { "line": row as u32, "character": wire_col },

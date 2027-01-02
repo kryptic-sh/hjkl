@@ -11,6 +11,8 @@ patch bumps.
 ### Fixed
 
 - The editor no longer crashes on a cursor or selection left outside its buffer.
+- LSP requests and location lists no longer crash the editor on an outdated
+  diagnostic or position.
 
 ## [0.50.1] - 2026-12-31
 

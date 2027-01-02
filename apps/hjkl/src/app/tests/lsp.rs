@@ -2829,7 +2829,7 @@ fn resolved_lsp_pending_timestamp_is_cleaned() {
 
 // ── capability gating ──────────────────────────────────────────────────────
 
-fn server_with_caps(app: &mut App, language: &str, caps: serde_json::Value) {
+pub(super) fn server_with_caps(app: &mut App, language: &str, caps: serde_json::Value) {
     app.lsp = Some(hjkl_lsp::LspManager::spawn(hjkl_lsp::LspConfig::default()));
     app.lsp_state.insert(
         hjkl_lsp::ServerKey {

@@ -10,7 +10,7 @@ use crate::app::{
 
 use super::absolutize;
 use super::position::{
-    col_to_wire,
+    row_col_to_wire,
     wire_position_to_pos,
 };
 
@@ -45,8 +45,7 @@ impl App {
         let cursor = self.active_editor().buffer().cursor();
         let encoding = self.active_position_encoding();
         let rope = self.active_editor().buffer().rope();
-        let cursor_line = hjkl_buffer::rope_line_str(&rope, cursor.row);
-        let wire_col = col_to_wire(&cursor_line, cursor.col, encoding);
+        let wire_col = row_col_to_wire(&rope, cursor.row, cursor.col, encoding);
         let row = cursor.row as u32;
         let buffer_id = slot.buffer_id as hjkl_lsp::BufferId;
 
@@ -82,17 +81,15 @@ impl App {
                         lsp_types::NumberOrString::String(c.clone())
                     }
                 });
-                let start_line_text = hjkl_buffer::rope_line_str(&rope, d.start_row);
-                let end_line_text = hjkl_buffer::rope_line_str(&rope, d.end_row);
                 lsp_types::Diagnostic {
                     range: lsp_types::Range {
                         start: lsp_types::Position {
                             line: d.start_row as u32,
-                            character: col_to_wire(&start_line_text, d.start_col, encoding),
+                            character: row_col_to_wire(&rope, d.start_row, d.start_col, encoding),
                         },
                         end: lsp_types::Position {
                             line: d.end_row as u32,
-                            character: col_to_wire(&end_line_text, d.end_col, encoding),
+                            character: row_col_to_wire(&rope, d.end_row, d.end_col, encoding),
                         },
                     },
                     severity,
@@ -534,8 +531,8 @@ impl App {
         };
         let cursor = self.active_editor().buffer().cursor();
         let encoding = self.active_position_encoding();
-        let line = hjkl_buffer::rope_line_str(&self.active_editor().buffer().rope(), cursor.row);
-        let wire_col = col_to_wire(&line, cursor.col, encoding);
+        let rope = self.active_editor().buffer().rope();
+        let wire_col = row_col_to_wire(&rope, cursor.row, cursor.col, encoding);
         let buffer_id = slot.buffer_id as hjkl_lsp::BufferId;
 
         let params = json!({

@@ -43,6 +43,22 @@ pub(super) fn col_to_wire(
         .sum::<usize>() as u32
 }
 
+/// [`col_to_wire`] for row `row` of `rope`. A row past the last line has no
+/// text to measure, so its column is sent as it is: a diagnostic on such a row
+/// holds the server's own column (see `handle_publish_diagnostics`).
+pub(super) fn row_col_to_wire(
+    rope: &ropey::Rope,
+    row: usize,
+    col: usize,
+    encoding: hjkl_lsp::PositionEncoding,
+) -> u32 {
+    if row < rope.len_lines() {
+        col_to_wire(&hjkl_buffer::rope_line_str(rope, row), col, encoding)
+    } else {
+        col as u32
+    }
+}
+
 /// Convert a wire `character` column on `line` (in `encoding`'s units) back
 /// to hjkl's internal char index.
 ///
@@ -135,6 +151,7 @@ impl App {
 mod position_encoding_tests {
     use super::{
         col_to_wire,
+        row_col_to_wire,
         wire_to_col,
     };
     use hjkl_lsp::PositionEncoding;
@@ -202,6 +219,30 @@ mod position_encoding_tests {
             col_to_wire(line, 9999, PositionEncoding::Utf16),
             line.chars().map(|c| c.len_utf16()).sum::<usize>() as u32
         );
+    }
+
+    // ── row_col_to_wire ─────────────────────────────────────────────────────
+
+    #[test]
+    fn a_row_equal_to_the_line_count_keeps_its_column() {
+        let rope = ropey::Rope::from_str("ab\ncd");
+        assert_eq!(
+            row_col_to_wire(&rope, rope.len_lines(), 7, PositionEncoding::Utf16),
+            7
+        );
+    }
+
+    #[test]
+    fn a_row_beyond_the_line_count_keeps_its_column() {
+        let rope = ropey::Rope::from_str("ab\ncd");
+        assert_eq!(row_col_to_wire(&rope, 10, 7, PositionEncoding::Utf16), 7);
+    }
+
+    #[test]
+    fn a_row_in_the_buffer_converts_its_column() {
+        let rope = ropey::Rope::from_str("ab\nhéllo");
+        assert_eq!(row_col_to_wire(&rope, 1, 2, PositionEncoding::Utf8), 3);
+        assert_eq!(row_col_to_wire(&rope, 1, 2, PositionEncoding::Utf16), 2);
     }
 
     // ── wire_to_col (wire units -> internal char index) ─────────────────────
