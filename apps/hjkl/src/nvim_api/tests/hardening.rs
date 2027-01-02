@@ -1,6 +1,7 @@
 //! Untrusted RPC input hardening, strict indexing, and reader budget tests.
 
 use super::super::coords::{
+    byte_col_to_char_col,
     resolve_line_range,
     resolve_text_col,
     resolve_text_row,
