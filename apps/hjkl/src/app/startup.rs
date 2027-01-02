@@ -146,6 +146,75 @@ fn load_first_slot(
     .map_err(|s| anyhow::anyhow!(s))
 }
 
+/// The banks window editors share: five across the whole session, and the
+/// changelists, one for each buffer.
+struct SharedBanks {
+    registers: std::sync::Arc<std::sync::Mutex<hjkl_engine::Registers>>,
+    global_marks: std::sync::Arc<std::sync::Mutex<hjkl_engine::GlobalMarks>>,
+    last_substitute: std::sync::Arc<std::sync::Mutex<Option<hjkl_engine::SubstituteCmd>>>,
+    abbrevs: std::sync::Arc<std::sync::Mutex<Vec<hjkl_engine::Abbrev>>>,
+    search: std::sync::Arc<std::sync::Mutex<hjkl_engine::SearchBank>>,
+    change_banks: HashMap<u64, std::sync::Arc<std::sync::Mutex<hjkl_engine::ChangeBank>>>,
+}
+
+impl SharedBanks {
+    /// Empty banks, with the changelist of `buffer_id` already seeded.
+    fn new(buffer_id: BufferId) -> Self {
+        // App-wide shared banks — one `Arc` for the whole session, wired
+        // into every window editor identically by `reconcile_window_editors`
+        // (called by `new_inner`). No editor exists yet at this point (#151
+        // Stage 2b removed the slot bridge editor), so there is nothing to wire
+        // these into until then.
+        let shared_registers: std::sync::Arc<std::sync::Mutex<hjkl_engine::Registers>> =
+            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::Registers::default()));
+
+        // Same treatment for uppercase (global) marks — session-global in
+        // vim, so every editor must share one bank from the start.
+        let shared_global_marks: std::sync::Arc<std::sync::Mutex<hjkl_engine::GlobalMarks>> =
+            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::GlobalMarks::new()));
+
+        // Same treatment for the last `:s` command — session-global in vim,
+        // so every editor must share one bank from the start.
+        let shared_last_substitute: std::sync::Arc<
+            std::sync::Mutex<Option<hjkl_engine::SubstituteCmd>>,
+        > = std::sync::Arc::new(std::sync::Mutex::new(None));
+
+        // Same treatment for abbreviations — session-global in vim, so
+        // every editor must share one bank from the start.
+        let shared_abbrevs: std::sync::Arc<std::sync::Mutex<Vec<hjkl_engine::Abbrev>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+
+        // Same treatment for the last search pattern (the `"/` register) —
+        // session-global in vim, so every editor must share one bank from
+        // the start (audit B2).
+        let shared_search: std::sync::Arc<std::sync::Mutex<hjkl_engine::SearchBank>> =
+            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::SearchBank::default()));
+
+        // Per-buffer changelist bank (audit B3). UNLIKE the banks above —
+        // one Arc shared by the whole app session — this one is keyed by
+        // `buffer_id`: seed the map with slot 0's bank up front so the
+        // invariant "every editor's change_bank Arc == change_banks[its
+        // buffer_id]" holds from the very first keystroke, before any
+        // buffer switch runs `change_bank_for`.
+        let mut change_banks: std::collections::HashMap<
+            u64,
+            std::sync::Arc<std::sync::Mutex<hjkl_engine::ChangeBank>>,
+        > = std::collections::HashMap::new();
+        change_banks.insert(
+            buffer_id,
+            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::ChangeBank::default())),
+        );
+        Self {
+            registers: shared_registers,
+            global_marks: shared_global_marks,
+            last_substitute: shared_last_substitute,
+            abbrevs: shared_abbrevs,
+            search: shared_search,
+            change_banks,
+        }
+    }
+}
+
 impl App {
     /// Build a fresh [`App`], optionally loading `filename` from disk.
     ///
@@ -222,50 +291,14 @@ impl App {
         let swap_root = hjkl_app::swap::SwapRoot::Xdg;
         let mut slot = load_first_slot(&mut syntax, buffer_id, filename, &swap_root, session)?;
 
-        // App-wide shared banks — one `Arc` for the whole session, wired
-        // into every window editor identically by `reconcile_window_editors`
-        // (below). No editor exists yet at this point (#151 Stage 2b removed
-        // the slot bridge editor), so there is nothing to wire these into
-        // until then.
-        let shared_registers: std::sync::Arc<std::sync::Mutex<hjkl_engine::Registers>> =
-            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::Registers::default()));
-
-        // Same treatment for uppercase (global) marks — session-global in
-        // vim, so every editor must share one bank from the start.
-        let shared_global_marks: std::sync::Arc<std::sync::Mutex<hjkl_engine::GlobalMarks>> =
-            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::GlobalMarks::new()));
-
-        // Same treatment for the last `:s` command — session-global in vim,
-        // so every editor must share one bank from the start.
-        let shared_last_substitute: std::sync::Arc<
-            std::sync::Mutex<Option<hjkl_engine::SubstituteCmd>>,
-        > = std::sync::Arc::new(std::sync::Mutex::new(None));
-
-        // Same treatment for abbreviations — session-global in vim, so
-        // every editor must share one bank from the start.
-        let shared_abbrevs: std::sync::Arc<std::sync::Mutex<Vec<hjkl_engine::Abbrev>>> =
-            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-
-        // Same treatment for the last search pattern (the `"/` register) —
-        // session-global in vim, so every editor must share one bank from
-        // the start (audit B2).
-        let shared_search: std::sync::Arc<std::sync::Mutex<hjkl_engine::SearchBank>> =
-            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::SearchBank::default()));
-
-        // Per-buffer changelist bank (audit B3). UNLIKE the banks above —
-        // one Arc shared by the whole app session — this one is keyed by
-        // `buffer_id`: seed the map with slot 0's bank up front so the
-        // invariant "every editor's change_bank Arc == change_banks[its
-        // buffer_id]" holds from the very first keystroke, before any
-        // buffer switch runs `change_bank_for`.
-        let mut change_banks: std::collections::HashMap<
-            u64,
-            std::sync::Arc<std::sync::Mutex<hjkl_engine::ChangeBank>>,
-        > = std::collections::HashMap::new();
-        change_banks.insert(
-            buffer_id,
-            std::sync::Arc::new(std::sync::Mutex::new(hjkl_engine::ChangeBank::default())),
-        );
+        let SharedBanks {
+            registers: shared_registers,
+            global_marks: shared_global_marks,
+            last_substitute: shared_last_substitute,
+            abbrevs: shared_abbrevs,
+            search: shared_search,
+            change_banks,
+        } = SharedBanks::new(buffer_id);
 
         // Seed `"%` with the initial buffer's filename so `<C-r>%` / `"%p`
         // work from the first keystroke without requiring a buffer switch.
