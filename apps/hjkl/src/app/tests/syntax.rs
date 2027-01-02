@@ -81,10 +81,10 @@ fn syn_abbrev_resolves_to_syntax() {
 /// Regression (audit R2 fix 2): a terminal resize must request a syntax
 /// recompute so newly exposed rows (from a grow) get spans on the very next
 /// frame instead of staying unhighlighted until an unrelated keypress
-/// happens to set `pending_recompute`. Both `Event::Resize` arms in
-/// `App::run_event_loop` now share `App::handle_resize`, which this test drives
-/// directly (the arms live inline in the terminal-backed loop and aren't
-/// otherwise reachable from a unit test).
+/// happens to set `pending_recompute`. Both `Event::Resize` arms, in
+/// `App::dispatch_event` and in `App::run_event_loop`'s drain loop, now share
+/// `App::handle_resize`, which this test drives directly (the drain loop needs
+/// a terminal reader and isn't reachable from a unit test).
 #[test]
 fn resize_sets_pending_recompute() {
     let mut app = App::new(None, false, None, None).unwrap();

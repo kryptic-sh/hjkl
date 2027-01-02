@@ -63,7 +63,7 @@ pub fn replay(app: &mut App, path: &Path) -> ControlFlow<()> {
         Ok(script) => {
             for c in script.chars() {
                 let key = scriptin_char_to_key(c);
-                // Mirror `App::run_event_loop`'s primary key-read arm: `handle_keypress`
+                // Mirror `App::dispatch_event`'s key arm: `handle_keypress`
                 // consumes overlay/prefix/`:`-command keys inline, but
                 // Insert-mode text and Normal/Visual-mode motions return
                 // `FallThrough` and must be driven through

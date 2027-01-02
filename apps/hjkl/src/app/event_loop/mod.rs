@@ -13,6 +13,7 @@ use hjkl_engine::{
 use ratatui::Terminal;
 use ratatui::layout::Size;
 use std::io::Stdout;
+use std::ops::ControlFlow;
 use std::time::Duration;
 use ttyr::backend::TtyrBackend;
 use ttyr::cursor::SetCursorStyle;
@@ -260,28 +261,8 @@ impl App {
             // the renderer reads can never be missed (conservative default:
             // draw when in doubt).
             self.needs_draw = true;
-            match reader.read()? {
-                Event::Key(key) => {
-                    // Record keystroke time for the idle swap-write timer (#185).
-                    self.last_input_at = std::time::Instant::now();
-
-                    // Inline-consumed keys still hit the drain loop below so
-                    // a burst of them folds into one recompute + draw.
-                    if let KeyOutcome::Break = self.handle_key_event(key) {
-                        break;
-                    }
-                }
-                Event::Mouse(me) => {
-                    let _ = self.handle_mouse(me);
-                }
-                Event::Resize(w, h) => self.handle_resize(w, h),
-                Event::FocusGained => {
-                    self.checktime_all();
-                }
-                Event::Paste(text) => {
-                    self.handle_paste(text);
-                }
-                _ => {}
+            if self.dispatch_event(reader.read()?).is_break() {
+                break;
             }
 
             // After every key tick (both consumed-inline and fall-through
@@ -301,7 +282,7 @@ impl App {
                 drained += 1;
                 if let Ok(extra) = reader.read() {
                     match extra {
-                        // Drain-loop mirror of the primary key arm above —
+                        // Drain-loop mirror of `dispatch_event`'s key arm —
                         // routes through the same shared method so the two
                         // paths cannot drift out of sync again.
                         Event::Key(k) => {
@@ -313,7 +294,7 @@ impl App {
                         Event::Mouse(me2) => {
                             let _ = self.handle_mouse(me2);
                         }
-                        // Drain-loop mirror of the primary Resize arm above —
+                        // Drain-loop mirror of `dispatch_event`'s Resize arm —
                         // shares `handle_resize` so both paths stay in sync.
                         Event::Resize(w, h) => self.handle_resize(w, h),
                         Event::FocusGained => {
@@ -554,6 +535,35 @@ impl App {
         if repaint {
             self.needs_draw = true;
         }
+    }
+
+    /// Handle the event the poll wait woke for. Breaks when its key ends the
+    /// event loop.
+    fn dispatch_event(&mut self, event: Event) -> ControlFlow<()> {
+        match event {
+            Event::Key(key) => {
+                // Record keystroke time for the idle swap-write timer (#185).
+                self.last_input_at = std::time::Instant::now();
+
+                // Inline-consumed keys still reach the drain loop, so
+                // a burst of them folds into one recompute + draw.
+                if let KeyOutcome::Break = self.handle_key_event(key) {
+                    return ControlFlow::Break(());
+                }
+            }
+            Event::Mouse(me) => {
+                let _ = self.handle_mouse(me);
+            }
+            Event::Resize(w, h) => self.handle_resize(w, h),
+            Event::FocusGained => {
+                self.checktime_all();
+            }
+            Event::Paste(text) => {
+                self.handle_paste(text);
+            }
+            _ => {}
+        }
+        ControlFlow::Continue(())
     }
 
     /// Tick the Phase 5 hover timer.
