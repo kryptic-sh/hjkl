@@ -6,6 +6,7 @@
 
 mod annotations;
 mod gutter;
+mod pane;
 mod picker;
 mod popups;
 mod status_line;

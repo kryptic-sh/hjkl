@@ -12,6 +12,10 @@ use super::{
     cursor_line_bg,
     frame_background_style,
     max_lnum_width,
+    pane::{
+        PaneState,
+        pane_state,
+    },
     stable_gutter_extra,
 };
 use crate::app::{
@@ -208,28 +212,11 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
         area.width -= 2;
     }
 
-    // Per-window state (#151 Phase D): settings, cursor, viewport, blame-view
-    // come from THIS window's editor. Buffer + syntax spans + per-buffer
-    // metadata (blame data, diag/git signs) stay on the slot editor (shared).
-    // `is_blame` has no slot-level counterpart (#151 Stage 2b — it's
-    // transient per-window UI state, never meant to persist beyond a
-    // window's life); default it off in the (should-not-happen) fallback.
-    let (w_cursor_row, w_cursor_col, w_is_blame) = app.window_editors.get(&win_id).map_or_else(
-        || {
-            let c = app.slots()[slot_idx].buffer().cursor();
-            (c.row, c.col, false)
-        },
-        |e| {
-            let c = e.buffer().cursor();
-            (c.row, c.col, e.is_blame())
-        },
-    );
-    // Scalar (Copy) settings copied out of THIS window's editor (or the slot
-    // fallback) without cloning the whole `Settings` struct (#312). The owned
-    // `listchars: ListChars` field is borrowed further below — AFTER the
-    // mutable-viewport block — so its immutable `app` borrow doesn't collide
-    // with the `get_mut` there.
-    let (
+    let state = pane_state(app, win_id, slot_idx);
+    let PaneState {
+        w_cursor_row,
+        w_cursor_col,
+        w_is_blame,
         nu,
         rnu,
         cul,
@@ -242,26 +229,8 @@ fn render_window(frame: &mut Frame, app: &mut App, area: Rect, win_id: window::W
         diagnostics_inline_mode,
         blame_inline,
         fold_enabled,
-    ) = {
-        let st = app
-            .window_editors
-            .get(&win_id)
-            .map_or_else(|| app.slots()[slot_idx].settings(), |e| e.settings());
-        (
-            st.number,
-            st.relativenumber,
-            st.cursorline,
-            st.cursorcolumn,
-            st.list,
-            st.indent_guides,
-            st.indent_guide_char,
-            st.shiftwidth,
-            st.tabstop,
-            st.diagnostics_inline,
-            st.blame_inline,
-            st.foldenable,
-        )
-    };
+        ..
+    } = state;
 
     // Stable sign + fold columns: reserve the max width each would need across
     // ALL open buffers, so a diagnostic/git sign (or fold) appearing in one
