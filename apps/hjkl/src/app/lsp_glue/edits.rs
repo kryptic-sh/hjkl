@@ -512,16 +512,7 @@ impl App {
             self.apply_to_slot(slot_idx, opened, edits, encoding)?;
         }
 
-        if !out_of_root.is_empty() {
-            let names = out_of_root
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            self.bus.warn(format!(
-                "LSP: workspace edit modified file(s) OUTSIDE the workspace root: {names} — review before saving"
-            ));
-        }
+        self.warn_out_of_root(&out_of_root);
 
         Ok(count)
     }
@@ -611,6 +602,20 @@ impl App {
         view.set_pending_content_reset(true);
         view.mark_content_dirty();
         Ok(())
+    }
+
+    /// Warn about the files an edit reached outside the workspace roots, if any.
+    fn warn_out_of_root(&mut self, out_of_root: &[std::path::PathBuf]) {
+        if !out_of_root.is_empty() {
+            let names = out_of_root
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.bus.warn(format!(
+                "LSP: workspace edit modified file(s) OUTSIDE the workspace root: {names} — review before saving"
+            ));
+        }
     }
 
     // ── Rename ────────────────────────────────────────────────────────────
