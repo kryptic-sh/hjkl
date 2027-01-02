@@ -32,7 +32,8 @@
   language server and the file watch stay those of the old name.
 - A move in the explorer to a file system with coarser times than the source can
   cause a false E13 (not run).
-- `hjkl -c q` and `-s` scripts that quit leave the swap file behind (run): they
-  call `shutdown` but not `cleanup_swaps_on_exit`.
+- `hjkl -c q` and `-s` scripts that quit leave the swap file behind (run) and do
+  not save the cursor position: they call `shutdown`, but neither
+  `cleanup_swaps_on_exit` nor `persist_all_cursors`.
 
 Read from the code unless marked as run.
