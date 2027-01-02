@@ -34,6 +34,7 @@ pub const START_SCREEN_TTL: Duration = Duration::from_secs(2);
 use crate::keymap_actions::AppAction;
 
 use crate::host::TuiHost;
+use crate::render::SearchCountCache;
 use crate::syntax::{
     self,
     BufferId,
@@ -801,24 +802,6 @@ pub struct App {
     /// per buffer and clones a String per unique word. `None` until the
     /// first harvest runs.
     buffer_words_cache: Option<lsp_glue::BufferWordsCache>,
-}
-
-/// Memoised match set for [`crate::render::search_count`]. Stored in a
-/// `RefCell` on `App` so the render path (taking `&App`) can refresh
-/// it without restructuring callers.
-///
-/// The key deliberately excludes the cursor: the scan result depends only
-/// on the buffer contents and the pattern, so a cursor move must not evict
-/// it. The `[idx/total]` index is derived per frame from `match_starts`
-/// with a binary search.
-#[derive(Debug, Clone)]
-pub struct SearchCountCache {
-    pub buffer_id: crate::syntax::BufferId,
-    pub dirty_gen: u64,
-    pub pattern: String,
-    /// Ascending byte offsets of each match start within
-    /// `Buffer::content_joined`, truncated at `render::MATCH_CAP`.
-    pub match_starts: Vec<usize>,
 }
 
 /// Tracks how long the mouse has been stationary at a given terminal cell.

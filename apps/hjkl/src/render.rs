@@ -2570,6 +2570,24 @@ fn status_line(frame: &mut Frame, app: &App, area: ratatui::layout::Rect) {
     }
 }
 
+/// Memoised match set for [`crate::render::search_count`]. Stored in a
+/// `RefCell` on `App` so the render path (taking `&App`) can refresh
+/// it without restructuring callers.
+///
+/// The key deliberately excludes the cursor: the scan result depends only
+/// on the buffer contents and the pattern, so a cursor move must not evict
+/// it. The `[idx/total]` index is derived per frame from `match_starts`
+/// with a binary search.
+#[derive(Debug, Clone)]
+pub struct SearchCountCache {
+    pub buffer_id: crate::syntax::BufferId,
+    pub dirty_gen: u64,
+    pub pattern: String,
+    /// Ascending byte offsets of each match start within
+    /// `Buffer::content_joined`, truncated at `render::MATCH_CAP`.
+    pub match_starts: Vec<usize>,
+}
+
 /// Upper bound on matches tracked by [`search_count`] — keeps the scan and
 /// the cached offset vector bounded on huge files. Both `idx` and `total`
 /// saturate here; the status line renders the capped numbers verbatim.
@@ -2640,7 +2658,7 @@ pub fn search_count(app: &App) -> Option<(usize, usize)> {
                 break;
             }
         }
-        *cache = Some(crate::app::SearchCountCache {
+        *cache = Some(SearchCountCache {
             buffer_id,
             dirty_gen,
             pattern: pattern_str.to_string(),
