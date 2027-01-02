@@ -1,5 +1,6 @@
 //! Option value coercion and g:/b:/w: variable tests.
 
+use super::super::options::coerce_option_display;
 use super::*;
 use rmpv::Value;
 
