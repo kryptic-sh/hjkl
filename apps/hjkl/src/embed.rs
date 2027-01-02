@@ -100,35 +100,8 @@ fn dispatch(
     id: &Value,
 ) -> Value {
     match method {
-        "hjkl_input" => {
-            let keys = match params_positional_str(params, 0) {
-                Ok(k) => k,
-                Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
-            };
-            app.feed_rpc_keys(&keys);
-            non_tty::settle(app);
-            if app.exit_requested {
-                *should_quit = true;
-            }
-            success(id, Value::Null)
-        }
-
-        "hjkl_command" => {
-            let cmd = match params_positional_str(params, 0) {
-                Ok(c) => c,
-                Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
-            };
-            let cmd = cmd.strip_prefix(':').unwrap_or(&cmd);
-            let outcome = app.dispatch_ex_from(cmd, Origin::Rpc);
-            non_tty::settle(app);
-            if outcome.exit {
-                *should_quit = true;
-            }
-            match outcome.error_text() {
-                Some(msg) => error_resp(id, ERR_EX_COMMAND, msg),
-                None => success(id, Value::Null),
-            }
-        }
+        "hjkl_input" => input(app, should_quit, params, id),
+        "hjkl_command" => command(app, should_quit, params, id),
 
         "hjkl_get_buffer" => {
             let rope = app.active_editor().buffer().rope();
@@ -240,6 +213,36 @@ fn dispatch(
             ERR_METHOD_NOT_FOUND,
             &format!("method not found: {method}"),
         ),
+    }
+}
+
+fn input(app: &mut App, should_quit: &mut bool, params: &Value, id: &Value) -> Value {
+    let keys = match params_positional_str(params, 0) {
+        Ok(k) => k,
+        Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
+    };
+    app.feed_rpc_keys(&keys);
+    non_tty::settle(app);
+    if app.exit_requested {
+        *should_quit = true;
+    }
+    success(id, Value::Null)
+}
+
+fn command(app: &mut App, should_quit: &mut bool, params: &Value, id: &Value) -> Value {
+    let cmd = match params_positional_str(params, 0) {
+        Ok(c) => c,
+        Err(msg) => return error_resp(id, ERR_INVALID_PARAMS, &msg),
+    };
+    let cmd = cmd.strip_prefix(':').unwrap_or(&cmd);
+    let outcome = app.dispatch_ex_from(cmd, Origin::Rpc);
+    non_tty::settle(app);
+    if outcome.exit {
+        *should_quit = true;
+    }
+    match outcome.error_text() {
+        Some(msg) => error_resp(id, ERR_EX_COMMAND, msg),
+        None => success(id, Value::Null),
     }
 }
 
