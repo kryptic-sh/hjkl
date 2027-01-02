@@ -21,7 +21,8 @@ and this project adheres to
 ### Fixed
 
 - The `git` functions no longer act on the repository `GIT_DIR` or
-  `GIT_INDEX_FILE` names instead of the one of the path.
+  `GIT_INDEX_FILE` names instead of the one of the path. The ref and object
+  storage variables of newer git and `GIT_ATTR_SOURCE` are ignored too.
 
 ## [0.48.0] - 2026-12-23
 

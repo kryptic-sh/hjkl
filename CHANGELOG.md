@@ -30,7 +30,8 @@ patch bumps.
 - Git actions no longer act on the repository `GIT_DIR` or `GIT_INDEX_FILE`
   names instead of the one of the files. So in the editor of `git commit -a` or
   `git commit -- <path>`, staging reports git's index lock. With a path, it
-  seemed to work and was lost.
+  seemed to work and was lost. The ref and object storage variables of newer git
+  and `GIT_ATTR_SOURCE` are ignored too.
 - The stash picker runs `git stash` to apply, pop and drop, so files in the way
   are treated as git treats them. A pop that conflicts or fails keeps the stash,
   where it could be dropped and content lost, and only a conflict is called one.

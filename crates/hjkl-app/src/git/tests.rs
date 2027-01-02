@@ -916,6 +916,13 @@ fn the_git_command_drops_the_repository_the_environment_names() {
         "GIT_INDEX_FILE",
         "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_REF_STORAGE_FORMAT",
+        "GIT_REFERENCE_BACKEND",
+        "GIT_DEFAULT_REF_STORAGE_FORMAT",
+        "GIT_DEFAULT_REF_FORMAT",
+        "GIT_OBJECT_STORAGE_FORMAT",
+        "GIT_DEFAULT_OBJECT_STORAGE_FORMAT",
+        "GIT_ATTR_SOURCE",
     ] {
         assert!(removed.contains(&std::ffi::OsStr::new(name)), "{name}");
     }

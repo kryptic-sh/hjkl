@@ -12,7 +12,7 @@ use std::process::Command;
 /// and `GIT_CONFIG_COUNT` carry the user's `git -c` settings, `GIT_CONFIG` only
 /// affects `git config`, and `GIT_NO_REPLACE_OBJECTS` and `GIT_REPLACE_REF_BASE`
 /// are preferences about replacement objects that select no repository.
-const REPOSITORY_VARS: [&str; 12] = [
+const REPOSITORY_VARS: [&str; 19] = [
     // The repository, its shared part and its working tree.
     "GIT_DIR",
     "GIT_COMMON_DIR",
@@ -30,6 +30,18 @@ const REPOSITORY_VARS: [&str; 12] = [
     "GIT_PREFIX",
     // The object store of a push being received, which refuses ref updates.
     "GIT_QUARANTINE_PATH",
+    // The storage of its refs and objects, which a URI puts elsewhere. Newer
+    // git reads these and `--local-env-vars` does not list them.
+    "GIT_REF_STORAGE_FORMAT",
+    "GIT_REFERENCE_BACKEND",
+    "GIT_DEFAULT_REF_STORAGE_FORMAT",
+    "GIT_DEFAULT_REF_FORMAT",
+    "GIT_OBJECT_STORAGE_FORMAT",
+    "GIT_DEFAULT_OBJECT_STORAGE_FORMAT",
+    // A tree to read attributes from, named in one repository: where it does
+    // not resolve, `add`, `commit`, `checkout` and `stash` fail. libgit2 does
+    // not read it. Not in `--local-env-vars` either.
+    "GIT_ATTR_SOURCE",
 ];
 
 /// A `git` command that works on the repository of the directory the caller
