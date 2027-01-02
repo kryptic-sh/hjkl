@@ -153,21 +153,7 @@ impl App {
         // Refresh git colors after rebuild.
         self.recompute_explorer_git_base();
 
-        // Land the cursor on the transaction result (topmost created/pasted/
-        // renamed path), overriding the sticky-cursor restore — so after a
-        // paste you're on the pasted file.
-        if !result_paths.is_empty() {
-            let target = self.tabs[self.active_tab].explorer.as_ref().and_then(|ep| {
-                ep.tree
-                    .nodes
-                    .iter()
-                    .position(|n| result_paths.contains(&n.path))
-                    .map(|row| (ep.win_id, row))
-            });
-            if let Some((_win_id, row)) = target {
-                self.set_explorer_window_cursor(row, 0, None);
-            }
-        }
+        self.move_explorer_cursor_to_result(&result_paths);
 
         // Spawn a background buffer for each newly-created file WITHOUT focusing
         // it — `open_new_slot` just builds the slot (no window/focus change), so
@@ -348,6 +334,24 @@ impl App {
                     }
                     dir = d.parent();
                 }
+            }
+        }
+    }
+
+    fn move_explorer_cursor_to_result(&mut self, result_paths: &[PathBuf]) {
+        // Land the cursor on the transaction result (topmost created/pasted/
+        // renamed path), overriding the sticky-cursor restore — so after a
+        // paste you're on the pasted file.
+        if !result_paths.is_empty() {
+            let target = self.tabs[self.active_tab].explorer.as_ref().and_then(|ep| {
+                ep.tree
+                    .nodes
+                    .iter()
+                    .position(|n| result_paths.contains(&n.path))
+                    .map(|row| (ep.win_id, row))
+            });
+            if let Some((_win_id, row)) = target {
+                self.set_explorer_window_cursor(row, 0, None);
             }
         }
     }

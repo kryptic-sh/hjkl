@@ -25,5 +25,5 @@ model of it, none run in the editor (`explorer/apply.rs` `apply_ops`).
   refused step is named.
 - Outside the ordering, saving a very large edit still does work that grows with
   the square of its size: each create searches the whole trash registry
-  (`trashed_like`), and `maybe_reconcile_explorer` looks every tree node up in
-  the list of result paths.
+  (`trashed_like`), and `move_explorer_cursor_to_result` looks every tree node
+  up in the list of result paths.
