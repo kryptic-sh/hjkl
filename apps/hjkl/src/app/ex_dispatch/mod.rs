@@ -214,22 +214,7 @@ impl App {
         // appears stuck at its pre-`:` position even though the engine
         // moved it.
         self.sync_viewport_from_editor();
-        // A `:set` that applied cleanly is written back to the user's config
-        // file, so the session and the file never disagree. Runs before
-        // `handle_ex_effect` only because that consumes `effect`; the guard is
-        // on `effect` either way — a rejected `:set` must not persist.
-        // A live `:set filetype=…` is buffer-local state the engine applies
-        // only to the focused window's editor; mirror it onto the slot
-        // template and re-attach grammar + LSP — vim's FileType autocmd,
-        // which the bare engine `:set` never fired.
-        if let Some(body) = set_body
-            && !matches!(effect, ExEffect::Error(_) | ExEffect::Unknown(_))
-        {
-            self.persist_set_options(&body);
-            if Self::set_body_names_filetype(&body) {
-                self.apply_live_filetype_set();
-            }
-        }
+        self.persist_applied_set(set_body, &effect);
         self.handle_ex_effect(effect, origin);
     }
 
