@@ -17,6 +17,14 @@ patch bumps.
   diagnostic or position.
 - LSP formatting, rename and code actions apply edits correctly when several
   meet at one position or reach past the end of a line or of the file.
+- `hjkl`: pasting a file's row, typing the name of an existing file, restoring
+  from the trash, and undo or redo in the explorer could empty or overwrite a
+  file that existed and lose its content; each is now refused with a message.
+  Typing an existing directory's name and then undoing moved that directory to
+  the trash; that name is now refused too.
+- `hjkl`: explorer undo now removes the directories a change had made, puts a
+  symlink to a directory back after deleting it, and no longer brings back
+  another file of the same name.
 
 ## [0.50.1] - 2026-12-31
 

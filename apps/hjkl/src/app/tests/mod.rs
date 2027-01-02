@@ -658,6 +658,7 @@ pub mod cmdline_window;
 pub mod diff;
 pub mod ex;
 pub mod explorer;
+pub mod explorer_no_overwrite;
 pub mod formatter;
 pub mod hop;
 pub mod key_event_kind;

@@ -1197,7 +1197,7 @@ impl super::App {
                     AppliedOp::Created(p) => Some(p.clone()),
                     AppliedOp::Restored { to, .. } => Some(to.clone()),
                     AppliedOp::Renamed { to, .. } => Some(to.clone()),
-                    AppliedOp::Trashed { .. } => None,
+                    AppliedOp::MadeDir(_) | AppliedOp::Trashed { .. } => None,
                 })
                 .collect()
         };
@@ -1418,9 +1418,10 @@ impl super::App {
     /// Undo the last explorer filesystem transaction.
     ///
     /// Pops one entry from `undo_stack`, reverses it on disk via
-    /// [`super::explorer_reconcile::revert_ops`], pushes the redo journal onto
-    /// `redo_stack`, and rebuilds the buffer so the tree reflects the reverted
-    /// state.  Returns `true` when something was undone.
+    /// [`super::explorer_reconcile::revert_ops`], pushes the redo journal, if
+    /// any step could be reversed, onto `redo_stack`, and rebuilds the buffer
+    /// so the tree reflects the reverted state. Returns `true` when something
+    /// was undone.
     ///
     /// After this call `last_reconcile_gen` matches the new buffer gen so the
     /// subsequent `maybe_reconcile_explorer` tick is a no-op.
@@ -1445,7 +1446,9 @@ impl super::App {
         // Put the trashed registry back and push to redo stack.
         if let Some(ep) = self.tabs[self.active_tab].explorer.as_mut() {
             ep.trashed = trashed;
-            ep.redo_stack.push(redo_journal);
+            if !redo_journal.is_empty() {
+                ep.redo_stack.push(redo_journal);
+            }
         }
 
         for err in &errors {
