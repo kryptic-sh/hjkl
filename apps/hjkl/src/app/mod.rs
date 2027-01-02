@@ -799,7 +799,7 @@ impl App {
     ///
     /// That fallback derivation is WRONG once any split exists: the
     /// renderer sets each window's viewport to its PANE dims, not the
-    /// terminal (render/window_view.rs `render_window`), so it silently returns the
+    /// terminal (render/pane.rs `publish_viewport_size`), so it silently returns the
     /// focused pane's size instead of the screen's. `last_frame_rect` is
     /// always correct because it's the actual `frame.area()` the renderer
     /// drew into, regardless of how many splits are open.

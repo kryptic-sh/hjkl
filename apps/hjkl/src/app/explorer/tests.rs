@@ -2657,7 +2657,7 @@ fn activate_dir_expands_and_collapses_tree() {
 /// MID-ANIMATION regression (#1.12): the explorer's animated scroll frame
 /// must render exactly like a static frame at the same viewport top.
 ///
-/// The smooth-scroll design (render/window_view.rs `target_top_row`/`vp_top`, dbc142c3)
+/// The smooth-scroll design (render/pane.rs `target_top_row`/`vp_top`, dbc142c3)
 /// makes the animated top the single source of truth for text, overlays and
 /// cursor during a scroll anim. A mid-flight frame at animated top A must
 /// therefore be byte-identical (symbols AND styles) to a frame drawn with

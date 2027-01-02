@@ -1159,7 +1159,7 @@ fn status_line_returns_once_the_splash_is_gone() {
 /// `App::screen_rect()` must return the real terminal size even with a
 /// split open. Before the fix it derived from the FOCUSED window's
 /// viewport — but this render loop sets each window's viewport to its
-/// PANE dims (`render_window`, `vp.height = area.height`), so
+/// PANE dims (`publish_viewport_size`, `vp.height = area.height`), so
 /// with a horizontal split the old `screen_rect()` returned the
 /// focused pane's height, not the terminal's. That broke the
 /// status-line hit-test (mouse/hit.rs) and context-menu clamping/hover

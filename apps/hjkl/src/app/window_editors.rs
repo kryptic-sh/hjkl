@@ -297,7 +297,7 @@ impl App {
     /// that doesn't exist); falls back to the real terminal size for the
     /// very first window (nothing in `window_editors` yet). Either way the
     /// renderer publishes each window's real pane size on the next frame
-    /// regardless (`render_window`), so this is only a placeholder until then.
+    /// regardless (`publish_viewport_size`), so this is only a placeholder until then.
     pub(crate) fn make_view_editor(&self, slot_idx: usize) -> Editor<View, TuiHost> {
         let slot = &self.slots[slot_idx];
         let view = View::new_view(slot.buffer().content_arc());
