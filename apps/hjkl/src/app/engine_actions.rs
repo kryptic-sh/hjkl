@@ -79,56 +79,13 @@ impl App {
                 op,
                 count: action_count,
             } => self.apply_visual_op(op, action_count, origin),
-            // ── Phase 6.4: insert-mode entry ──────────────────────────────
-            AppAction::EnterInsertI {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().enter_insert_i(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::EnterInsertShiftI {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().enter_insert_shift_i(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::EnterInsertA {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().enter_insert_a(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::EnterInsertShiftA {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().enter_insert_shift_a(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::EnterInsertO {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().open_line_below(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::EnterInsertShiftO {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().open_line_above(n.max(1));
-                self.sync_after_engine_mutation();
-            }
-            AppAction::EnterReplace {
-                count: action_count,
-            } => {
-                let n = self.take_action_count(action_count);
-                self.active_editor_mut().enter_replace_mode(n.max(1));
-                self.sync_after_engine_mutation();
-            }
+            AppAction::EnterInsertI { .. }
+            | AppAction::EnterInsertShiftI { .. }
+            | AppAction::EnterInsertA { .. }
+            | AppAction::EnterInsertShiftA { .. }
+            | AppAction::EnterInsertO { .. }
+            | AppAction::EnterInsertShiftO { .. }
+            | AppAction::EnterReplace { .. } => self.dispatch_insert_entry_action(action),
 
             // ── Phase 6.4: char / line mutation ops ───────────────────────
             AppAction::DeleteCharForward {
@@ -275,6 +232,65 @@ impl App {
             AppAction::Replay { keys, recursive } => self.replay_mapping(keys, recursive),
 
             // Any non-engine action routed here is a logic error — ignore silently.
+            _ => {}
+        }
+    }
+
+    /// Enter Insert or Replace mode.
+    fn dispatch_insert_entry_action(&mut self, action: AppAction) {
+        match action {
+            // ── Phase 6.4: insert-mode entry ──────────────────────────────
+            AppAction::EnterInsertI {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().enter_insert_i(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::EnterInsertShiftI {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().enter_insert_shift_i(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::EnterInsertA {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().enter_insert_a(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::EnterInsertShiftA {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().enter_insert_shift_a(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::EnterInsertO {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().open_line_below(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::EnterInsertShiftO {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().open_line_above(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+            AppAction::EnterReplace {
+                count: action_count,
+            } => {
+                let n = self.take_action_count(action_count);
+                self.active_editor_mut().enter_replace_mode(n.max(1));
+                self.sync_after_engine_mutation();
+            }
+
+            // Any non-insert-entry action routed here is a logic error — ignore silently.
             _ => {}
         }
     }
