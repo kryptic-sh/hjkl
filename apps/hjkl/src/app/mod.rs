@@ -74,6 +74,7 @@ mod origin;
 mod outcome;
 mod pending_actions;
 mod picker_glue;
+mod picker_preview;
 mod prompt;
 pub mod quickfix;
 mod recovery;
@@ -384,7 +385,7 @@ pub struct App {
     /// shares one parser per language for the session. The editor's own
     /// syntax pipeline lives on `syntax`; this is for the preview-only
     /// highlight path.
-    pub(crate) preview_highlighters: std::sync::Mutex<syntax_glue::PreviewCache>,
+    pub(crate) preview_highlighters: std::sync::Mutex<picker_preview::PreviewCache>,
     /// Toggled by `:syntax on|off`. When false, the bonsai syntax pipeline
     /// is bypassed: spans stay empty, no render_viewport fires, and
     /// `recompute_and_install` returns immediately. Re-enabling re-attaches

@@ -8,7 +8,7 @@
 //! Typical implementations:
 //!
 //! - **Tree-sitter / bonsai**: route through the consumer's grammar resolver
-//!   (see `apps/hjkl/src/app/syntax_glue.rs::App::preview_spans_for`).
+//!   (see `apps/hjkl/src/app/picker_preview.rs::App::preview_spans_for`).
 //! - **LSP semantic tokens**: ask the language server.
 //! - **Regex / hand-rolled**: produce spans directly.
 //! - **None**: use [`PlainPreview`] for monochrome preview.

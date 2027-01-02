@@ -9,7 +9,7 @@ use super::{
     explorer,
     keymap_build,
     mouse,
-    syntax_glue,
+    picker_preview,
     window,
 };
 use crate::syntax::{
@@ -313,7 +313,7 @@ impl App {
             format_pending: HashSet::new(),
             directory,
             theme,
-            preview_highlighters: std::sync::Mutex::new(syntax_glue::PreviewCache::default()),
+            preview_highlighters: std::sync::Mutex::new(picker_preview::PreviewCache::default()),
             syntax_enabled: true,
             search_count_cache: std::cell::RefCell::new(None),
             // Seed the first-frame recompute via the event-loop's drain
